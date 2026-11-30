@@ -2204,6 +2204,25 @@ async function generateGossip(groupName: string, region: string, language: strin
   return { answer: cleanUpAnswer(res.output_text || "no answer"), responseId: res.id };
 }
 
+// The note a group gets on a big name day (nameDays.ts): one short, funny line
+// that names the members who celebrate. No tools: it is about them and what
+// they said here, not about anything looked up.
+async function generateNameDayNote(x: { groupName: string; saint: string; celebrants: string[]; language: string; conversation: string; rules: string[]; noFilter: boolean; timezone: string }): Promise<string> {
+  const res = await client.responses.create({
+    model: MODELS.unprompted(),
+    instructions: withNow(p.loadPrompt("name-day", {
+      groupname: x.groupName || "(unknown)",
+      saint: x.saint,
+      celebrants: x.celebrants.map(c => `- ${c}`).join("\n"),
+      conversation: x.conversation || "(no recent messages)",
+      rules: x.rules.length ? x.rules.map(r => `- ${r}`).join("\n") : "(none)",
+      language: x.language,
+    }), x.timezone) + (x.noFilter ? `\n\n${u.noFilterBlock(true)}` : ""),
+    input: [{ role: "user", content: "Write the name-day message for the group now." }],
+  });
+  return cleanUpAnswer(res.output_text || "no answer");
+}
+
 // Did the group react badly to Gepetel's unprompted post? Small classifier run only
 // while a post is being watched. Errors mean "no": a failed check must never silence a group.
 async function detectPushback(post: string, messages: { from: string; text: string }[]): Promise<boolean> {
@@ -3389,4 +3408,4 @@ export function replayKit(): { group: any[]; dm: any[]; dmGroups: any[] } {
   return { dmGroups: [GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL], group: groupTools().filter((t: any) => t?.type === "function"), dm: [CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, LOOK_TOOL, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS].filter((t: any) => t?.type === "function") };
 }
 
-export default { readAttachedFile, replayKit, verifyBusinessPhone, generateCallLimitMessage, generateCallsExtendedConfirmation, completeMcpOAuth, startReconnect, failedAgain, mcpContextForGroup, generateReply, goalCheck, decideFollowUp, answersFollowUp, generateCapabilityNudge, firstNameOf, dmHelperTools, generateGroupGreeting, generateGroupReply, getImageDescription, readDocument, shouldRespondToGroup, detectPushback, generateGossip, generateDailyLimitMessage, generateGrowthOpener, generateOutreachFollowUp, generateFollowUp, summariseOutreach, generatePaymentGroupMessage, generatePaymentDmConfirmation, transcribeVoice, generateScheduledContent };
+export default { readAttachedFile, replayKit, verifyBusinessPhone, generateCallLimitMessage, generateCallsExtendedConfirmation, completeMcpOAuth, startReconnect, failedAgain, generateNameDayNote, mcpContextForGroup, generateReply, goalCheck, decideFollowUp, answersFollowUp, generateCapabilityNudge, firstNameOf, dmHelperTools, generateGroupGreeting, generateGroupReply, getImageDescription, readDocument, shouldRespondToGroup, detectPushback, generateGossip, generateDailyLimitMessage, generateGrowthOpener, generateOutreachFollowUp, generateFollowUp, summariseOutreach, generatePaymentGroupMessage, generatePaymentDmConfirmation, transcribeVoice, generateScheduledContent };

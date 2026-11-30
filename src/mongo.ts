@@ -124,6 +124,9 @@ const GroupsSchema = new mongoose.Schema({
     noFilter: { type: Boolean, default: false },
     noFilterAt: { type: Date, default: null },
     noFilterBy: { type: String, default: "" },             // phone digits of whoever last flipped it
+    // The local date ("2026-11-30") he last wished this group's members a happy
+    // name day (nameDays.ts): once per group per day.
+    nameDayOn: { type: String, default: "" },
 });
 
 const messagesSchema = new mongoose.Schema({
@@ -1059,6 +1062,22 @@ async function getGroupsDueForUnprompted(minMessages = 10) {
         // cooldown already pushed nextUnpromptedAt past its end.
         $or: [{ unpromptedCooldownUntil: null }, { unpromptedCooldownUntil: { $lte: new Date() } }],
     }).lean();
+}
+
+// --- Name days (nameDays.ts) ---
+
+/** Every group he is in, as stored. */
+async function groupsHeIsIn(): Promise<any[]> {
+    return await Group.find({ chatId: /@g\.us$/, botPresent: { $ne: false } }).lean();
+}
+/** Take this group's one name-day note for this day; false when it was taken already. */
+async function claimNameDay(chatId: string, day: string): Promise<boolean> {
+    const r = await Group.updateOne({ chatId, nameDayOn: { $ne: day } }, { $set: { nameDayOn: day } });
+    return r.modifiedCount === 1;
+}
+/** The note didn't go out: the turn is given back. */
+async function releaseNameDay(chatId: string) {
+    await Group.updateOne({ chatId }, { $set: { nameDayOn: "" } });
 }
 
 // An unprompted post just went out: start reading the room for a reaction to it.
@@ -3486,6 +3505,7 @@ export default {
     updateMcpOAuthTokens,
     setMcpNeedsReconnect,
     setGroupNoFilter,
+    groupsHeIsIn, claimNameDay, releaseNameDay,
     mcpConnectorForReauth, claimReauthAsk, releaseReauthAsk, mcpReconnectToken, mcpConnectorByReconnectToken,
     startMcpOAuth,
     pendingAuthorizeUrl,
