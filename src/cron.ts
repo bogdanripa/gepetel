@@ -442,6 +442,16 @@ const nameDayDeps: NameDayDeps = {
             // Read the room afterwards, like any post nobody asked for.
             await m.openUnpromptedWatch(chatId, text);
             await m.logInteraction({ chatId, groupName: "", isGroup: true, author: "", incoming: "(name day)", action: "name-day", reply: text });
+        } else {
+            // A group he was removed from still reads as his until something
+            // notices (one did, 2026-11-30: WhatsApp answered "forbidden" to
+            // the note and to the roster alike). Noticed here, it stops being
+            // tried every hour, today and on every name day after.
+            const info: any = await wa.getGroupInfo(chatId).catch(() => null);
+            if (!u.rosterHasBot(info?.participants || [])) {
+                await m.setBotPresent(chatId, false);
+                console.log(`[name day] ${chatId}: he is no longer in this group — marked, not tried again`);
+            }
         }
         return sent;
     },

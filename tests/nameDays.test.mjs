@@ -165,6 +165,8 @@ test("what the note is told", () => {
   const p = fs.readFileSync(new URL("../prompts/name-day.txt", import.meta.url), "utf8");
   assert.match(p, /A name day is not a birthday: nothing about age/);
   assert.match(p, /Name nobody else/);
+  assert.match(p, /If several of them share a first name, address them together/);
+  assert.match(p, /Don't write the saint's name on its own/);
   assert.match(p, /Only what was said in this group is material/);
   assert.match(p, /The group's rules below come first/);
   assert.match(p, /reply strictly with: no answer/);
