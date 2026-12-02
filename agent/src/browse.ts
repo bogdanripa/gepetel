@@ -1214,8 +1214,22 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
     };
     /** The person-like click hung once in this job (a tab not drawn): not tried again. */
     let humanOff = false;
+    /** The Mac at its lock screen draws no tab: the person-like click and
+     *  typing would each wait a minute for a frame (a sign-in on a locked
+     *  Mac, 2026-12-02). The app knows; asked once, before the first. */
+    let lockAsked = false;
+    const lockedOff = async (): Promise<boolean> => {
+        if (lockAsked || !d.osInput) return !!osOff && /lock screen/.test(osOff);
+        lockAsked = true;
+        const r = await d.osInput({ op: "check" }, 3000).catch(() => null);
+        if (!r || r.ok || !/lock screen/.test(r.why)) return false;
+        humanOff = true; osOff = r.why;
+        d.log?.("browse: the Mac is at its lock screen — Chrome draws nothing; Playwright's clicks and fills for this job");
+        return true;
+    };
     const humanClick = async (ref: string): Promise<McpResult | null> => {
         lastClick = null;
+        if (await lockedOff()) return null;
         let why = "";
         let v = (await osClick(ref))?.v;
         // A tab Chrome isn't drawing (behind another, or the Mac at its lock
@@ -1490,6 +1504,7 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
         return true;
     };
     const humanType = async (ref: string, text: string, submit: boolean): Promise<McpResult | null> => {
+        if (await lockedOff()) return null;
         if (await osType(ref, text, submit)) return d.call("browser_snapshot", {});
         // Typed key by key, Enter held back: what landed is checked first (the
         // same lost letters), and set exactly if it's off.

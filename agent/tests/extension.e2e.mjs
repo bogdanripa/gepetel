@@ -905,8 +905,9 @@ if (run("1p")) {
   const jobValue = job ? await job.evaluate(() => document.getElementById("name").value).catch(() => "?") : "?";
   if (process.env.SHOW_LOGS) console.log(logs.filter(l => !/Error handling|releaseObject|callFunctionOn/.test(l)).map(l => "      " + l.slice(0, 200)).join("\n"));
   check("the job's tab behind another: nothing typed into the tab in front", theirValue === "", `their box got "${theirValue}"; the app was asked: ${asked.join(" ")}`);
-  // ("passkey" is the look for Chrome's and macOS's windows to cancel — not input.)
-  const input = asked.filter(op => op !== "passkey");
+  // ("passkey" is the look for Chrome's and macOS's windows to cancel, and
+  // "check" whether the Mac is locked — neither is input.)
+  const input = asked.filter(op => op !== "passkey" && op !== "check");
   check("no key and no click from the Mac's own keyboard and pointer while it isn't showing", !input.length, input.join(" "));
   check("and its own box is still filled (not through the Mac's keys)", jobValue === "CE00000XYZ", `"${jobValue}"`);
   await theirs?.close().catch(() => {});

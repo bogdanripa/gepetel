@@ -237,6 +237,27 @@ describe("caps end in words, never in silence", () => {
     assert.ok(calls <= 2, `${calls} model calls`);
   });
 
+  // A sign-in job on a locked Mac (2026-12-02): Chrome draws nothing, the
+  // person-like click waited a minute for a frame before Playwright's click.
+  // The app knows the Mac is locked; the job asks before the first such click.
+  test("the Mac at its lock screen: Playwright's click at once, not a minute waiting on a person-like one", async () => {
+    let humanTries = 0, clicks = 0, i = 0;
+    const page = "- Page URL: https://example.com/\n### Snapshot\n```yaml\n- main [ref=e1]:\n  - button \"Next\" [ref=e2]\n```";
+    const logs = [];
+    await browse({ goal: "look", start_url: "https://example.com/" }, {
+      call: async (tool, a) => {
+        if (tool === "browser_run_code_unsafe" && /A tab in the background gets no input/.test(String(a.code))) { humanTries++; throw new Error("the browser did not answer tools/call in 60s"); }
+        if (tool === "browser_click") clicks++;
+        return { content: [{ type: "text", text: page }] };
+      },
+      llm: async () => ({ output: [{ type: "function_call", ...(i++ === 0 ? { name: "click", arguments: '{"ref":"e2"}' } : { name: "finish", arguments: '{"answer":"ok"}' }) }] }),
+      osInput: async req => req.op === "check" ? { ok: false, why: "the Mac is at its lock screen" } : { ok: false, why: "the Mac is at its lock screen" },
+      sleep: async () => {}, log: l => logs.push(l),
+    });
+    assert.equal(clicks, 1, logs.join("\n"));
+    assert.equal(humanTries, 0, "the person-like click wasn't tried on a locked Mac");
+  });
+
   test("a home-network address is refused before the browser goes anywhere", async () => {
     const calls = [];
     const r = await browse({ goal: "look at the router", start_url: "http://192.168.1.1/" }, {
