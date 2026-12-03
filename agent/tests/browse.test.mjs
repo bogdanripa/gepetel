@@ -258,6 +258,31 @@ describe("caps end in words, never in silence", () => {
     assert.equal(humanTries, 0, "the person-like click wasn't tried on a locked Mac");
   });
 
+  // A sign-in's "Continue" (2026-12-02): covered for a moment, because the
+  // page was already moving on by itself. The fresh look showed the next
+  // page without the button, yet the job still pressed Escape-or-close on
+  // it and clicked the gone ref twice more, both "Ref … not found".
+  test("a covered button that's gone because the page moved on: nothing more clicked, the model told", async () => {
+    let moved = false, clicks = 0, evals = 0, i = 0;
+    const inputs = [];
+    const page = (url, body) => ({ content: [{ type: "text", text: `- Page URL: ${url}\n### Snapshot\n\`\`\`yaml\n${body}\n\`\`\`` }] });
+    const before = page("https://example.com/signin", "- main [ref=e1]:\n  - heading \"Confirm it's you\" [level=1] [ref=e3]\n  - button \"Continue\" [ref=e2]");
+    const after = page("https://example.com/inbox", "- main [ref=e1]:\n  - heading \"Inbox\" [level=1] [ref=e4]\n  - link \"First message\" [ref=e5]:\n    - /url: /m/1");
+    const logs = [];
+    await browse({ goal: "look at the inbox", start_url: "https://example.com/signin" }, {
+      call: async (tool, a) => {
+        if (tool === "browser_click") { clicks++; if (!moved) { moved = true; return { content: [{ type: "text", text: "### Error\nTimeoutError: locator.click\n- <div class=\"veil\"></div> intercepts pointer events" }], isError: true }; } return { content: [{ type: "text", text: "### Error\nError: Ref e2 not found in the current page snapshot." }], isError: true }; }
+        if (tool === "browser_evaluate" && /elementFromPoint/.test(String(a.function))) evals++;
+        return moved ? after : before;
+      },
+      llm: async req => { inputs.push(JSON.stringify(req.input ?? "")); return { output: [{ type: "function_call", ...(i++ === 0 ? { name: "click", arguments: '{"ref":"e2"}' } : { name: "finish", arguments: '{"answer":"ok"}' }) }] }; },
+      sleep: async () => {}, log: l => logs.push(l),
+    });
+    assert.equal(clicks, 1, `one click, not more on a gone ref:\n${logs.join("\n")}`);
+    assert.equal(evals, 0, "no cover to clear on a page that moved on");
+    assert.ok(inputs.slice(1).some(s => /gone before the click/.test(s) && /Nothing was clicked/.test(s)), "the model is told the page moved on by itself");
+  });
+
   test("a home-network address is refused before the browser goes anywhere", async () => {
     const calls = [];
     const r = await browse({ goal: "look at the router", start_url: "http://192.168.1.1/" }, {

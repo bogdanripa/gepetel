@@ -919,7 +919,7 @@ const UNCOVER = `(el) => {
  *  click again — and as a last resort, click the element from inside the
  *  page, which no layer can intercept. Before this, OLX's consent backdrop
  *  ate every click and the job went round the front page until stopped. */
-async function clickThrough(act: (tool: string, a: Record<string, unknown>) => Promise<McpResult>, el: El, log: ((l: string) => void) | undefined, sleep: (ms: number) => Promise<void>): Promise<{ r: McpResult; cleared?: string }> {
+async function clickThrough(act: (tool: string, a: Record<string, unknown>) => Promise<McpResult>, el: El, log: ((l: string) => void) | undefined, sleep: (ms: number) => Promise<void>): Promise<{ r: McpResult; cleared?: string; gone?: string }> {
     const args = { element: `${el.role} "${el.name}"`, target: el.ref as string };
     const text = (r: McpResult) => r.content.map(c => c.text || "").join("\n");
     let r = await act("browser_click", args);
@@ -931,7 +931,15 @@ async function clickThrough(act: (tool: string, a: Record<string, unknown>) => P
     const fresh = pageFrom(await act("browser_snapshot", {}), null);
     const again = fresh ? [...parseSnapshot(fresh.snapshot).values()].find(e => e.role === el.role && e.name === el.name && (e.url ?? "") === (el.url ?? "")) : undefined;
     if (again) args.target = again.ref;
-    else log?.(`browse: ${args.element} isn't on the page any more`);
+    else {
+        // Covered for a moment because the page was already moving on by
+        // itself (a sign-in's "Continue", 2026-12-02): every try below would
+        // be on a ref that is gone ("Ref … not found"), and a cover cleared
+        // on the next page would be pressed on something never looked at.
+        // The page as it is now goes back; nothing more is clicked.
+        log?.(`browse: ${args.element} isn't on the page any more — the page changed under it; nothing more clicked`);
+        if (fresh) return { r: { content: [{ type: "text", text: `- Page URL: ${fresh.url}\n- Page Title: ${fresh.title}\n### Snapshot\n\`\`\`yaml\n${fresh.snapshot}\n\`\`\`` }] }, gone: fresh.url };
+    }
     let cleared: string | undefined;
     try {
         const pressed = evalResult(await act("browser_evaluate", { ...args, function: UNCOVER }));
@@ -3480,8 +3488,14 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
                     const formsBefore = await formsOf(page as Page | null).catch(() => null);
                     const sending = formsBefore?.find(f => f.buttons.some(b => b.ref === el!.ref && (b.submit || submitOf(f)?.ref === b.ref)));
                     const snapBefore = (page as Page | null)?.snapshot ?? "";
-                    const { r: clicked, cleared } = await clickThrough(act, el!, d.log, sleep);
+                    const { r: clicked, cleared, gone } = await clickThrough(act, el!, d.log, sleep);
                     page = pageFrom(clicked, page);
+                    if (gone !== undefined) {
+                        note = `${el!.role} "${el!.name.slice(0, 60)}" was gone before the click went through: the page changed by itself${gone && gone !== urlBefore ? ` (its address now: ${gone})` : ""}. Nothing was clicked. Look at the page as it is now before the next step.`;
+                        steps.push(`${n}. "${el!.name.slice(0, 60)}" was gone before the click — the page moved on by itself → ${gone || "?"}`);
+                        await look();
+                        break;
+                    }
                     if (cleared) note = `Something covered the page; it was cleared (${cleared}) and the click went through.`;
                     // Looked at a second later, as a person would: nothing moved.
                     const seen = lastClick as HumanClick | null;
