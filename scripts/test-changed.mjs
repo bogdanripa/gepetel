@@ -42,7 +42,7 @@ const MAP = [
     [/^chrome\/(src|guard|manifest\.json|vite|package)/, ["chrome", "ext:all"]],
     // The DB suites (DB_SUITES in scripts/with-mongo.mjs), by what they import
     // from dist/. Before the general src/tests lines: first match wins.
-    [/^src\/(mongo|util|say|whapi|goals|reminderList)\.ts$/, ["server", "db"]],
+    [/^src\/(mongo|util|say|whapi|goals|reminderList|pulse)\.ts$/, ["server", "db"]],
     [/^src\/usermcp\/store\.ts$/, ["server", "db"]],
     [/^src\/device\/signin\.ts$/, ["server", "devicejobs", "device", "db"]],
     [/^tests\/(testDb\.test|helpers\/testDb)\.mjs$/, ["server", "db"]],   // the guard: unit-tested, and in every DB suite
