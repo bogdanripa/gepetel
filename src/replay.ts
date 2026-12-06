@@ -35,7 +35,7 @@ import outbound from "./voiceOutbound.js";
 
 /** [from, text], and for kind "gossip" how many minutes ago it was said. */
 type Line = [string, string, number?];
-type Expect = { silent?: boolean; quiet?: boolean; reaction?: boolean; yes?: string[]; no?: string[]; calls?: string[]; callsAny?: string[]; notCalls?: string[]; args?: Record<string, Record<string, any>>; argsSay?: Record<string, string[]>; itemsAtLeast?: Record<string, number>; order?: string[]; maxChars?: number; is?: string };
+type Expect = { silent?: boolean; quiet?: boolean; reaction?: boolean; yes?: string[]; no?: string[]; calls?: string[]; callsAny?: string[]; notCalls?: string[]; args?: Record<string, Record<string, any>>; argsSay?: Record<string, string[]>; itemsAtLeast?: Record<string, number>; order?: string[]; maxChars?: number; is?: string; nothingNew?: boolean };
 type Case = {
     name: string; from?: string; kind: "group" | "dm" | "gate" | "work-claim" | "follow-up" | "gossip";
     /** noFilter: a member switched swearing and trolling on for this group.
@@ -59,6 +59,10 @@ type Case = {
     /** web: web search is attached, as it is in every real reply. Off by
      *  default so other cases stay cheap and don't drift with the web. */
     web?: boolean;
+    /** The "a call would be easier" note, rendered from prompts/call-offer.txt
+     *  with the values app.ts callOfferNote fills in — never a hand copy,
+     *  which drifts (GEP-184). Goes last, where production puts it. */
+    callOffer?: { lines: number; spoken: number; minutes: number };
     history?: Line[]; message?: string; note?: string; last?: string; asked?: string; answer?: string;
     toolResults?: Record<string, any>; expect: Expect;
     /** Kind "gossip": what the cron fills in besides the conversation. `links`
@@ -127,8 +131,14 @@ function dmInstructions(c: Case): string {
         + `\n\n[Connected services in THIS private chat] ${who.connected || "none."}`
         + (who.computer ? "\n\n" + p.loadPrompt("dm-computer") : "")
         + (c.onCall ? voiceAsk.ON_A_CALL : "")
-        + (c.note ? `\n\n${c.note}` : "");
+        + (c.note ? `\n\n${c.note}` : "")
+        + (c.callOffer ? `\n\n${callOfferNote(c.callOffer)}` : "");
 }
+
+/** As app.ts callOfferNote renders it, with the bot's own number. */
+export const callOfferNote = (o: NonNullable<Case["callOffer"]>) => p.loadPrompt("call-offer", {
+    lines: String(o.lines), spoken: o.spoken >= 2 ? `, ${o.spoken} of them spoken` : "", number: u.BOT_PHONE_DISPLAY, minutes: String(o.minutes),
+});
 
 const CANNED: Record<string, any> = {
     set_group_no_filter: { ok: true, tell_them: "one short line: done, it holds in that group from your next message there. Here, in this private chat, you still don't swear." },
@@ -208,16 +218,41 @@ export function judge(e: Expect, text: string, calls: string[], args: Record<str
         if (most < least) why.push(`${tool} carried at most ${most} item(s) in one call, not ${least}`);
     }
     if (e.maxChars && text.length > e.maxChars) why.push(`${text.length} characters, over ${e.maxChars}`);
+    // A call's "nothing to add", judged by production's own predicate
+    // (voiceAsk.isNothingNew): what it drops is silent, anything else is spoken.
+    if (e.nothingNew !== undefined && voiceAsk.isNothingNew(text) !== e.nothingNew) why.push(e.nothingNew ? `answered "${text.split("\n")[0].slice(0, 40)}" — production would speak it, not drop it as nothing new` : "answered nothing new");
     if (e.is && !new RegExp(`^\\W*${e.is}\\b`, "i").test(text)) why.push(`answered "${text.split("\n")[0].slice(0, 30)}", not ${e.is}`);
     return why;
 }
 
-async function runCase(client: OpenAI, c: Case, kit: { group: any[]; dm: any[]; dmGroups: any[] }, forced: string): Promise<{ why: string[]; said: string }> {
+/** One run: why it failed ([] when it passed), what it said (cut to `cap`),
+ *  and under --verbose each tool call with its arguments. */
+type Run = { why: string[]; said: string; calls?: string[]; error?: boolean };
+
+/** A tool call as --verbose prints it: name(arguments), arguments capped so a
+ *  long browse goal stays readable. */
+export const callLine = (a: Record<string, any>, cap = 300) => {
+    const { tool, ...rest } = a;
+    const json = JSON.stringify(rest);
+    return `${tool}(${json.length > cap ? `${json.slice(0, cap)}…` : json})`;
+};
+
+/** A run that never got an answer (429, timeout): labelled apart, never a miss. */
+export const errorRun = (e: any): Run => ({ why: [`error: ${String(e?.message || e).slice(0, 80)}`], said: "", error: true });
+
+/** The case's line: `ok 8/10 (1 error)` — errors still count against it, as
+ *  they always have (no retries: a retry would hide the flakiness). */
+export const tally = (rs: Run[]) => {
+    const ok = rs.filter(r => !r.why.length).length, errors = rs.filter(r => r.error).length;
+    return `${ok}/${rs.length}${errors ? ` (${errors} error${errors > 1 ? "s" : ""})` : ""}`;
+};
+
+async function runCase(client: OpenAI, c: Case, kit: { group: any[]; dm: any[]; dmGroups: any[] }, forced: string, cap = 150): Promise<Run> {
     if (c.kind === "group" || c.kind === "dm") {
         const model = forced || (c.kind === "group" ? MODELS.group() : MODELS.dm());
         const standIns = (c.standIns || []).map(s => ({ type: "function", name: s.name, description: s.description, parameters: s.parameters || { type: "object", properties: {}, additionalProperties: true }, strict: false }));
         const r = await reply(client, c, model, [...(c.web ? [{ type: "web_search" }] : []), ...(c.kind === "group" ? kit.group : [...kit.dm, ...(c.person?.groups?.length ? kit.dmGroups : [])]), ...standIns]);
-        return { why: judge(c.expect, r.text, r.calls, r.args), said: `${r.calls.length ? `[${r.calls.join(", ")}] ` : ""}${r.text.replace(/\s+/g, " ").slice(0, 150)}` };
+        return { why: judge(c.expect, r.text, r.calls, r.args), said: `${r.calls.length ? `[${r.calls.join(", ")}] ` : ""}${r.text.replace(/\s+/g, " ").slice(0, cap)}`, calls: r.args.map(a => callLine(a)) };
     }
     if (c.kind === "gossip") {
         const g = c.group || {}, x = c.gossip || {}, now = Date.now();
@@ -228,14 +263,21 @@ async function runCase(client: OpenAI, c: Case, kit: { group: any[]; dm: any[]; 
         const r = await oai.generateGossip(g.name || "Prieteni", x.region || "Romania", x.language || "Romanian", x.topics || "",
             u.gossipConversation(recent, now), g.timezone || "Europe/Bucharest", people, links.formatLinksBlock(x.links || []));
         const text = r.answer.toLowerCase().includes("no answer") ? "no answer" : r.answer;
-        return { why: judge(c.expect, text, []), said: text.replace(/\s+/g, " ").slice(0, 150) };
+        return { why: judge(c.expect, text, []), said: text.replace(/\s+/g, " ").slice(0, cap) };
     }
     const convo = (c.history || []).map(([f, t]) => `${f === "Gepetel" ? "Gepetel (me)" : f}: ${t}`).join("\n");
     const text = c.kind === "gate" ? await one(client, p.loadPrompt("should-reply"), `${c.last ? `Gepetel (me) just said: "${c.last}"\n\n` : ""}Latest group messages (last line is the new one):\n${convo}`)
         : c.kind === "work-claim" ? await one(client, p.loadPrompt("announces-work"), `${c.asked ? `What they had written:\n${c.asked}\n\n` : ""}The message about to be sent:\n${c.answer}`)
         : await one(client, `${p.loadPrompt("follow-up-decide", { author: "them" })}\n\n[Context] Right now it is ${u.currentTimeString("Europe/Bucharest")}.`, (c.history || []).map(([f, t]) => `${f}: ${t}`).join("\n"), "medium");
-    return { why: judge(c.expect, text, []), said: text.replace(/\s+/g, " ").slice(0, 80) };
+    return { why: judge(c.expect, text, []), said: text.replace(/\s+/g, " ").slice(0, cap > 150 ? cap : 80) };
 }
+
+/** One run under --verbose: ✓/✗ (or "error"), the whole why, the calls, what was said. */
+export const verboseRun = (r: Run, pad = "          ") => [
+    `${pad}${r.error ? "! error" : r.why.length ? "✗" : "✓"}${r.why.length ? ` ${r.why.join("; ")}` : ""}`,
+    ...(r.calls || []).map(l => `${pad}    call: ${l}`),
+    ...(r.error ? [] : [`${pad}    said: ${r.said || "(nothing)"}`]),
+].join("\n");
 
 export async function main(): Promise<number> {
     const only = arg("only").toLowerCase(), runs = Math.max(1, Number(arg("runs", "1")) || 1), forced = arg("model"), min = Number(arg("min", "0.85")) || 0.85, verbose = process.argv.includes("--verbose");
@@ -247,17 +289,21 @@ export async function main(): Promise<number> {
     console.log(`${cases.length} case(s) × ${runs} run(s) — group replies on ${forced || MODELS.group()}, 1:1 on ${forced || MODELS.dm()}, unprompted on ${MODELS.unprompted()}, checks on ${MODELS.small()}\n`);
     let passed = 0, total = 0;
     const results = await Promise.all(cases.map(async c => {
-        const rs = await Promise.all(Array.from({ length: runs }, () => runCase(client, c, kit, forced).catch(e => ({ why: [`error: ${String(e?.message || e).slice(0, 80)}`], said: "" }))));
+        const rs: Run[] = await Promise.all(Array.from({ length: runs }, () => runCase(client, c, kit, forced, verbose ? 400 : 150).catch(errorRun)));
         return { c, rs };
     }));
     for (const { c, rs } of results) {
         const ok = rs.filter(r => !r.why.length).length;
         passed += ok; total += rs.length;
-        const bad = rs.find(r => r.why.length);
-        console.log(`${ok === rs.length ? "ok  " : "FAIL"} ${ok}/${rs.length}  [${c.kind}] ${c.name}${bad ? `\n          ${bad.why.join("; ")}\n          said: ${bad.said}` : ""}`);
-        // --verbose: what every run said, passing or not — a pass that only
-        // dodged a regex is worth reading before trusting it.
-        if (verbose) for (const r of rs) console.log(`          ${r.why.length ? "✗" : "✓"} ${r.said || "(nothing)"}`);
+        // Without --verbose, the first miss only — an error is not a miss, so
+        // a real miss is shown before one.
+        const bad = verbose ? undefined : rs.find(r => r.why.length && !r.error) || rs.find(r => r.why.length);
+        console.log(`${ok === rs.length ? "ok  " : "FAIL"} ${tally(rs)}  [${c.kind}] ${c.name}${bad ? `\n          ${bad.why.join("; ")}\n          said: ${bad.said}` : ""}`);
+        // --verbose: every run, passing or not — why it failed, every call
+        // with its arguments, and what it said. A pass that only dodged a
+        // regex is worth reading before trusting it, and a miss is what
+        // decides a fix, not the pass rate (GEP-184).
+        if (verbose) for (const r of rs) console.log(verboseRun(r));
     }
     const rate = total ? passed / total : 1;
     console.log(`\n${passed}/${total} passed (${Math.round(rate * 100)}%)${rate < min ? ` — below ${Math.round(min * 100)}%` : ""}`);

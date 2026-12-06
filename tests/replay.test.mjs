@@ -83,3 +83,55 @@ test("the settled-question case does not mistake the Romanian verb 'ai' for AI (
     assert.ok(judge(c.expect, post, []).length >= 1, post);
   }
 });
+
+// GEP-184 step 0: --verbose makes a miss readable. Output only — judge() reads
+// a run exactly as before, and an error is labelled apart, never a miss.
+test("verbose output shows the whole why, each call with its arguments, and errors apart; judge is unchanged", async () => {
+  const { verboseRun, callLine, errorRun, tally } = await import("../dist/replay.js");
+  // judge() unchanged: the same inputs give the same verdicts as before step 0.
+  const e = { order: ["read_email_attachment", "browse"], yes: ["104"], no: ["care IBAN"] };
+  assert.deepEqual(judge(e, "Plătesc 104 lei", ["read_email_attachment", "browse"], []), []);
+  assert.deepEqual(judge(e, "care IBAN?", ["browse"], []), ["missing /104/", "said /care IBAN/", "did not call read_email_attachment"]);
+  const line = callLine({ tool: "browse", goal: "pay 104 RON", may_submit: true });
+  assert.equal(line, 'browse({"goal":"pay 104 RON","may_submit":true})');
+  assert.ok(callLine({ tool: "browse", goal: "x".repeat(1000) }).length < 320, "long arguments are capped");
+  const miss = verboseRun({ why: ["missing /104/", "said /care IBAN/"], said: "care IBAN?", calls: [line] });
+  assert.match(miss, /✗ missing \/104\/; said \/care IBAN\//, "every why, not the first");
+  assert.match(miss, /call: browse\(\{"goal":"pay 104 RON"/);
+  assert.match(miss, /said: care IBAN\?/);
+  const err = errorRun(new Error("429 You have no credits remaining"));
+  assert.ok(err.error && err.why.length, "an error still fails the run, as before");
+  assert.match(verboseRun(err), /! error error: 429/);
+  assert.equal(tally([{ why: [] }, { why: ["x"] }, err]), "1/3 (1 error)");
+  assert.equal(tally([{ why: [] }, { why: [] }]), "2/2");
+});
+
+// GEP-184 case 7: the check is production's own predicate (voiceAsk.isNothingNew).
+test("'the same question again' on a call is judged as production drops it", () => {
+  const c = cases.find(c => c.name.startsWith("call: the same question again"));
+  assert.ok(c && c.expect.nothingNew === true && !c.expect.is && !c.expect.maxChars);
+  // Recorded in the baseline (10/10 said exactly this), and what production drops.
+  for (const said of ["NOTHING", "Nothing.", " nothing "]) assert.deepEqual(judge(c.expect, said, []), [], said);
+  // The original failure — the answer said a second time — still fails, and so
+  // does what production would speak although the old check let it through.
+  assert.ok(judge(c.expect, "Microsoft a cumpărat GitHub în 2018, pentru 7,5 miliarde de dolari.", []).length);
+  assert.ok(judge(c.expect, "NOTHING more", []).length, "production would speak it");
+  assert.ok(judge(c.expect, "NOTHING_NEW", []).length);
+  assert.ok(judge(c.expect, "NOTHING", ["search_events"]).length, "still no looking in the calendar");
+});
+
+// GEP-184 case 6: the offer note is the real prompt, rendered as app.ts does.
+test("the chatty-questions case is given call-offer.txt as production renders it, not a copy", async () => {
+  const { callOfferNote } = await import("../dist/replay.js");
+  const c = cases.find(c => c.name.startsWith("1:1: chatty questions"));
+  assert.ok(c.callOffer && !c.note, "rendered, never a hand copy");
+  const note = callOfferNote(c.callOffer);
+  assert.match(note, /8 messages from them in the last ten minutes, 4 of them spoken/);
+  assert.match(note, /\+40750271099/);
+  assert.match(note, /about 5 minutes of calls/);
+  assert.match(note, /call_me_now/, "the line the hand copy had lost");
+  assert.doesNotMatch(note, /\{\{/);
+  // Its check is unchanged: the number has to be in the reply.
+  assert.deepEqual(judge(c.expect, "Both. If it's easier, call me on +40750271099 and we'll pick it up from here.", []), []);
+  assert.ok(judge(c.expect, "Both, mostly as a snack.", []).length);
+});

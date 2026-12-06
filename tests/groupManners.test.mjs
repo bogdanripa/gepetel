@@ -70,11 +70,14 @@ test("he is told what he can have seen, and since when", () => {
 test("he is told how many replies he has left, because he does have a counter", () => {
   const now = new Date("2026-11-18T14:03:00Z");
   const s = u.groupStanding({ addedAt: new Date("2026-11-18T12:52:00Z"), dailyReplyCount: 17, dailyReplyLimit: 20, dailyResetDate: "2026-11-18" }, now);
-  assert.match(s, /Replies left today in this group: 3 of 20/);
+  assert.match(s, /Replies you still have LEFT today in this group: 3 \(your daily limit is 20/);
+  assert.match(s, /the answer is 3 — what remains, not what you have used/);
+  // "3 of 20" was read as 3 used and answered as 17 (GEP-184): no used count to repeat.
+  assert.doesNotMatch(s, /\b17\b|3 of 20/);
   assert.match(s, /real counter/);
   assert.match(s, /nearly out/);
   // Yesterday's count is not today's.
-  assert.match(u.groupStanding({ dailyReplyCount: 20, dailyReplyLimit: 20, dailyResetDate: "2026-11-17" }, now), /left today in this group: 20 of 20/);
+  assert.match(u.groupStanding({ dailyReplyCount: 20, dailyReplyLimit: 20, dailyResetDate: "2026-11-17" }, now), /LEFT today in this group: 20 \(your daily limit is 20/);
   assert.doesNotMatch(u.groupStanding({ dailyReplyCount: 2, dailyReplyLimit: 20, dailyResetDate: "2026-11-18" }, now), /nearly out/);
 });
 
