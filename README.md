@@ -21,7 +21,7 @@ The whapi.cloud webhook points at `<base-url>/whapi`; wa-gateway's points at
 Every push to `main` builds the image and deploys it to the Pi
 (`.github/workflows/deploy.yml`). `main` is both the development and the
 production branch: there is **no staging**. A change is checked before merge by
-the unit tests, the DB tests (`TEST_DATABASE_URL`) and, for prompt or model
+the unit tests, the DB tests (`npm run test:db`) and, for prompt or model
 changes, `node dist/replay.js`; after merge, on production (replays can run in
 the deployed container: `docker exec <container> node dist/replay.js`).
 
@@ -64,3 +64,17 @@ npm run dev      # tsc --watch + nodemon on dist/app.js
 ```
 
 `npm run build` compiles TypeScript to `dist/`. `npm start` runs the built app.
+
+## Tests
+
+`npm test` builds and runs the unit tests; it needs nothing. The suites that
+need a real MongoDB (`tests/mongo.test.mjs` and the `*Db.test.mjs` files)
+run under `npm run test:db`, which starts a throwaway `mongod`
+(`scripts/with-mongo.mjs`, via `mongodb-memory-server-core`; the binary is
+downloaded once and cached), runs them one file at a time, and stops it. No
+setup, and nothing shared. `node scripts/test-changed.mjs` runs them when
+`src/mongo.ts` or another module they cover changes, and CI runs them on every
+push to `main` (the `tests` job in `.github/workflows/deploy.yml`, beside the
+deploy). They refuse to run, by failing rather than skipping, against a
+`TEST_DATABASE_URL` that is not a throwaway (`tests/helpers/testDb.mjs`). See
+`tests/README.md`.

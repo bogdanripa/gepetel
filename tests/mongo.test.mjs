@@ -1,11 +1,13 @@
 // Integration tests for the MongoDB layer (src/mongo.ts -> dist/mongo.js).
-// Gated: only run when TEST_DATABASE_URL points at a DEDICATED / throwaway
-// database (these tests create and delete documents).
-//   TEST_DATABASE_URL="mongodb+srv://.../gepetel_test" node --test tests/mongo.test.mjs
+// These tests create and delete documents, so they need a throwaway database:
+//   npm run test:db          starts one (scripts/with-mongo.mjs) and runs every DB suite
+// Without TEST_DATABASE_URL they skip; with one that is not a throwaway they FAIL
+// (tests/helpers/testDb.mjs).
 import { test, describe, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
-const TEST_DB = process.env.TEST_DATABASE_URL;
+import { testDbUrl } from "./helpers/testDb.mjs";
+const TEST_DB = testDbUrl(); // throws on a URL that is not a throwaway
 const skip = TEST_DB ? false : "set TEST_DATABASE_URL (a throwaway DB) to run integration tests";
 
 let m, mongoose, db, u;
