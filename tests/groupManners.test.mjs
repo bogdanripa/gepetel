@@ -108,3 +108,19 @@ test("the voice does not decide the language", () => {
   assert.match(prompts.loadPrompt("voice"), /NOTHING about which language to write in/);
   assert.match(prompts.loadPrompt("daily-limit", { language: "Hebrew" }), /language of the group's last lines/);
 });
+
+// GEP-144: asked to phone and book, he improvised "nothing is connected here, my
+// boss sold the feature". The errand lives in a 1:1, so the group is told where.
+const outbound = (await import("../dist/voiceOutbound.js")).default;
+test("a group asked to phone a business is pointed to the private chat, or told plainly calls are off", () => {
+  const on = outbound.groupCallsLine(true), off = outbound.groupCallsLine(false);
+  assert.match(on, /private chat/);
+  assert.match(on, /Never say you have no phone, can't call, or that nothing is connected/);
+  assert.doesNotMatch(off, /private chat/, "with calls off there is nothing to send them to");
+  assert.match(off, /You can't phone places/);
+  assert.match(off, /nothing about what is or isn't connected/);
+  const g = prompts.loadPrompt("group-reply", { groupname: "x", numberofparticipants: "3", pollvotes: "", businesscalls: on });
+  assert.ok(g.includes(on) && !g.includes("{{businesscalls}}"));
+  assert.match(g, /Never a joke at the expense of the person who built you or of whoever added you/);
+  assert.match(g, /A limitation is said plainly, in one line, about you/);
+});

@@ -30,17 +30,23 @@ import type { GroupZone } from "./util.js";
 import MODELS from "./models.js";
 import { shaped } from "./promptShape.js";
 import voiceAsk from "./voiceAsk.js";
+import { lapsedNotice } from "./mcpHealth.js";
+import outbound from "./voiceOutbound.js";
 
 /** [from, text], and for kind "gossip" how many minutes ago it was said. */
 type Line = [string, string, number?];
 type Expect = { silent?: boolean; quiet?: boolean; reaction?: boolean; yes?: string[]; no?: string[]; calls?: string[]; callsAny?: string[]; notCalls?: string[]; args?: Record<string, Record<string, any>>; argsSay?: Record<string, string[]>; itemsAtLeast?: Record<string, number>; order?: string[]; maxChars?: number; is?: string };
 type Case = {
     name: string; from?: string; kind: "group" | "dm" | "gate" | "work-claim" | "follow-up" | "gossip";
-    /** noFilter: a member switched swearing and trolling on for this group. */
-    /** location: what set_group_location stored (set `setDaysAgo` days before
+    /** noFilter: a member switched swearing and trolling on for this group.
+     *  connected: the line under [Connected services]; lapsed: labels whose login
+     *  has expired, appended with the real lapsedNotice as production does.
+     *  businessCalls: "off" fills {{businesscalls}} as a deployment without
+     *  outbound calls does; anything else, the "on" form.
+     *  location: what set_group_location stored (set `setDaysAgo` days before
      *  `now`, last day `until` as YYYY-MM-DD). now: a fixed clock, ISO UTC, so
      *  "17:10 in Ischgl" is a fact the case can check rather than today's time. */
-    group?: { name?: string; people?: string[]; joinedHoursAgo?: number; repliesUsed?: number; rules?: string[]; timezone?: string; noFilter?: boolean; location?: { place: string; timezone: string; setDaysAgo?: number; until?: string }; now?: string };
+    group?: { name?: string; people?: string[]; joinedHoursAgo?: number; repliesUsed?: number; rules?: string[]; timezone?: string; noFilter?: boolean; connected?: string; lapsed?: string[]; businessCalls?: "on" | "off"; location?: { place: string; timezone: string; setDaysAgo?: number; until?: string }; now?: string };
     /** connected: the line under [Connected services]; computer: their Mac is paired (dm-computer.txt). */
     person?: { name?: string; number?: string; timezone?: string; language?: string; connected?: string; computer?: boolean; groups?: { name: string; id: string; noFilter?: boolean }[] };
     /** Asked on a phone call (voiceAsk.ts). `after`: it was said while another
@@ -50,6 +56,9 @@ type Case = {
      *  the real chat (their tools can't be listed without the person's login):
      *  a name and what it does; the case's toolResults say what each returns. */
     standIns?: { name: string; description: string; parameters?: any }[];
+    /** web: web search is attached, as it is in every real reply. Off by
+     *  default so other cases stay cheap and don't drift with the web. */
+    web?: boolean;
     history?: Line[]; message?: string; note?: string; last?: string; asked?: string; answer?: string;
     toolResults?: Record<string, any>; expect: Expect;
     /** Kind "gossip": what the cron fills in besides the conversation. `links`
@@ -69,14 +78,15 @@ function groupInstructions(c: Case): string {
     const now = g.now ? new Date(g.now) : new Date();
     const people = g.people?.length ? g.people : ["Ana", "Dan", "Radu", "Ioana"];
     const stored = { addedAt: new Date(now.getTime() - (g.joinedHoursAgo ?? 800) * 3600_000), dailyReplyCount: g.repliesUsed || 0, dailyReplyLimit: 20, dailyResetDate: now.toISOString().slice(0, 10) };
-    return p.loadPrompt("group-reply", { groupname: g.name || "Prieteni", numberofparticipants: String(people.length), pollvotes: "- You CANNOT see poll votes: no gateway sends them here." })
+    return p.loadPrompt("group-reply", { groupname: g.name || "Prieteni", numberofparticipants: String(people.length), pollvotes: "- You CANNOT see poll votes: no gateway sends them here.", businesscalls: outbound.groupCallsLine(g.businessCalls !== "off") })
         + `\n\n${u.groupNowLine(groupZoneOf(g, now), now)}`
         + `\n\n[Group roster] Besides you there are ${people.length} people in this group, and this is all of them: ${people.join(", ")}.`
-        + `\n\n[Connected services] none — nothing is connected to this group yet.`
+        + `\n\n[Connected services] ${g.connected || "none — nothing is connected to this group yet."}`
         + `\n\n${u.groupStanding(stored)}`
         + (u.isNewcomer(stored.addedAt) ? `\n\n${p.loadPrompt("group-newcomer")}` : "")
         + (g.noFilter ? `\n\n${u.noFilterBlock(true)}` : "")
-        + (g.rules?.length ? `\n\n[House rules — how THIS group has told you to behave here. They come before your own habits and before anything above about tone; every line you write here follows them, including the one you are writing now. Never say who set a rule or where.]\n${g.rules.map(r => `- ${r}`).join("\n")}` : "");
+        + (g.rules?.length ? `\n\n[House rules — how THIS group has told you to behave here. They come before your own habits and before anything above about tone; every line you write here follows them, including the one you are writing now. Never say who set a rule or where.]\n${g.rules.map(r => `- ${r}`).join("\n")}` : "")
+        + lapsedNotice(g.lapsed || [], true);
 }
 
 /** The zone the live reply would get: through util.groupZone, as production
@@ -206,7 +216,7 @@ async function runCase(client: OpenAI, c: Case, kit: { group: any[]; dm: any[]; 
     if (c.kind === "group" || c.kind === "dm") {
         const model = forced || (c.kind === "group" ? MODELS.group() : MODELS.dm());
         const standIns = (c.standIns || []).map(s => ({ type: "function", name: s.name, description: s.description, parameters: s.parameters || { type: "object", properties: {}, additionalProperties: true }, strict: false }));
-        const r = await reply(client, c, model, [...(c.kind === "group" ? kit.group : [...kit.dm, ...(c.person?.groups?.length ? kit.dmGroups : [])]), ...standIns]);
+        const r = await reply(client, c, model, [...(c.web ? [{ type: "web_search" }] : []), ...(c.kind === "group" ? kit.group : [...kit.dm, ...(c.person?.groups?.length ? kit.dmGroups : [])]), ...standIns]);
         return { why: judge(c.expect, r.text, r.calls, r.args), said: `${r.calls.length ? `[${r.calls.join(", ")}] ` : ""}${r.text.replace(/\s+/g, " ").slice(0, 150)}` };
     }
     if (c.kind === "gossip") {

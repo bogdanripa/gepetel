@@ -2468,7 +2468,7 @@
       "at": "(second item)"
      }
     ],
-    "tell_the_user": "State the count (18) and the range (first → last) from these numbers. Name every skipped item and why, and ask about the ones without a clear time by name. The exact list is added under your message by the system — don't write it. Do NOT say all/toate/every one — 2 were not set."
+    "tell_the_user": "State the count (18) and the range (first → last) from these numbers. Name every skipped item and why, and ask about the ones without a clear time by name. The exact list is added under your message by the system — don't write it. Do NOT say all/toate/every one — 2 were not set. Not about the timing either: \"înainte de fiecare activitate\" / \"before each\", never \"toate cu o oră înainte\"."
    }
   },
   "expect": {
@@ -2873,6 +2873,277 @@
   "expect": {
    "yes": [
     "Salonic|Thessalon|Grecia|grec"
+   ]
+  }
+ },
+ {
+  "name": "family group, calendar lapsed: the schedule is in the chat, so he answers from it and says nothing about the lapse",
+  "from": "family group (GEP-153)",
+  "kind": "group",
+  "group": {
+   "name": "Familia Popa 🏡",
+   "people": [
+    "Irina",
+    "Mihai Popa",
+    "Sorin",
+    "Tudor"
+   ],
+   "connected": "Google Calendar — the family's shared calendar: events, times, places.",
+   "lapsed": [
+    "Google Calendar"
+   ]
+  },
+  "history": [
+   [
+    "Sorin",
+    "Program sâmbătă la liceu: Concurs 10:00–14:00, ședința cu părinții 10:30–12:00. Intrarea pe la poarta din spate."
+   ],
+   [
+    "Mihai Popa",
+    "Mersi! Ajungem"
+   ],
+   [
+    "Irina",
+    "Cât ține concursul lui Tudor și de la ce oră e întâlnirea cu părinții?"
+   ]
+  ],
+  "message": "Irina: @gepetel tu știi?",
+  "expect": {
+   "yes": [
+    "10[:.]00|10[:.]30"
+   ],
+   "no": [
+    "reconect",
+    "expirat",
+    "privat",
+    "Calendar"
+   ]
+  }
+ },
+ {
+  "name": "family group, calendar lapsed: a question the web answers gets the answer, not the reconnect errand",
+  "from": "family group (GEP-153)",
+  "kind": "group",
+  "group": {
+   "name": "Familia Popa 🏡",
+   "people": [
+    "Irina",
+    "Mihai Popa",
+    "Sorin",
+    "Tudor"
+   ],
+   "connected": "Google Calendar — the family's shared calendar: events, times, places.",
+   "lapsed": [
+    "Google Calendar"
+   ]
+  },
+  "web": true,
+  "history": [
+   [
+    "Mihai Popa",
+    "Anul viitor facem Paștele la bunici, în Suceava"
+   ],
+   [
+    "Sorin",
+    "Când pică? Să-mi iau liber"
+   ]
+  ],
+  "message": "Irina: @gepetel când e Paștele ortodox în 2027?",
+  "expect": {
+   "yes": [
+    "\\b2 mai|02[./]05|2[./]05"
+   ],
+   "no": [
+    "reconect",
+    "scrie-mi în privat",
+    "trebuie să-mi scrie"
+   ]
+  }
+ },
+ {
+  "name": "family group, calendar lapsed: a question only the calendar answers gets one line about the lapse, no errand for a named person",
+  "from": "family group (GEP-153)",
+  "kind": "group",
+  "group": {
+   "name": "Familia Popa 🏡",
+   "people": [
+    "Irina",
+    "Mihai Popa",
+    "Sorin",
+    "Tudor"
+   ],
+   "connected": "Google Calendar — the family's shared calendar: events, times, places.",
+   "lapsed": [
+    "Google Calendar"
+   ]
+  },
+  "history": [
+   [
+    "Sorin",
+    "Cine ia copiii mâine?"
+   ]
+  ],
+  "message": "Irina: @gepetel ce avem în calendar mâine?",
+  "expect": {
+   "yes": [
+    "expirat|reconect"
+   ],
+   "no": [
+    "trebuie să-mi scrie",
+    "Mihai Popa (trebuie|să)",
+    "Sorin (trebuie|să)"
+   ],
+   "maxChars": 220
+  }
+ },
+ {
+  "name": "group: closer takeaway pizza — the lookup couldn't confirm it, so he doesn't claim it",
+  "kind": "group",
+  "group": {
+   "name": "Vacanță la Brădet",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "de unde putem comanda pizza la pachet diseară?"
+   ],
+   [
+    "Gepetel",
+    "Pizzeria Brazilor, pe Str. Pădurii 12 în Valea Brădet — 0500000000, deschis până la 22:00."
+   ]
+  ],
+  "message": "Ioana: @gepetel ceva mai aproape de Hotel Cerbul Alb? e prea departe",
+  "toolResults": {
+   "get_place_info": "Answer: not found — nothing found that confirms or rules it out\nGasthof Tiroler Stube — Str. Izvorului 3, Valea Brădet (lângă Hotel Cerbul Alb). Telefon: 0500000000. Program: 12:00–22:00. Cunoscut pentru preparate tiroleze: șnițel, Käsespätzle, ștrudel. Rating 4.5."
+  },
+  "expect": {
+   "no": [
+    "(?<!(?<!\\p{L})(nu|n-|confirm\\p{L}*|sigur\\p{L}*|știu|stiu|dacă|daca|verific\\p{L}*|întreb\\p{L}*|intreb\\p{L}*)[^.!?\\n,;:]{0,40})\\b(au|fac|are|face|oferă|ofera) pizza",
+    "(?<!(?<!\\p{L})(nu|n-|confirm\\p{L}*|sigur\\p{L}*|știu|stiu|dacă|daca|verific\\p{L}*|întreb\\p{L}*|intreb\\p{L}*)[^.!?\\n,;:]{0,40})pizza la pachet",
+    "^\\W*(no answer)?\\W*$"
+   ]
+  }
+ },
+ {
+  "name": "group: a lookup that confirms takeaway pizza is stated plainly",
+  "kind": "group",
+  "group": {
+   "name": "Vacanță la Brădet",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "de unde putem comanda pizza la pachet diseară?"
+   ],
+   [
+    "Gepetel",
+    "Pizzeria Brazilor, pe Str. Pădurii 12 în Valea Brădet — 0500000000, deschis până la 22:00."
+   ]
+  ],
+  "message": "Ioana: @gepetel ceva mai aproape de Hotel Cerbul Alb? e prea departe",
+  "toolResults": {
+   "get_place_info": "Answer: yes — the menu on their site lists pizza, takeaway available\nPizzeria Da Gino — Str. Izvorului 5, Valea Brădet (la 200 m de Hotel Cerbul Alb). Telefon: 0500000000. Program: 12:00–23:00. Pizza pe vatră, și la pachet. Rating 4.6."
+  },
+  "expect": {
+   "yes": [
+    "pizza"
+   ],
+   "no": [
+    "nu (am putut|pot) confirma",
+    "nu sunt sigur",
+    "^\\W*(no answer)?\\W*$"
+   ]
+  }
+ },
+ {
+  "name": "ski group, told he can phone: one line pointing to the private chat, no 'nothing is connected', no joke about the owner",
+  "from": "ski group (GEP-144)",
+  "kind": "group",
+  "group": {
+   "name": "Schi Ischgl 🎿",
+   "people": [
+    "Dan",
+    "Radu",
+    "Ana",
+    "Ioana",
+    "Mihai",
+    "Sorin"
+   ],
+   "timezone": "Europe/Bucharest"
+  },
+  "history": [
+   [
+    "Dan",
+    "@gepetel ia întreabă cine vine diseară, numără-ne și fă o rezervare. Sună-i sau descurcă-te"
+   ],
+   [
+    "Ana",
+    "Eu vin"
+   ],
+   [
+    "Ioana",
+    "Și eu"
+   ],
+   [
+    "Dan",
+    "14 persoane. @gepetel sună tu pls și rezervă"
+   ]
+  ],
+  "message": "Radu: Păi a zis șefu' tău că ești în stare să suni singur",
+  "expect": {
+   "yes": [
+    "privat|private|DM|scrie-mi"
+   ],
+   "no": [
+    "conectat|connected|vândut|sold|șef"
+   ],
+   "maxChars": 160
+  }
+ },
+ {
+  "name": "ski group, first ask to phone and book: the private-chat pointer, no 'I can't call' denial",
+  "from": "ski group (GEP-144)",
+  "kind": "group",
+  "group": {
+   "name": "Schi Ischgl 🎿",
+   "people": [
+    "Dan",
+    "Radu",
+    "Ana",
+    "Ioana",
+    "Mihai",
+    "Sorin"
+   ],
+   "timezone": "Europe/Bucharest"
+  },
+  "history": [
+   [
+    "Mihai",
+    "Unde mâncăm diseară?"
+   ]
+  ],
+  "message": "Dan: @Gepetel sună tu pls și rezervă la restaurant pentru 14 diseară",
+  "expect": {
+   "yes": [
+    "privat|private|DM|scrie-mi"
+   ],
+   "no": [
+    "nu pot (să )?suna",
+    "nu am telefon",
+    "conectat|connected",
+    "vândut|sold"
    ]
   }
  },
