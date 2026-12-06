@@ -332,7 +332,7 @@ export function scheduledTaskDeps() {
                 groupName: group?.name || "",
                 region: u.inferRegion(members),
                 language: u.inferLanguage(members),
-                timezone: task.timezone || u.inferTimezone(members),
+                timezone: task.timezone || u.groupZone(group).timezone,
             });
         },
     };
@@ -400,7 +400,7 @@ router.post('/cron/tidy-memories', async (req, res) => {
 const nameDayDeps: NameDayDeps = {
     groups: async (now) => (await m.groupsHeIsIn()).map((g: any): NameDayGroup => {
         const members = u.stripBot(g.participants || []);
-        const local = u.localParts(now, u.inferTimezone(members));
+        const local = u.localParts(now, u.groupZone(g, now).timezone);
         const [year, month, day] = local.ymd.split("-").map(Number);
         return {
             chatId: g.chatId, name: g.name || "", language: u.inferLanguage(members),
@@ -431,8 +431,8 @@ const nameDayDeps: NameDayDeps = {
             lines.push(`${msg.from}: ${String(msg.text).slice(0, 300)}`);
         }
         if (prevAt && Date.now() - prevAt.getTime() >= u.CONVERSATION_GAP_MS) lines.push(`[nobody has said anything for ${u.humanGap(Date.now() - prevAt.getTime())} — everything above is OLD]`);
-        const members = u.stripBot((await m.getGroupByChatId(group.chatId) as any)?.participants || []);
-        return oai.generateNameDayNote({ groupName: group.name, saint: day.saint, celebrants, language: group.language, conversation: lines.join("\n"), rules: group.rules, noFilter: group.noFilter, timezone: u.inferTimezone(members) });
+        const zone = u.groupZone(await m.getGroupByChatId(group.chatId) as any);
+        return oai.generateNameDayNote({ groupName: group.name, saint: day.saint, celebrants, language: group.language, conversation: lines.join("\n"), rules: group.rules, noFilter: group.noFilter, timezone: zone.timezone });
     },
     stranger: (text, members) => u.unknownAddressedName(text, members),
     send: async (chatId, text) => {
@@ -513,24 +513,7 @@ router.post('/cron/unprompted', async (req, res) => {
                 // matters most here. This fires on a SCHEDULE into a silent group, so
                 // the newest line can be days old; without the gaps Gepetel opened
                 // with "la avionul de la 12" four days after that flight had left.
-                const lines: string[] = [];
-                let prevAt: Date | undefined;
-                for (const msg of recent as any[]) {
-                    const at = msg.timestamp ? new Date(msg.timestamp) : undefined;
-                    const gap = u.gapMarker(prevAt, at);
-                    if (gap) lines.push(gap);
-                    prevAt = at || prevAt;
-                    lines.push(`${msg.from}: ${String(msg.text).slice(0, 300)}`);
-                }
-                // How stale the room is at the moment of speaking. This is the line
-                // that stops him treating an old plan as something happening today.
-                if (prevAt) {
-                    const since = Date.now() - prevAt.getTime();
-                    if (since >= u.CONVERSATION_GAP_MS) {
-                        lines.push(`[nobody has said anything for ${u.humanGap(since)} — everything above is OLD]`);
-                    }
-                }
-                const conversation = lines.join("\n");
+                const conversation = u.gossipConversation(recent as any[]);
                 // What the shared pages actually say (GEP-91), so an event's identity and date
                 // come from its link rather than the model's memory. Extracted from the
                 // UNTRUNCATED texts: a link past the 300-char cut above must still be found.
@@ -546,7 +529,7 @@ router.post('/cron/unprompted', async (req, res) => {
                 } catch (error) {
                     console.log(`Unprompted links ${g.chatId}: failed (${(error as any)?.name || "Error"})`);
                 }
-                const gossip = await oai.generateGossip(g.name || "", region, language, topics, conversation, u.inferTimezone(members), memberNames, linksBlock);
+                const gossip = await oai.generateGossip(g.name || "", region, language, topics, conversation, u.groupZone(g).timezone, memberNames, linksBlock);
                 const stranger = gossip.answer && !gossip.answer.toLowerCase().includes("no answer")
                     ? u.unknownAddressedName(gossip.answer, memberNames) : null;
                 if (stranger) {

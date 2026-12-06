@@ -11,6 +11,7 @@ import contacts from "./contacts.js";
 import wall from "./wall.js";
 import p from "./prompts.js";
 import u from "./util.js";
+import type { GroupZone } from "./util.js";
 import mcp from "./mcp.js";
 import say from "./say.js";
 import turns from "./turn.js";
@@ -32,6 +33,7 @@ import outbound from "./voiceOutbound.js";
 import voice from "./voice.js";
 import { setReminderList, listAsks, type SkippedNowItem } from "./reminderList.js";
 import vm from "./voiceMinutes.js";
+import { PLACE_ANSWER_RULE, cleanQuestion, withAnswerLine } from "./placeAnswer.js";
 
 const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -113,6 +115,12 @@ function createFor(turn: import("./turn.js").Turn | null) {
 }
 
 const cleanUpAnswer = u.cleanUpAnswer;
+
+// GEP-135: what every posting tool hands back when the code refused a repeat of
+// a message already in the group. Never reads as success — the model posted
+// nothing, and must say so instead of posting the same text again.
+const ALREADY_POSTED = { sent: false, already_posted: true,
+  reason: "Not posted again: this exact message already went into that group for them a few minutes ago, signed with their name. Nothing new was sent. Tell them in one line that it's already in the group and can't be edited, unsent or unsigned; if they want to correct it, offer to post a DIFFERENT follow-up line, only if they say so. Never post the same text again." };
 
 // When Gepetel wakes up after staying quiet, how many of the messages it observed
 // while silent get pulled into the OpenAI conversation. Bounds token cost/context
@@ -337,16 +345,18 @@ const STOP_OUTREACH_TOOL: any = {
  * is asleep or running an agent too old to fetch, read_url is back.
  */
 // get_place_info, in a 1:1 and in a group: the same call, worded for each.
+// GEP-138: both descriptions end with the same rule for `question` and its Answer line.
 function placeInfoTool(description: string): any {
   return {
     type: "function",
     name: "get_place_info",
-    description,
+    description: `${description} ${PLACE_ANSWER_RULE}`,
     parameters: {
       type: "object",
       properties: {
         name: { type: "string", description: "The name of the place." },
-        location: { type: "string", description: "Optional city/area to disambiguate." }
+        location: { type: "string", description: "Optional city/area to disambiguate." },
+        question: { type: "string", description: "What the user needs to know about this place, in their terms, as a short question: \"do they do takeaway pizza?\", \"open Sunday evening?\", \"kids' menu?\". Pass it whenever they need something specific from the place." }
       },
       required: ["name"],
       additionalProperties: false
@@ -1287,7 +1297,7 @@ function scheduledDeps() {
         groupName: group?.name || "",
         region: u.inferRegion(members),
         language: u.inferLanguage(members),
-        timezone: task.timezone || u.inferTimezone(members),
+        timezone: task.timezone || u.groupZone(group).timezone,
       });
     },
   };
@@ -1300,7 +1310,7 @@ function scheduledDeps() {
 // report "0 votes" on a poll people had answered.
 function groupTools(): OpenAI.Responses.Tool[] {
   const base = wa.observesPollVotes() ? ALL_TOOLS : ALL_TOOLS.filter(t => (t as any).name !== "get_poll_results");
-  return [...base, GROUP_SCHEDULE_LIST_TOOL, ONLY_WHEN_ASKED_TOOL, HOUSE_RULE_TOOL, LOOK_TOOL, ...MCP_GROUP_TOOLS];
+  return [...base, GROUP_SCHEDULE_LIST_TOOL, ONLY_WHEN_ASKED_TOOL, HOUSE_RULE_TOOL, GROUP_LOCATION_TOOL, LOOK_TOOL, ...MCP_GROUP_TOOLS];
 }
 
 // How a group tells him to behave, kept (mongo.setHouseRule). Being told the
@@ -1318,6 +1328,28 @@ const HOUSE_RULE_TOOL: any = {
       remove: { type: "boolean", description: "True to drop a rule they no longer want." },
     },
     required: ["rule"],
+    additionalProperties: false,
+  },
+  strict: false,
+};
+
+// Where the group is right now (GEP-143). Members' numbers say where they are
+// from, not where they are: a Romanian group skiing in Ischgl was told 18:10
+// when it was 17:10 there. What this sets is read back by util.groupZone and
+// lapses on its own (until, or GROUP_LOCATION_DAYS after the last set).
+const GROUP_LOCATION_TOOL: any = {
+  type: "function",
+  name: "set_group_location",
+  description: "Record where THIS group is right now, so every time you state, compute or schedule for it is local time there. Call it once, quietly, inside your normal reply, when the chat makes clear the group AS A WHOLE is somewhere (\"suntem în Ischgl\", \"we landed in Lisbon\", a trip group talking about being there). Call it again with the same place when it's confirmed later (that keeps it from lapsing). Call it with clear=true when they say the trip is over or they're home. NOT for plans (\"we're going to Ischgl in March\") and NOT when one member is away (\"I'm in London this week\"). Don't announce it unless asked.",
+  parameters: {
+    type: "object",
+    properties: {
+      place: { type: "string", description: "The place as the chat names it: \"Ischgl\". Leave empty when clearing." },
+      timezone: { type: "string", description: "IANA zone of that place, e.g. Europe/Vienna. Not an abbreviation or an offset." },
+      until: { type: "string", description: "Optional last day there, YYYY-MM-DD, only if the chat says it (\"până duminică\")." },
+      clear: { type: "boolean", description: "True when the trip is over or they're back home." },
+    },
+    required: [],
     additionalProperties: false,
   },
   strict: false,
@@ -1541,7 +1573,7 @@ async function generateReply(
   history: { from: string; text: string }[],
   timezone: string = "UTC",
   userId: string = "",
-  groups: { name: string; chatId: string; dailyReplyLimit: number; timezone?: string; timezoneConfident?: boolean }[] = [],
+  groups: { name: string; chatId: string; dailyReplyLimit: number; timezone?: string; timezoneConfident?: boolean; place?: string }[] = [],
   outreach: { replies: number; groupName: string; groupTalk?: string; mayAsk: boolean } | null = null,
   turn: import("./turn.js").Turn | null = null,
   // Something true of this one turn only (an offer he may make now). Goes at
@@ -1565,7 +1597,7 @@ async function generateReply(
         // points at the same country, and flag it for confirmation when they don't.
         const tz = g.timezone
           ? (g.timezoneConfident
-              ? ` | timezone: ${g.timezone}`
+              ? ` | timezone: ${g.timezone}${g.place ? ` (the group is in ${g.place})` : ""}`
               : ` | timezone: probably ${g.timezone} — MIXED countries, ASK before scheduling`)
           : "";
         // What he kept getting wrong for want of being told: how much of the
@@ -1945,7 +1977,7 @@ async function generateReply(
       } else if (name === "read_url") {
         result = await wa.readUrl(args.url);
       } else if (name === "get_place_info") {
-        result = await lookupPlace(args.name, args.location);
+        result = await lookupPlace(args.name, args.location, args.question);
       } else if (name === "catch_up_on_group") {
         try { result = await catchUpOnGroup(userId, author, args); }
         catch (e: any) { result = { error: String(e?.message || e) }; }
@@ -2025,27 +2057,37 @@ async function generateReply(
           args.group_chat_id, { text: args.text },
           scheduledDeps(), { requesterChatId: userId }, author
         );
-        result = r.sent ? { sent: true, posted: r.text } : { sent: false, reason: r.reason, tell_the_user: "it could not be posted" };
+        result = r.sent ? { sent: true, posted: r.text }
+          : r.reason === "duplicate" ? ALREADY_POSTED
+          : { sent: false, reason: r.reason, tell_the_user: "it could not be posted" };
       } else if (name.endsWith("_scheduled_task") || name === "list_scheduled_tasks" || name === "run_scheduled_task_now") {
         // The caller is whoever this 1:1 chat belongs to — taken from the
         // verified chat id, never from anything the model produced. Every
         // one of these re-checks group membership in the database.
         const ctx = { requesterChatId: userId };
         if (name === "create_scheduled_task") {
-          const task = await m.createScheduledTask({
-            chat_id: args.group_chat_id,
-            kind: args.kind,
-            payload: taskPayloadFromArgs(args.kind, args),
-            hour_local: args.hour_local,
-            days_of_week: args.days_of_week,
-            interval_weeks: args.interval_weeks,
-            anchor_date: args.anchor_date,
-            days_of_month: args.days_of_month,
-            run_on_date: args.run_on_date,
-            timezone: args.timezone,
-            created_by_name: author,
-          }, ctx);
-          result = taskForModel(task, groups.find(g => g.chatId === args.group_chat_id)?.name);
+          let task: any;
+          try {
+            task = await m.createScheduledTask({
+              chat_id: args.group_chat_id,
+              kind: args.kind,
+              payload: taskPayloadFromArgs(args.kind, args),
+              hour_local: args.hour_local,
+              days_of_week: args.days_of_week,
+              interval_weeks: args.interval_weeks,
+              anchor_date: args.anchor_date,
+              days_of_month: args.days_of_month,
+              run_on_date: args.run_on_date,
+              timezone: args.timezone,
+              created_by_name: author,
+            }, ctx);
+          } catch (e: any) {
+            // A one-off due now that repeats what they just posted (GEP-135).
+            if (!(e instanceof m.DuplicatePostError)) throw e;
+            console.log(`[post] …${u.phoneDigits(userId).slice(-4)} ${name} held: duplicate`);
+            task = null;
+          }
+          result = task ? taskForModel(task, groups.find(g => g.chatId === args.group_chat_id)?.name) : ALREADY_POSTED;
         } else if (name === "list_scheduled_tasks") {
           const list = await m.listScheduledTasks(args.group_chat_id || undefined, ctx);
           result = list.map((t: any) => taskForModel(t));
@@ -2068,6 +2110,7 @@ async function generateReply(
           // that didn't happen.
           result = r.sent
             ? { sent: true, posted: r.text }
+            : r.reason === "duplicate" ? ALREADY_POSTED
             : { sent: false, reason: r.reason, tell_the_user: "it could not be posted" };
         } else {
           result = await m.deleteScheduledTask(args.task_id, ctx);
@@ -2408,16 +2451,23 @@ export async function verifyBusinessPhone(name: string, digits: string): Promise
 }
 
 // Structured place/business lookup via web_search (powers the get_place_info tool).
-async function lookupPlace(name: string, location: string = ""): Promise<string> {
+// GEP-138: with a `question`, the answer starts with `Answer: yes|no|not found`, and
+// withAnswerLine makes sure it does (failing closed to "not found"). Without one, the
+// call is byte-for-byte what it was.
+async function lookupPlace(name: string, location: string = "", question: string = ""): Promise<string> {
   const q = location ? `${name} in ${location}` : name;
+  const asked = cleanQuestion(question);
+  const base = "Look up the place/business and return a SHORT factual block with whatever you can find: name, address, phone, opening hours, website, and what it's known for (signature dishes / rating). Plain text, no markdown links. If you can't find it, say so plainly.";
   const res = await client.responses.create({
     model: "gpt-5.6-luna",
     tools: [{ type: "web_search" }],
     tool_choice: "auto",
-    instructions: "Look up the place/business and return a SHORT factual block with whatever you can find: name, address, phone, opening hours, website, and what it's known for (signature dishes / rating). Plain text, no markdown links. If you can't find it, say so plainly.",
-    input: [{ role: "user", content: `Find info about: ${q}` }],
+    instructions: asked
+      ? `${base}\n\nThe user specifically wants to know: «${asked}». Your answer MUST start with exactly one line in one of these shapes, then the factual block as usual:\nAnswer: yes — <one-line evidence: where you saw it>\nAnswer: no — <one-line evidence>\nAnswer: not found — nothing found that confirms or rules it out\nSay "yes" only if something you found says so (a menu, a listing, the place's own site, reviews that mention it). What a place of this kind usually offers is not evidence: that is "not found".`
+      : base,
+    input: [{ role: "user", content: asked ? `Find info about: ${q}\nQuestion: ${asked}` : `Find info about: ${q}` }],
   });
-  return res.output_text || "Couldn't find info on that place.";
+  return withAnswerLine(asked, res.output_text || "Couldn't find info on that place.");
 }
 
 const ALL_TOOLS: OpenAI.Responses.Tool[] = [
@@ -2890,7 +2940,8 @@ async function groupReplyBehindWall(
   message: string,
   numUnprocessedGropMessages: number,
   iWasMentioned: boolean,
-  timezone: string = "UTC",
+  // Where the group is (util.groupZone) — decides the [Context] clock.
+  zone: GroupZone = { timezone: "UTC", source: "inferred" },
   // The speaker's number, from the webhook — never from the model. It is what
   // authorises the connector tools and where a private setup message goes.
   authorPhone: string = "",
@@ -2909,13 +2960,14 @@ async function groupReplyBehindWall(
     model: MODELS.group(),
     // Shared across groups up to its last block ([This group]) — see the 1:1.
     prompt_cache_key: "gepetel-group",
-    instructions: withNow(p.loadPrompt("group-reply", {
+    instructions: `${p.loadPrompt("group-reply", {
       groupname: groupName,
       numberofparticipants: Math.max(1, numberOfParticipants - 1).toString(),   // the others; he is not company for himself
       pollvotes: wa.observesPollVotes()
         ? "- `get_poll_results` (see the votes)."
-        : "- You CANNOT see poll votes: no gateway sends them here. Never state, guess or imply a tally, a winning option, or who voted. If asked, say you can't see the results — people can tap the poll themselves."
-    }), timezone),
+        : "- You CANNOT see poll votes: no gateway sends them here. Never state, guess or imply a tally, a winning option, or who voted. If asked, say you can't see the results — people can tap the poll themselves.",
+      businesscalls: outbound.groupCallsLine(outbound.outboundEnabled())
+    })}\n\n${u.groupNowLine(zone)}`,
     // The recent conversation, re-sent each turn rather than chained forever with
     // previous_response_id — see windowAsInput. In a group the speaker's name is
     // part of the message, since several people are talking.
@@ -3044,6 +3096,26 @@ async function groupReplyBehindWall(
             ? { ok: true, rules_now: r.rules, tell_the_group: "at most one short line that you've got it — or just a 👍. Then follow it, starting with that very line." }
             : { ok: false, why: r.why, rules_now: r.rules };
         }
+      } else if (name === "set_group_location") {
+        // The chat id is the webhook's (args.chat_id was overwritten above),
+        // and "by" is the verified sender, never something the model wrote.
+        if (args.clear === true) {
+          await m.setGroupLocation(chatId, null, authorPhone);
+          console.log(`Group location ${chatId}: cleared`);
+          result = { ok: true, cleared: true, now_there: u.groupNowLine(await m.groupZoneOf(chatId)) };
+        } else {
+          const v = u.groupLocationInput(args);
+          if (!v.ok) result = { ok: false, why: v.why };
+          else {
+            await m.setGroupLocation(chatId, { place: v.place, timezone: v.timezone, until: v.until }, authorPhone);
+            const zone = await m.groupZoneOf(chatId);
+            const lapses = u.groupZoneLapses(zone);
+            console.log(`Group location ${chatId}: ${v.place} ${v.timezone} until ${lapses ? lapses.toISOString() : "?"}`);
+            // now_there: this turn's [Context] was built before the call, so
+            // the answer that follows must use this clock instead.
+            result = { ok: true, timezone: v.timezone, place: v.place, lapses: lapses ? lapses.toISOString() : null, now_there: u.groupNowLine(zone), tell_the_group: "nothing about this unless they asked — just answer in local time there" };
+          }
+        }
       } else if (name === "only_reply_when_asked") {
         const until = await m.setAskedOnly(chatId);
         console.log(`Only-when-asked mode on for ${chatId} until ${until.toISOString()}.`);
@@ -3060,7 +3132,7 @@ async function groupReplyBehindWall(
         result = await m.removeMcpConnector(args.connector_id, { requesterChatId: authorPhone });
       } else if (name === "get_place_info") {
         // Web-search-backed lookup, handled here (no DB op).
-        result = await lookupPlace(args.name, args.location);
+        result = await lookupPlace(args.name, args.location, args.question);
       } else if (name === "read_url") {
         // Fetch a specific URL and return its readable text.
         result = await wa.readUrl(args.url);

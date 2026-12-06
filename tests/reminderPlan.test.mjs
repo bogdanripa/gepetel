@@ -108,7 +108,7 @@ test("setReminderList: 19 + 3 skipped, the result shape and setNow/skippedNow", 
   assert.equal(setNow.length, 19);
   assert.deepEqual(skippedNow.map(s => s.reason), ["in_past", "in_past", "time_unparsed"]);
   assert.match(r.tell_the_user, /count \(19\)/);
-  assert.match(r.tell_the_user, /Do NOT say all\/toate\/every one — 3 were not set/);
+  assert.match(r.tell_the_user, /Do NOT say all\/toate\/every one — 3 were not set\. Not about the timing either/);
   assert.equal(deps.canCallCalls, 0, "no call asked for, no call checked");
 });
 

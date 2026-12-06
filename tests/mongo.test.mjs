@@ -29,7 +29,7 @@ after(async () => {
 });
 
 async function cleanup() {
-  for (const c of ["groups", "reminders", "polls", "memories", "messages", "interactions", "scheduledtasks"]) {
+  for (const c of ["groups", "reminders", "polls", "memories", "messages", "interactions", "scheduledtasks", "group_posts"]) {
     await db.collection(c).deleteMany({ $or: [{ chatId: { $in: [GID, SGID, PID] } }, { chat_id: { $in: [GID, SGID, PID] } }] });
   }
 }
@@ -185,6 +185,62 @@ describe("reminders tool", { skip }, () => {
     assert.equal(a.fired + b.fired, 1);
     assert.equal(sent, 1);
     assert.equal(rang, 1);
+    // …and leaves exactly one entry in the interaction log (GEP-136).
+    const logged = (await m.getInteractions(GID)).filter(it => it.action === "reminder");
+    assert.equal(logged.length, 1);
+    assert.equal(logged[0].incoming, "(reminder) + call");
+  });
+
+  // GEP-136: a fired reminder is in the interaction log, like a scheduled post.
+  const reminderLog = async (chatId) => (await m.getInteractions(chatId)).filter(it => it.action === "reminder");
+
+  test("a delivered group reminder is logged once, with the exact text sent", async () => {
+    await m.setParticipants(SGID, ["40711"], "Test group");
+    await m.toolFunctions.create_reminder({ chat_id: SGID, title: "LOGME", due_date: new Date(Date.now() - 1000), is_individual: false });
+    const sent = [];
+    const res = await m.fireDueReminders(async (to, msg) => { sent.push(msg); return true; });
+    assert.equal(res.fired, 1);
+    const logged = await reminderLog(SGID);
+    assert.equal(logged.length, 1);
+    assert.equal(logged[0].author, "(reminder)");
+    assert.equal(logged[0].isGroup, true);
+    assert.equal(logged[0].groupName, "Test group");
+    assert.equal(logged[0].incoming, "(reminder)");
+    assert.equal(logged[0].reply, "⏰ Reminder: LOGME");
+    assert.equal(logged[0].reply, sent[0]);
+  });
+
+  test("an individual reminder goes to the number, is logged under the chat, without the number", async () => {
+    await m.toolFunctions.create_reminder({ chat_id: SGID, title: "PRIVATE", due_date: new Date(Date.now() - 1000), is_individual: true, phone_number: "+40750271099" });
+    const sent = [];
+    await m.fireDueReminders(async (to, msg) => { sent.push(to); return true; });
+    assert.deepEqual(sent, ["40750271099"]);
+    const logged = await reminderLog(SGID);
+    assert.equal(logged.length, 1);
+    assert.equal(logged[0].chatId, SGID);
+    assert.equal(logged[0].incoming, "(reminder, sent privately)");
+    const json = JSON.stringify(logged[0]);
+    for (const digits of ["40750271099", "750271099", "0750271099"]) assert.ok(!json.includes(digits), `entry leaks ${digits}`);
+  });
+
+  test("a failed send logs nothing; the successful retry logs once", async () => {
+    await m.toolFunctions.create_reminder({ chat_id: SGID, title: "FLAKY", due_date: new Date(Date.now() - 1000), is_individual: false });
+    const log = console.error; console.error = () => {};
+    try { await m.fireDueReminders(async () => false); } finally { console.error = log; }
+    assert.equal((await reminderLog(SGID)).length, 0);
+    await db.collection("reminders").updateMany({ chat_id: SGID }, { $set: { claimed_at: new Date(Date.now() - 10 * 60_000) } });
+    const res = await m.fireDueReminders(async () => true);
+    assert.equal(res.fired, 1);
+    assert.equal((await reminderLog(SGID)).length, 1);
+  });
+
+  test("a recurring reminder that fires twice is logged twice", async () => {
+    await m.toolFunctions.create_recurring_reminder({ chat_id: SGID, title: "daily", due_date: new Date(Date.now() - 1000), recurrence: "daily", is_individual: false });
+    await m.fireDueReminders(async () => true);
+    // Bring the next occurrence forward so the second call fires it.
+    await db.collection("reminders").updateMany({ chat_id: SGID }, { $set: { due_date: new Date(Date.now() - 1000) } });
+    await m.fireDueReminders(async () => true);
+    assert.equal((await reminderLog(SGID)).length, 2);
   });
 
   test("recurring reminder re-arms to a future occurrence instead of being deleted", async () => {
@@ -973,6 +1029,136 @@ describe("one-off polls", { skip }, () => {
           hour_local: 9, run_on_date: "2026-02-30" }, { admin: true }),
       /real calendar date/
     );
+  });
+});
+
+describe("duplicate posts (GEP-135)", { skip }, () => {
+  const T0 = new Date("2026-12-02T18:00:00Z");
+  const later = (ms) => new Date(T0.getTime() + ms);
+  const OTHER = "40722222222";
+  const SGID2 = "120363000000000002@g.us";
+  const send = (d, text, opts = {}) => m.sendMessageNow(opts.gid || SGID, { text }, d,
+    { requesterChatId: opts.who || MEMBER }, "Antonio", opts.now || T0);
+
+  beforeEach(async () => {
+    if (skip) return;
+    await m.setParticipants(SGID, [`${MEMBER}@s.whatsapp.net`, `${OTHER}@s.whatsapp.net`]);
+    await m.setParticipants(SGID2, [`${MEMBER}@s.whatsapp.net`]);
+  });
+  after(async () => {
+    if (skip || !db) return;
+    for (const c of ["groups", "group_posts", "messages", "interactions"]) {
+      await db.collection(c).deleteMany({ $or: [{ chatId: SGID2 }, { chat_id: SGID2 }] });
+    }
+  });
+
+  test("the same text again, differing only in spacing, case or credit, is refused", async () => {
+    const d = spyDeps();
+    assert.equal((await send(d, "Bobo, când ai timp, aș vrea să vorbim.")).sent, true);
+    const r = await send(d, "  bobo, CÂND ai timp,  aș vrea să vorbim.\n\n— via @Antonio", { now: later(2 * 60 * 1000) });
+    assert.equal(r.sent, false);
+    assert.equal(r.reason, "duplicate");
+    assert.ok(r.already_posted_at instanceof Date);
+    assert.equal(d.sent.messages.length, 1);
+    // Only a fingerprint is stored, never the text.
+    const row = await db.collection("group_posts").findOne({ chat_id: SGID });
+    assert.equal(row.requester, MEMBER);
+    assert.match(row.key, /^[0-9a-f]{64}$/);
+  });
+
+  test("another person, another group, other text, or after ten minutes: sent", async () => {
+    const d = spyDeps();
+    await send(d, "Ne vedem la 8");
+    assert.equal((await send(d, "Ne vedem la 8", { who: OTHER })).sent, true);
+    assert.equal((await send(d, "Ne vedem la 8", { gid: SGID2 })).sent, true);
+    assert.equal((await send(d, "Ne vedem la 9")).sent, true);
+    assert.equal((await send(d, "Ne vedem la 8", { now: later(10 * 60 * 1000 + 1000) })).sent, true);
+    assert.equal(d.sent.messages.length, 5);
+    // …and the refreshed row now guards from its new time.
+    assert.equal((await send(d, "Ne vedem la 8", { now: later(11 * 60 * 1000) })).reason, "duplicate");
+  });
+
+  test("a failed send releases the claim, so it can be retried", async () => {
+    const bad = spyDeps();
+    bad.sendMessage = async () => false;
+    await assert.rejects(() => send(bad, "Mâine la 10?"), /send failed/);
+    const d = spyDeps();
+    assert.equal((await send(d, "Mâine la 10?", { now: later(1000) })).sent, true);
+  });
+
+  test("two parallel sends of the same text: exactly one goes out", async () => {
+    const d = spyDeps();
+    const rs = await Promise.all([send(d, "Paralel"), send(d, "paralel ")]);
+    assert.equal(rs.filter(r => r.sent).length, 1);
+    assert.equal(rs.filter(r => r.reason === "duplicate").length, 1);
+    assert.equal(d.sent.messages.length, 1);
+  });
+
+  test("a recurring text task is never checked, even right after the same text was sent", async () => {
+    // Wed 2026-12-02 09:00 Europe/Bucharest = 07:00Z; weekly Wed + Thu, fired twice.
+    await m.createScheduledTask({ chat_id: SGID, kind: "text", payload: { text: "Cafea?" },
+      hour_local: 9, days_of_week: [3, 4] }, { requesterChatId: MEMBER });
+    const d = spyDeps();
+    await send(d, "Cafea?", { now: new Date("2026-12-02T06:59:00Z") });
+    assert.equal((await fire(d, new Date("2026-12-02T07:00:00Z"))).fired, 1);
+    await send(spyDeps(), "Altceva", { now: new Date("2026-12-03T06:59:00Z") });
+    await db.collection("group_posts").updateMany({ chat_id: SGID }, { $set: { at: new Date("2026-12-03T06:58:00Z") } });
+    assert.equal((await fire(d, new Date("2026-12-03T07:00:00Z"))).fired, 1);
+    assert.equal(d.sent.messages.filter(x => /Cafea/.test(x.message)).length, 3);
+  });
+
+  test("a one-off text due now that repeats a just-sent post is refused at creation", async () => {
+    await send(spyDeps(), "Vorbim diseară?", { now: new Date() });
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Bucharest" }).format(new Date());
+    await assert.rejects(
+      () => m.createScheduledTask({ chat_id: SGID, kind: "text", payload: { text: "vorbim diseară?" },
+        hour_local: 0, run_on_date: today, timezone: "Europe/Bucharest" }, { requesterChatId: MEMBER }),
+      (e) => e instanceof m.DuplicatePostError && e.already_posted_at instanceof Date);
+    assert.equal(await db.collection("scheduledtasks").countDocuments({ chat_id: SGID }), 0);
+  });
+
+  test("a later one-off is created, then refused and retired when it fires inside the window", async () => {
+    const t = await m.createScheduledTask({ chat_id: SGID, kind: "text", payload: { text: "Plecăm la 7" },
+      hour_local: 20, run_on_date: "2099-12-02", timezone: "UTC" }, { requesterChatId: MEMBER });
+    const FIRE = new Date("2099-12-02T20:00:00Z");
+    const d = spyDeps();
+    await send(d, "Plecăm la 7", { now: new Date(FIRE.getTime() - 60 * 1000) });
+    const r = await fire(d, FIRE);
+    assert.equal(r.fired, 0);
+    assert.equal(r.skipped, 1);
+    assert.equal(d.sent.messages.length, 1);
+    const row = await db.collection("scheduledtasks").findOne({ task_id: t.task_id });
+    assert.equal(row.active, false);
+    assert.ok(row.last_fired_at);
+  });
+
+  test("a one-off that fires with no recent duplicate is sent and recorded", async () => {
+    await m.createScheduledTask({ chat_id: SGID, kind: "text", payload: { text: "Plecăm la 8" },
+      hour_local: 20, run_on_date: "2099-12-02", timezone: "UTC" }, { requesterChatId: MEMBER });
+    const FIRE = new Date("2099-12-02T20:00:00Z");
+    const d = spyDeps();
+    assert.equal((await fire(d, FIRE)).fired, 1);
+    assert.equal((await send(d, "Plecăm la 8", { now: new Date(FIRE.getTime() + 60 * 1000) })).reason, "duplicate");
+  });
+
+  test("run_scheduled_task_now on a text task right after the same text was sent is refused", async () => {
+    const t = await m.createScheduledTask({ chat_id: SGID, kind: "text", payload: { text: "Cine vine?" },
+      hour_local: 9, days_of_week: [1] }, { requesterChatId: MEMBER });
+    const d = spyDeps();
+    await send(d, "Cine vine?");
+    const r = await m.runScheduledTaskNow(t.task_id, d, { requesterChatId: MEMBER }, later(60 * 1000));
+    assert.equal(r.sent, false);
+    assert.equal(r.reason, "duplicate");
+    assert.equal(d.sent.messages.length, 1);
+  });
+
+  test("an admin send with no requester and polls are never checked", async () => {
+    const d = spyDeps();
+    await m.sendMessageNow(SGID, { text: "Anunț" }, d, { admin: true }, "", T0);
+    assert.equal((await m.sendMessageNow(SGID, { text: "Anunț" }, d, { admin: true }, "", T0)).sent, true);
+    await m.sendPollNow(SGID, { question: "q", options: ["a", "b"] }, d, { requesterChatId: MEMBER });
+    assert.equal((await m.sendPollNow(SGID, { question: "q", options: ["a", "b"] }, d, { requesterChatId: MEMBER })).sent, true);
+    assert.equal(await db.collection("group_posts").countDocuments({ chat_id: SGID }), 0);
   });
 });
 

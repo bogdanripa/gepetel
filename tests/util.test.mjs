@@ -1103,6 +1103,25 @@ describe("looksLikeExtractionAttempt", () => {
   });
 });
 
+describe("gossipConversation", () => {
+  const now = Date.parse("2026-11-30T05:00:00Z");
+  test("a silence between two lines is marked even when the newest line is fresh (GEP-132)", () => {
+    // The thread ended ten hours ago; an unrelated reel came five minutes ago.
+    const c = u.gossipConversation([
+      { from: "Mihai", text: "Nu e", timestamp: new Date("2026-11-29T18:29:00Z") },
+      { from: "Sorin", text: "https://www.facebook.com/reel/000000000000", timestamp: new Date("2026-11-30T04:55:00Z") },
+    ], now);
+    assert.equal(c, "Mihai: Nu e\n[about 10 hours of silence]\nSorin: https://www.facebook.com/reel/000000000000");
+  });
+  test("a quiet room gets the closing OLD marker, and long lines are cut at 300", () => {
+    const c = u.gossipConversation([{ from: "Ana", text: "x".repeat(400), timestamp: new Date("2026-11-27T19:00:00Z") }], now);
+    const [line, old] = c.split("\n");
+    assert.equal(line, `Ana: ${"x".repeat(300)}`);
+    assert.match(old, /^\[nobody has said anything for about 2 days — everything above is OLD\]$/);
+  });
+  test("no messages, no transcript", () => assert.equal(u.gossipConversation([], now), ""));
+});
+
 describe("gapMarker / humanGap", () => {
   const at = (iso) => new Date(iso);
   test("no marker inside a live back-and-forth", () => {
@@ -2479,5 +2498,27 @@ describe("redactSecrets", () => {
     assert.equal(u.redactSecrets(null), null);
     assert.equal(u.redactSecrets("x"), "x");
     assert.deepEqual(u.redactSecrets({ a: null, b: 1 }), { a: null, b: 1 });
+  });
+});
+
+describe("postKey (GEP-135 duplicate posts)", () => {
+  test("ignores whitespace and case", () => {
+    assert.equal(u.postKey("  Bobo, când ai timp?\n\n Vorbim. "), u.postKey("bobo,   CÂND ai timp? vorbim."));
+  });
+  test("ignores the credit, in the form we write and the form a model types", () => {
+    const bare = u.postKey("Aș vrea să vorbim puțin.");
+    assert.equal(u.postKey("Aș vrea să vorbim puțin.\n\n— via @Antonio"), bare);
+    assert.equal(u.postKey("Aș vrea să vorbim puțin. - via Antonio"), bare);
+    assert.equal(u.postKey("Aș vrea să vorbim puțin. – VIA @Antonio Pop"), bare);
+  });
+  test("keeps diacritics: different letters are a different text", () => {
+    assert.notEqual(u.postKey("când"), u.postKey("cand"));
+  });
+  test("different text, different key; a hex sha256, never the text", () => {
+    assert.notEqual(u.postKey("a"), u.postKey("b"));
+    assert.match(u.postKey("secret plan"), /^[0-9a-f]{64}$/);
+  });
+  test("the window is ten minutes", () => {
+    assert.equal(u.DUPLICATE_POST_WINDOW_MS, 10 * 60 * 1000);
   });
 });

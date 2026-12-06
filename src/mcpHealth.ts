@@ -159,7 +159,11 @@ export function lapsedNotice(lapsed: string[], isGroup: boolean): string {
     if (!lapsed.length) return "";
     const names = lapsed.join(", ");
     return isGroup
-        ? `\n\n[Login lapsed] The login for ${names} was revoked or has expired, so ${lapsed.length > 1 ? "those services are" : "that service is"} NOT available in this reply. In your first reply on the topic, say so in one short line and point the person to their private chat with you to reconnect it (as your rules describe). Do not ask whether they want that — just do it.`
+        // A group: the asker is rarely the one who connected it, and the owner is
+        // told privately (reauth.ts). So the lapse is one source missing, not the
+        // answer — GEP-153: he stopped at "it expired, get Body to reconnect it"
+        // when web search had the answer all along.
+        ? `\n\n[Login lapsed] The login for ${names} has expired, so ${lapsed.length > 1 ? "those services' tools are" : "that service's tools are"} NOT available in this reply. Everything else still works: web search, this group's history, its reminders, notes and polls. If the question can be answered another way, answer it that way, fully, and do not mention the lapse at all. Only if the answer needed ${names}: give whatever you could answer first, then add ONE short line that its login has expired and whoever connected it can reconnect it from their private chat with you. Never send the person asking on an errand — don't tell them to get someone else to reconnect it, don't name anyone as having to do it, and don't claim anyone has been told.`
         : `\n\n[Login lapsed] The login for ${names} was revoked or has expired, so ${lapsed.length > 1 ? "those services are" : "that service is"} NOT available in this reply. In your first reply on the topic, say so in one short line and IN THE SAME REPLY reconnect it: remove_mcp_connector then add_mcp_connector, and give the fresh link. Do not ask "want me to reconnect?" and do not wait for the person to ask.`;
 }
 
