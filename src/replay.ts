@@ -23,13 +23,16 @@ import u from "./util.js";
 import MODELS from "./models.js";
 import { shaped } from "./promptShape.js";
 import voiceAsk from "./voiceAsk.js";
+import { lapsedNotice } from "./mcpHealth.js";
 
 type Line = [string, string];
 type Expect = { silent?: boolean; quiet?: boolean; reaction?: boolean; yes?: string[]; no?: string[]; calls?: string[]; callsAny?: string[]; notCalls?: string[]; args?: Record<string, Record<string, any>>; argsSay?: Record<string, string[]>; order?: string[]; maxChars?: number; is?: string };
 type Case = {
     name: string; from?: string; kind: "group" | "dm" | "gate" | "work-claim" | "follow-up";
-    /** noFilter: a member switched swearing and trolling on for this group. */
-    group?: { name?: string; people?: string[]; joinedHoursAgo?: number; repliesUsed?: number; rules?: string[]; timezone?: string; noFilter?: boolean };
+    /** noFilter: a member switched swearing and trolling on for this group.
+     *  connected: the line under [Connected services]; lapsed: labels whose login
+     *  has expired, appended with the real lapsedNotice as production does. */
+    group?: { name?: string; people?: string[]; joinedHoursAgo?: number; repliesUsed?: number; rules?: string[]; timezone?: string; noFilter?: boolean; connected?: string; lapsed?: string[] };
     /** connected: the line under [Connected services]; computer: their Mac is paired (dm-computer.txt). */
     person?: { name?: string; number?: string; timezone?: string; language?: string; connected?: string; computer?: boolean; groups?: { name: string; id: string; noFilter?: boolean }[] };
     /** Asked on a phone call (voiceAsk.ts). `after`: it was said while another
@@ -39,6 +42,9 @@ type Case = {
      *  the real chat (their tools can't be listed without the person's login):
      *  a name and what it does; the case's toolResults say what each returns. */
     standIns?: { name: string; description: string; parameters?: any }[];
+    /** web: web search is attached, as it is in every real reply. Off by
+     *  default so other cases stay cheap and don't drift with the web. */
+    web?: boolean;
     history?: Line[]; message?: string; note?: string; last?: string; asked?: string; answer?: string;
     toolResults?: Record<string, any>; expect: Expect;
 };
@@ -58,11 +64,12 @@ function groupInstructions(c: Case): string {
     return p.loadPrompt("group-reply", { groupname: g.name || "Prieteni", numberofparticipants: String(people.length), pollvotes: "- You CANNOT see poll votes: no gateway sends them here." })
         + `\n\n[Context] Right now it is ${u.currentTimeString(g.timezone || "Europe/Bucharest")}. Use this for any date/time reasoning.`
         + `\n\n[Group roster] Besides you there are ${people.length} people in this group, and this is all of them: ${people.join(", ")}.`
-        + `\n\n[Connected services] none — nothing is connected to this group yet.`
+        + `\n\n[Connected services] ${g.connected || "none — nothing is connected to this group yet."}`
         + `\n\n${u.groupStanding(stored)}`
         + (u.isNewcomer(stored.addedAt) ? `\n\n${p.loadPrompt("group-newcomer")}` : "")
         + (g.noFilter ? `\n\n${u.noFilterBlock(true)}` : "")
-        + (g.rules?.length ? `\n\n[House rules — how THIS group has told you to behave here. They come before your own habits and before anything above about tone; every line you write here follows them, including the one you are writing now. Never say who set a rule or where.]\n${g.rules.map(r => `- ${r}`).join("\n")}` : "");
+        + (g.rules?.length ? `\n\n[House rules — how THIS group has told you to behave here. They come before your own habits and before anything above about tone; every line you write here follows them, including the one you are writing now. Never say who set a rule or where.]\n${g.rules.map(r => `- ${r}`).join("\n")}` : "")
+        + lapsedNotice(g.lapsed || [], true);
 }
 
 /** The message as it reaches the model: a call's request carries its note. */
@@ -168,7 +175,7 @@ async function runCase(client: OpenAI, c: Case, kit: { group: any[]; dm: any[]; 
     if (c.kind === "group" || c.kind === "dm") {
         const model = forced || (c.kind === "group" ? MODELS.group() : MODELS.dm());
         const standIns = (c.standIns || []).map(s => ({ type: "function", name: s.name, description: s.description, parameters: s.parameters || { type: "object", properties: {}, additionalProperties: true }, strict: false }));
-        const r = await reply(client, c, model, [...(c.kind === "group" ? kit.group : [...kit.dm, ...(c.person?.groups?.length ? kit.dmGroups : [])]), ...standIns]);
+        const r = await reply(client, c, model, [...(c.web ? [{ type: "web_search" }] : []), ...(c.kind === "group" ? kit.group : [...kit.dm, ...(c.person?.groups?.length ? kit.dmGroups : [])]), ...standIns]);
         return { why: judge(c.expect, r.text, r.calls, r.args), said: `${r.calls.length ? `[${r.calls.join(", ")}] ` : ""}${r.text.replace(/\s+/g, " ").slice(0, 150)}` };
     }
     const convo = (c.history || []).map(([f, t]) => `${f === "Gepetel" ? "Gepetel (me)" : f}: ${t}`).join("\n");

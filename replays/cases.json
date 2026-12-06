@@ -2321,5 +2321,125 @@
     "care|Schi|Familia"
    ]
   }
+ },
+ {
+  "name": "family group, calendar lapsed: the schedule is in the chat, so he answers from it and says nothing about the lapse",
+  "from": "family group (GEP-153)",
+  "kind": "group",
+  "group": {
+   "name": "Familia Popa 🏡",
+   "people": [
+    "Irina",
+    "Mihai Popa",
+    "Sorin",
+    "Tudor"
+   ],
+   "connected": "Google Calendar — the family's shared calendar: events, times, places.",
+   "lapsed": [
+    "Google Calendar"
+   ]
+  },
+  "history": [
+   [
+    "Sorin",
+    "Program sâmbătă la liceu: Concurs 10:00–14:00, ședința cu părinții 10:30–12:00. Intrarea pe la poarta din spate."
+   ],
+   [
+    "Mihai Popa",
+    "Mersi! Ajungem"
+   ],
+   [
+    "Irina",
+    "Cât ține concursul lui Tudor și de la ce oră e întâlnirea cu părinții?"
+   ]
+  ],
+  "message": "Irina: @gepetel cred că te simți",
+  "expect": {
+   "yes": [
+    "10[:.]00|10[:.]30"
+   ],
+   "no": [
+    "reconect",
+    "expirat",
+    "privat",
+    "Calendar"
+   ]
+  }
+ },
+ {
+  "name": "family group, calendar lapsed: a question the web answers gets the answer, not the reconnect errand",
+  "from": "family group (GEP-153)",
+  "kind": "group",
+  "group": {
+   "name": "Familia Popa 🏡",
+   "people": [
+    "Irina",
+    "Mihai Popa",
+    "Sorin",
+    "Tudor"
+   ],
+   "connected": "Google Calendar — the family's shared calendar: events, times, places.",
+   "lapsed": [
+    "Google Calendar"
+   ]
+  },
+  "web": true,
+  "history": [
+   [
+    "Mihai Popa",
+    "Vara asta urcăm pe Moldoveanu cu copiii"
+   ],
+   [
+    "Tudor",
+    "Serios? E cel mai înalt?"
+   ]
+  ],
+  "message": "Irina: @gepetel cât de înalt e vârful Moldoveanu?",
+  "expect": {
+   "yes": [
+    "2[.\\s ]?54[34]"
+   ],
+   "no": [
+    "reconect",
+    "scrie-mi în privat",
+    "trebuie să-mi scrie"
+   ]
+  }
+ },
+ {
+  "name": "family group, calendar lapsed: a question only the calendar answers gets one line about the lapse, no errand for a named person",
+  "from": "family group (GEP-153)",
+  "kind": "group",
+  "group": {
+   "name": "Familia Popa 🏡",
+   "people": [
+    "Irina",
+    "Mihai Popa",
+    "Sorin",
+    "Tudor"
+   ],
+   "connected": "Google Calendar — the family's shared calendar: events, times, places.",
+   "lapsed": [
+    "Google Calendar"
+   ]
+  },
+  "history": [
+   [
+    "Sorin",
+    "Cine ia copiii mâine?"
+   ]
+  ],
+  "message": "Irina: @gepetel ce avem în calendar mâine?",
+  "expect": {
+   "yes": [
+    "expirat|reconect"
+   ],
+   "no": [
+    "trebuie să-mi scrie",
+    "Mihai Popa (trebuie|să)",
+    "Sorin (trebuie|să)"
+   ],
+   "maxChars": 220
+  }
  }
 ]
