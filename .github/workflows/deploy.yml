@@ -133,6 +133,35 @@ jobs:
           echo "/api/health; fix the route or change health_path"
           exit 1
 
+  # The Mongo suites (npm run test:db) against a throwaway mongod that
+  # scripts/with-mongo.mjs starts and stops — no database secret, nothing
+  # shared. BESIDE the deploy, not gating it (no `needs:`), the same choice
+  # mac.yml made for the agent tests: the Pi deploy stays as fast as it was,
+  # and a failing test still turns the run red. To make it gate the deploy,
+  # add `needs: [tests]` to the deploy job.
+  #
+  # Three cross-currency tests in tests/mongo.test.mjs call Frankfurter live,
+  # so this job needs outbound HTTPS (GitHub's runners have it).
+  tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      # mongodb-memory-server caches its mongod download under node_modules
+      # by default, which `npm ci` wipes; keep it where actions/cache can.
+      - run: echo "MONGOMS_DOWNLOAD_DIR=$HOME/.cache/mongodb-binaries" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22   # the image's runtime
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongod-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npm ci
+      - run: npm run test:db
+
   frontend:
     runs-on: ubuntu-latest
     steps:

@@ -3,7 +3,8 @@
 // shows it as confirmed; clearing goes back to the members' numbers.
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-const TEST_DB = process.env.TEST_DATABASE_URL;
+import { testDbUrl } from "./helpers/testDb.mjs";
+const TEST_DB = testDbUrl(); // throws on a URL that is not a throwaway
 const skip = TEST_DB ? false : "set TEST_DATABASE_URL (a throwaway DB) to run";
 let m, mongoose;
 const GROUP = "40799999971-1234567891@g.us";
