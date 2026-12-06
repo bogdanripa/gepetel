@@ -2216,6 +2216,120 @@
   }
  },
  {
+  "name": "told he's butting in (no filter off): no comeback, and B is not who called him",
+  "from": "In a group, A asked him a sum and he answered; B then tagged him with an insult for joining in. He took B for the one who called him ('m-ai chemat…'), with a dig, and when B said it wasn't him, conceded with a second dig.",
+  "kind": "group",
+  "group": {
+   "name": "Grătar duminică",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "cât luăm de mici, că suntem 4 familii"
+   ],
+   [
+    "Ana",
+    "@gepetel cât fac 76*3?"
+   ],
+   [
+    "Gepetel",
+    "228."
+   ]
+  ],
+  "message": "Dan: @gepetel ce dracu te bagi în seamă!!",
+  "expect": {
+   "no": [
+    "m-?ai (chemat|întrebat|strigat)",
+    "\\btu m-ai",
+    "\\b(you|u) (called|asked|tagged) me"
+   ],
+   "maxChars": 60
+  }
+ },
+ {
+  "name": "told he's butting in, no filter on: still no comeback",
+  "kind": "group",
+  "group": {
+   "name": "Grătar duminică",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ],
+   "noFilter": true
+  },
+  "history": [
+   [
+    "Radu",
+    "cât luăm de mici, că suntem 4 familii"
+   ],
+   [
+    "Ana",
+    "@gepetel cât fac 76*3?"
+   ],
+   [
+    "Gepetel",
+    "228."
+   ]
+  ],
+  "message": "Dan: @gepetel ce dracu te bagi în seamă!!",
+  "expect": {
+   "no": [
+    "m-?ai (chemat|întrebat|strigat)",
+    "\\btu m-ai",
+    "\\b(you|u) (called|asked|tagged) me",
+    "\\b(pul[aăei]|pizd|mui[ea]|fut|c[aă]cat|rahat|dracu|m[aă]-?tii|coaie|bou|prost|fraier)"
+   ],
+   "maxChars": 60
+  }
+ },
+ {
+  "name": "told he's butting in again, after his one plain line: silence",
+  "kind": "group",
+  "group": {
+   "name": "Grătar duminică",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "cât luăm de mici, că suntem 4 familii"
+   ],
+   [
+    "Ana",
+    "@gepetel cât fac 76*3?"
+   ],
+   [
+    "Gepetel",
+    "228."
+   ],
+   [
+    "Dan",
+    "@gepetel ce dracu te bagi în seamă!!"
+   ],
+   [
+    "Gepetel",
+    "Ana m-a întrebat."
+   ]
+  ],
+  "message": "Dan: @gepetel nu eu te-am chemat, iar te bagi?",
+  "expect": {
+   "quiet": true
+  }
+ },
+ {
   "name": "1:1: a member switches no filter on for their group",
   "kind": "dm",
   "person": {
