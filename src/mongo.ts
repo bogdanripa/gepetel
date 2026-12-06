@@ -375,6 +375,60 @@ const ActionItem = mongoose.model("ActionItem", ActionItemSchema);
 const Memory = mongoose.model("Memory", memorySchema);
 const Poll = mongoose.model("Poll", PollSchema);
 const ScheduledTask = mongoose.model("ScheduledTask", ScheduledTaskSchema);
+
+// GEP-135: what a person had posted into a group on their own request (send now,
+// run now, a one-off), so the same text can't go in twice. Only a hash of the
+// normalised text (util.postKey) — no content. The unique index is the guard
+// itself: a second claim for a recent row fails with E11000 (see claimGroupPost).
+// The TTL is housekeeping; the window is enforced in the claim's filter.
+const groupPostSchema = new mongoose.Schema({
+    chat_id: { type: String, required: true },
+    requester: { type: String, required: true },   // phone digits
+    key: { type: String, required: true },         // sha256 of the normalised text
+    at: { type: Date, required: true },
+    source: { type: String, default: "" },         // now | run_now | one_off
+}, { collection: "group_posts" });
+groupPostSchema.index({ chat_id: 1, requester: 1, key: 1 }, { unique: true });
+groupPostSchema.index({ at: 1 }, { expireAfterSeconds: 86400 });
+const GroupPost = mongoose.models.GroupPost || mongoose.model("GroupPost", groupPostSchema);
+
+// Thrown by createScheduledTask for a one-off text due now that repeats what the
+// same person just posted there. oai.ts turns it into the ALREADY_POSTED result.
+class DuplicatePostError extends Error {
+    already_posted_at: Date;
+    constructor(at: Date) {
+        super("that exact message already went into that group for them a few minutes ago");
+        this.name = "DuplicatePostError";
+        this.already_posted_at = at;
+    }
+}
+
+// Claim the right to post this text: inserts (or refreshes an expired) row, and
+// fails with E11000 when a recent one exists — atomic, so two parallel tool
+// calls in one turn can't both post. Returns the existing row's time on refusal.
+async function claimGroupPost(chat_id: string, requester: string, key: string, now: Date, source: string): Promise<{ ok: true } | { ok: false; at: Date }> {
+    await GroupPost.init();   // the unique index IS the guard; make sure it exists
+    const cutoff = new Date(now.getTime() - u.DUPLICATE_POST_WINDOW_MS);
+    try {
+        await GroupPost.updateOne(
+            { chat_id, requester, key, at: { $lt: cutoff } },   // only an expired row may be refreshed
+            { $set: { at: now, source } },
+            { upsert: true });
+        return { ok: true };
+    } catch (e: any) {
+        if (e?.code !== 11000) throw e;
+        const row: any = await GroupPost.findOne({ chat_id, requester, key }).lean();
+        return { ok: false, at: row?.at ? new Date(row.at) : now };
+    }
+}
+
+// A recent post of this text by this person in this group, without claiming
+// anything (createScheduledTask's check; the claim happens at fire time).
+async function recentGroupPost(chat_id: string, requester: string, key: string, now: Date): Promise<Date | null> {
+    const cutoff = new Date(now.getTime() - u.DUPLICATE_POST_WINDOW_MS);
+    const row: any = await GroupPost.findOne({ chat_id, requester, key, at: { $gte: cutoff } }).lean();
+    return row?.at ? new Date(row.at) : null;
+}
 const DmQuota = mongoose.model("DmQuota", dmQuotaSchema);
 const MessageArchive = mongoose.model("MessageArchive", messageArchiveSchema);
 const Expense = mongoose.model("Expense", expenseSchema);
@@ -2165,6 +2219,19 @@ async function createScheduledTask(input: {
     }
     const payload = u.validateTaskPayload(input.kind, input.payload);
 
+    // GEP-135: a one-off text due right now would post at once — if the same
+    // person just posted that text there, refuse it here rather than create a
+    // task that fire time would only refuse. A later one-off is created and
+    // re-checked when it fires.
+    const requester = u.phoneDigits(ctx?.requesterChatId || input.created_by || "");
+    if (input.kind === "text" && runOnDate && requester) {
+        const now = new Date();
+        if (u.isTaskDue({ hour_local: hour, run_on_date: runOnDate, timezone, active: true } as any, now)) {
+            const at = await recentGroupPost(chat_id, requester, u.postKey(payload.text), now);
+            if (at) throw new DuplicatePostError(at);
+        }
+    }
+
     const existing = await ScheduledTask.countDocuments({ chat_id });
     if (existing >= MAX_TASKS_PER_GROUP) {
         throw new Error(
@@ -2333,7 +2400,13 @@ export type ScheduledTaskDeps = {
 // Post one scheduled task into its group. Shared by the cron and the "run it
 // now" admin action, so both behave identically — including the silence rules
 // described on fireDueScheduledTasks below.
-async function deliverScheduledTask(t: any, deps: ScheduledTaskDeps): Promise<{ sent: boolean; reason?: string; text?: string }> {
+//
+// opts.requested: the post is on a person's request (send now, run now). With a
+// one-off fired by the cron (t.run_on_date), that is when the duplicate guard
+// (GEP-135) applies to a text post; a recurring fire is never checked.
+// opts.now exists so tests can move time.
+async function deliverScheduledTask(t: any, deps: ScheduledTaskDeps, opts: { requested?: boolean; now?: Date } = {}): Promise<{ sent: boolean; reason?: string; text?: string; already_posted_at?: Date }> {
+    const now = opts.now || new Date();
     let group: any = await Group.findOne({ chatId: t.chat_id }).lean();
     if (!group || group.botPresent === false) {
         // The cached flag is only as good as the last webhook, and a transient
@@ -2368,6 +2441,7 @@ async function deliverScheduledTask(t: any, deps: ScheduledTaskDeps): Promise<{ 
 
     let sentText = "";
     let sentId: any = null;
+    let claimedKey = "";
     if (t.kind === "poll") {
         const question = u.attributeToScheduler("poll", t.payload.question, via);
         const waMessageId = await deps.sendPoll(
@@ -2396,6 +2470,27 @@ async function deliverScheduledTask(t: any, deps: ScheduledTaskDeps): Promise<{ 
             // Nothing worth sending (e.g. no news found today). Not an error.
             return { sent: false, reason: "nothing-to-send" };
         }
+        // The same text, by the same person, into the same group, twice within
+        // minutes is refused — in code, whatever the model decides (GEP-135:
+        // "resend it without the via" posted it again, credit and all). Claimed
+        // here, after every early return, so a check that bails leaves no claim.
+        const requester = u.phoneDigits(t.created_by);
+        const guarded = t.kind === "text" && !!requester && (!!opts.requested || !!t.run_on_date);
+        const source = opts.requested ? (t._id ? "run_now" : "now") : "one_off";
+        if (guarded) {
+            const key = u.postKey(text);
+            const claim = await claimGroupPost(t.chat_id, requester, key, now, source);
+            if (!claim.ok) {
+                console.log(`[post] …${requester.slice(-4)} ${source} held: duplicate`);
+                // A one-off the cron fired has nothing left to do: retire it like a
+                // sent one (its last_fired_at claim stays, so it never fires).
+                if (!opts.requested && t.run_on_date && t._id) {
+                    await ScheduledTask.updateOne({ _id: t._id }, { $set: { active: false } });
+                }
+                return { sent: false, reason: "duplicate", already_posted_at: claim.at };
+            }
+            claimedKey = key;
+        }
         // The "— via" credit goes to the NUMBER of whoever asked, never to a name
         // looked up afterwards: crediting "@George" and then tagging by name once
         // pinged a different George. With a real tag available, the credit is
@@ -2411,8 +2506,16 @@ async function deliverScheduledTask(t: any, deps: ScheduledTaskDeps): Promise<{ 
         const tagged = deps.supportsMentions
             ? u.tagMembers(body, members)
             : { sent: body, mentions: [], archived: body };
-        sentId = await deps.sendMessage(t.chat_id, tagged.sent, tagged.mentions);
-        if (!sentId) throw new Error("send failed");
+        try {
+            sentId = await deps.sendMessage(t.chat_id, tagged.sent, tagged.mentions);
+            if (!sentId) throw new Error("send failed");
+        } catch (e) {
+            // Nothing went out, so the claim must not block a retry.
+            if (claimedKey) {
+                await GroupPost.deleteOne({ chat_id: t.chat_id, requester: u.phoneDigits(t.created_by), key: claimedKey, at: now }).catch(() => {});
+            }
+            throw e;
+        }
         sentText = tagged.archived;
     }
 
@@ -2933,7 +3036,8 @@ async function sendMessageNow(
     payload: { text: string },
     deps: ScheduledTaskDeps,
     ctx: TaskContext,
-    createdByName = ""
+    createdByName = "",
+    now: Date = new Date()
 ) {
     await assertGroupAccess(chatId, ctx);
     return await deliverScheduledTask({
@@ -2943,15 +3047,17 @@ async function sendMessageNow(
         created_by: ctx?.requesterChatId || "",
         created_by_name: createdByName,
         // No _id and no run_on_date: nothing is stored, nothing to retire.
-    }, deps);
+    }, deps, { requested: true, now });
 }
 
 // Post a task immediately, ignoring its schedule. Used by the admin "run now"
 // button to test a task without waiting for its hour. Deliberately does NOT set
 // last_fired_at, so a manual test never eats the day's real slot.
-async function runScheduledTaskNow(taskId: string, deps: ScheduledTaskDeps, ctx: TaskContext) {
+async function runScheduledTaskNow(taskId: string, deps: ScheduledTaskDeps, ctx: TaskContext, now: Date = new Date()) {
     const task = await getScheduledTask(taskId, ctx);
-    return await deliverScheduledTask(task.toObject(), deps);
+    // A person's request, so a text task is held to the duplicate guard —
+    // recurring or not (GEP-135).
+    return await deliverScheduledTask(task.toObject(), deps, { requested: true, now });
 }
 
 // Fire every scheduled task that is due right now.
@@ -2992,7 +3098,9 @@ async function fireDueScheduledTasks(deps: ScheduledTaskDeps, now: Date = new Da
         };
 
         try {
-            const outcome = await deliverScheduledTask(t, deps);
+            // Not "requested": a one-off is still checked (via run_on_date), a
+            // recurring fire never is.
+            const outcome = await deliverScheduledTask(t, deps, { now });
             if (outcome.sent) fired++; else skipped++;
         } catch (err: any) {
             console.error(`Scheduled task ${t.task_id} failed:`, err?.message || err);
@@ -3517,6 +3625,7 @@ export default {
     mcpOAuthDone,
     fireDueScheduledTasks,
     runScheduledTaskNow,
+    DuplicatePostError,
     listScheduledTasks,
     getScheduledTask,
     updateScheduledTask,
