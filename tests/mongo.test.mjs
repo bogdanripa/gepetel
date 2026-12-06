@@ -185,6 +185,62 @@ describe("reminders tool", { skip }, () => {
     assert.equal(a.fired + b.fired, 1);
     assert.equal(sent, 1);
     assert.equal(rang, 1);
+    // …and leaves exactly one entry in the interaction log (GEP-136).
+    const logged = (await m.getInteractions(GID)).filter(it => it.action === "reminder");
+    assert.equal(logged.length, 1);
+    assert.equal(logged[0].incoming, "(reminder) + call");
+  });
+
+  // GEP-136: a fired reminder is in the interaction log, like a scheduled post.
+  const reminderLog = async (chatId) => (await m.getInteractions(chatId)).filter(it => it.action === "reminder");
+
+  test("a delivered group reminder is logged once, with the exact text sent", async () => {
+    await m.setParticipants(SGID, ["40711"], "Test group");
+    await m.toolFunctions.create_reminder({ chat_id: SGID, title: "LOGME", due_date: new Date(Date.now() - 1000), is_individual: false });
+    const sent = [];
+    const res = await m.fireDueReminders(async (to, msg) => { sent.push(msg); return true; });
+    assert.equal(res.fired, 1);
+    const logged = await reminderLog(SGID);
+    assert.equal(logged.length, 1);
+    assert.equal(logged[0].author, "(reminder)");
+    assert.equal(logged[0].isGroup, true);
+    assert.equal(logged[0].groupName, "Test group");
+    assert.equal(logged[0].incoming, "(reminder)");
+    assert.equal(logged[0].reply, "⏰ Reminder: LOGME");
+    assert.equal(logged[0].reply, sent[0]);
+  });
+
+  test("an individual reminder goes to the number, is logged under the chat, without the number", async () => {
+    await m.toolFunctions.create_reminder({ chat_id: SGID, title: "PRIVATE", due_date: new Date(Date.now() - 1000), is_individual: true, phone_number: "+40750271099" });
+    const sent = [];
+    await m.fireDueReminders(async (to, msg) => { sent.push(to); return true; });
+    assert.deepEqual(sent, ["40750271099"]);
+    const logged = await reminderLog(SGID);
+    assert.equal(logged.length, 1);
+    assert.equal(logged[0].chatId, SGID);
+    assert.equal(logged[0].incoming, "(reminder, sent privately)");
+    const json = JSON.stringify(logged[0]);
+    for (const digits of ["40750271099", "750271099", "0750271099"]) assert.ok(!json.includes(digits), `entry leaks ${digits}`);
+  });
+
+  test("a failed send logs nothing; the successful retry logs once", async () => {
+    await m.toolFunctions.create_reminder({ chat_id: SGID, title: "FLAKY", due_date: new Date(Date.now() - 1000), is_individual: false });
+    const log = console.error; console.error = () => {};
+    try { await m.fireDueReminders(async () => false); } finally { console.error = log; }
+    assert.equal((await reminderLog(SGID)).length, 0);
+    await db.collection("reminders").updateMany({ chat_id: SGID }, { $set: { claimed_at: new Date(Date.now() - 10 * 60_000) } });
+    const res = await m.fireDueReminders(async () => true);
+    assert.equal(res.fired, 1);
+    assert.equal((await reminderLog(SGID)).length, 1);
+  });
+
+  test("a recurring reminder that fires twice is logged twice", async () => {
+    await m.toolFunctions.create_recurring_reminder({ chat_id: SGID, title: "daily", due_date: new Date(Date.now() - 1000), recurrence: "daily", is_individual: false });
+    await m.fireDueReminders(async () => true);
+    // Bring the next occurrence forward so the second call fires it.
+    await db.collection("reminders").updateMany({ chat_id: SGID }, { $set: { due_date: new Date(Date.now() - 1000) } });
+    await m.fireDueReminders(async () => true);
+    assert.equal((await reminderLog(SGID)).length, 2);
   });
 
   test("recurring reminder re-arms to a future occurrence instead of being deleted", async () => {

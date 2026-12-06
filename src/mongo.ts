@@ -360,7 +360,7 @@ const InteractionSchema = new mongoose.Schema({
     isGroup: { type: Boolean, default: false },
     author: { type: String, default: "" },
     incoming: { type: String, default: "" },
-    action: { type: String, default: "" },   // "replied" | "silent:<reason>" | "greeting" | "unprompted"
+    action: { type: String, default: "" },   // "replied" | "scheduled" | "reminder" | "silent:<reason>" | "greeting" | "unprompted" | …
     reply: { type: String, default: "" },
     createdAt: { type: Date, default: Date.now, expires: 60 * 60 * 24 * 14 },
 });
@@ -3046,6 +3046,14 @@ async function alertMissedTasks(candidates: any[], now: Date): Promise<number> {
 // A reminder is only deleted once it has been delivered successfully, so a
 // failed send is retried on the next run instead of being silently dropped.
 const REMINDER_CLAIM_MS = 2 * 60_000;
+// The group's name for a reminder's log entry; "" when it is not a group or the
+// lookup fails. Never throws: a throw in fireDueReminders' success branch would
+// skip the delete/re-arm and the reminder would go out again a minute later.
+async function reminderGroupName(chatId: string): Promise<string> {
+    if (!u.isGroupChatId(chatId)) return "";
+    try { return (await Group.findOne({ chatId }, { name: 1 }).lean() as any)?.name || ""; }
+    catch { return ""; }
+}
 async function fireDueReminders(sendFn: (to: string, message: string) => Promise<any>, callFn?: (chatId: string, what: string) => Promise<any>) {
     const due = await Reminder.find({ due_date: { $lte: new Date() } }).sort({ due_date: 1 }).limit(100);
     let fired = 0;
@@ -3066,8 +3074,27 @@ async function fireDueReminders(sendFn: (to: string, message: string) => Promise
             { _id: reminder._id, due_date: reminder.due_date, $or: [{ claimed_at: null }, { claimed_at: { $lt: new Date(Date.now() - REMINDER_CLAIM_MS) } }] },
             { $set: { claimed_at: new Date() } });
         if (!mine) continue;
-        const ok = await sendFn(to, `⏰ Reminder: ${reminder.title}`);
+        // Built once, so the interaction log records exactly what went out.
+        const text = `⏰ Reminder: ${reminder.title}`;
+        const ok = await sendFn(to, text);
         if (ok) {
+            // Into the interaction log like any other message he sent (GEP-136).
+            // First, before the call, so a slow call cannot delay the entry; the
+            // claim above already makes this once per firing. The phone number
+            // stays out of it: "sent privately" is decided by the same condition
+            // that chose `to`, and " + call" means a call was attempted, not that
+            // it connected. Neither the helper nor logInteraction can throw, so
+            // this can never skip the delete/re-arm below (that would resend).
+            await logInteraction({
+                chatId: reminder.chat_id,
+                groupName: await reminderGroupName(reminder.chat_id),
+                isGroup: u.isGroupChatId(reminder.chat_id),
+                author: "(reminder)",
+                incoming: (reminder.is_individual && reminder.phone_number ? "(reminder, sent privately)" : "(reminder)")
+                    + (reminder.by_call && callFn ? " + call" : ""),
+                action: "reminder",
+                reply: text,
+            });
             // One they asked to be phoned for. After the written one, so it is
             // there whether or not the phone is picked up; and only on its way
             // out, never again on a retry.
