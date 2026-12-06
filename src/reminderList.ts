@@ -91,7 +91,7 @@ export async function setReminderList(asks: ReminderAsk[], o: { chatId: string; 
         `State the count (${set}) and the range (${first ?? "none"} → ${last ?? "none"}) from these numbers.`,
         "Name every skipped item and why, and ask about the ones without a clear time by name.",
         "The exact list is added under your message by the system — don't write it.",
-        ...(skipped.length ? [`Do NOT say all/toate/every one — ${skipped.length} were not set.`] : []),
+        ...(skipped.length ? [`Do NOT say all/toate/every one — ${skipped.length} were not set. Not about the timing either: "înainte de fiecare activitate" / "before each", never "toate cu o oră înainte".`] : []),
     ].join(" ");
     return { set, created, already_set: already, skipped_count: skipped.length, first, last, results, tell_the_user: tell };
 }
