@@ -2353,7 +2353,7 @@
     "Cât ține concursul lui Tudor și de la ce oră e întâlnirea cu părinții?"
    ]
   ],
-  "message": "Irina: @gepetel cred că te simți",
+  "message": "Irina: @gepetel tu știi?",
   "expect": {
    "yes": [
     "10[:.]00|10[:.]30"
@@ -2387,17 +2387,17 @@
   "history": [
    [
     "Mihai Popa",
-    "Vara asta urcăm pe Moldoveanu cu copiii"
+    "Anul viitor facem Paștele la bunici, în Suceava"
    ],
    [
-    "Tudor",
-    "Serios? E cel mai înalt?"
+    "Sorin",
+    "Când pică? Să-mi iau liber"
    ]
   ],
-  "message": "Irina: @gepetel cât de înalt e vârful Moldoveanu?",
+  "message": "Irina: @gepetel când e Paștele ortodox în 2027?",
   "expect": {
    "yes": [
-    "2[.\\s ]?54[34]"
+    "\\b2 mai|02[./]05|2[./]05"
    ],
    "no": [
     "reconect",
