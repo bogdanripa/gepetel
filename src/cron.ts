@@ -332,7 +332,7 @@ export function scheduledTaskDeps() {
                 groupName: group?.name || "",
                 region: u.inferRegion(members),
                 language: u.inferLanguage(members),
-                timezone: task.timezone || u.inferTimezone(members),
+                timezone: task.timezone || u.groupZone(group).timezone,
             });
         },
     };
@@ -400,7 +400,7 @@ router.post('/cron/tidy-memories', async (req, res) => {
 const nameDayDeps: NameDayDeps = {
     groups: async (now) => (await m.groupsHeIsIn()).map((g: any): NameDayGroup => {
         const members = u.stripBot(g.participants || []);
-        const local = u.localParts(now, u.inferTimezone(members));
+        const local = u.localParts(now, u.groupZone(g, now).timezone);
         const [year, month, day] = local.ymd.split("-").map(Number);
         return {
             chatId: g.chatId, name: g.name || "", language: u.inferLanguage(members),
@@ -431,8 +431,8 @@ const nameDayDeps: NameDayDeps = {
             lines.push(`${msg.from}: ${String(msg.text).slice(0, 300)}`);
         }
         if (prevAt && Date.now() - prevAt.getTime() >= u.CONVERSATION_GAP_MS) lines.push(`[nobody has said anything for ${u.humanGap(Date.now() - prevAt.getTime())} — everything above is OLD]`);
-        const members = u.stripBot((await m.getGroupByChatId(group.chatId) as any)?.participants || []);
-        return oai.generateNameDayNote({ groupName: group.name, saint: day.saint, celebrants, language: group.language, conversation: lines.join("\n"), rules: group.rules, noFilter: group.noFilter, timezone: u.inferTimezone(members) });
+        const zone = u.groupZone(await m.getGroupByChatId(group.chatId) as any);
+        return oai.generateNameDayNote({ groupName: group.name, saint: day.saint, celebrants, language: group.language, conversation: lines.join("\n"), rules: group.rules, noFilter: group.noFilter, timezone: zone.timezone });
     },
     stranger: (text, members) => u.unknownAddressedName(text, members),
     send: async (chatId, text) => {
@@ -529,7 +529,7 @@ router.post('/cron/unprompted', async (req, res) => {
                 } catch (error) {
                     console.log(`Unprompted links ${g.chatId}: failed (${(error as any)?.name || "Error"})`);
                 }
-                const gossip = await oai.generateGossip(g.name || "", region, language, topics, conversation, u.inferTimezone(members), memberNames, linksBlock);
+                const gossip = await oai.generateGossip(g.name || "", region, language, topics, conversation, u.groupZone(g).timezone, memberNames, linksBlock);
                 const stranger = gossip.answer && !gossip.answer.toLowerCase().includes("no answer")
                     ? u.unknownAddressedName(gossip.answer, memberNames) : null;
                 if (stranger) {

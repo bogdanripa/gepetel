@@ -2500,3 +2500,25 @@ describe("redactSecrets", () => {
     assert.deepEqual(u.redactSecrets({ a: null, b: 1 }), { a: null, b: 1 });
   });
 });
+
+describe("postKey (GEP-135 duplicate posts)", () => {
+  test("ignores whitespace and case", () => {
+    assert.equal(u.postKey("  Bobo, când ai timp?\n\n Vorbim. "), u.postKey("bobo,   CÂND ai timp? vorbim."));
+  });
+  test("ignores the credit, in the form we write and the form a model types", () => {
+    const bare = u.postKey("Aș vrea să vorbim puțin.");
+    assert.equal(u.postKey("Aș vrea să vorbim puțin.\n\n— via @Antonio"), bare);
+    assert.equal(u.postKey("Aș vrea să vorbim puțin. - via Antonio"), bare);
+    assert.equal(u.postKey("Aș vrea să vorbim puțin. – VIA @Antonio Pop"), bare);
+  });
+  test("keeps diacritics: different letters are a different text", () => {
+    assert.notEqual(u.postKey("când"), u.postKey("cand"));
+  });
+  test("different text, different key; a hex sha256, never the text", () => {
+    assert.notEqual(u.postKey("a"), u.postKey("b"));
+    assert.match(u.postKey("secret plan"), /^[0-9a-f]{64}$/);
+  });
+  test("the window is ten minutes", () => {
+    assert.equal(u.DUPLICATE_POST_WINDOW_MS, 10 * 60 * 1000);
+  });
+});

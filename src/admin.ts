@@ -96,8 +96,8 @@ router.get('/groups/:id', async (req, res) => {
     // The same view, machine-readable. The page is for a human scrolling it;
     // this is for the daily review job, which would otherwise have to scrape
     // tags out of the HTML and would break the first time a style changed.
-    // `action` is the honest record: "replied", "greeting", "unprompted", or
-    // "silent:<why>" — which is most of what a reviewer needs to judge whether
+    // `action` is the honest record: "replied", "greeting", "unprompted",
+    // "scheduled", "reminder" (a fired reminder, GEP-136), or "silent:<why>" — which is most of what a reviewer needs to judge whether
     // he behaved well, so it is not flattened away here.
     if (req.get("accept")?.includes("application/json")) {
         res.json({
@@ -122,7 +122,7 @@ router.get('/groups/:id', async (req, res) => {
 
     const rows = interactions.map((it: any) => {
         const when = new Date(it.createdAt).toISOString().replace('T', ' ').slice(0, 16);
-        const replied = it.action === "replied" || it.action === "greeting" || it.action === "unprompted" || it.action === "scheduled";
+        const replied = it.action === "replied" || it.action === "greeting" || it.action === "unprompted" || it.action === "scheduled" || it.action === "reminder";
         const actionColor = replied ? "#0a7d28" : "#888";
         return `<tr style="border-top:1px solid #eee;vertical-align:top">
             <td style="white-space:nowrap;color:#888;padding:.4rem .6rem .4rem 0">${when}</td>
