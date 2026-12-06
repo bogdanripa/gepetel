@@ -617,6 +617,83 @@ export function currentTimeString(timezone: string, date: Date = new Date()): st
     }
 }
 
+// --- Where a group is (GEP-143) ---
+//
+// A group's zone is decided here and nowhere else: from what is stored on the
+// group, at read time. Members' phone numbers give a guess; a location the
+// chat set (set_group_location) wins while it is live. Expiry is enforced on
+// read, not by a TTL or a cron, so an expired location simply stops counting.
+
+export const GROUP_LOCATION_DAYS = 10;
+export type GroupZone = { timezone: string; source: "set" | "inferred"; place?: string; setAt?: Date; until?: Date | null };
+
+// An IANA zone name, and one Intl knows. The pattern refuses abbreviations Intl
+// happens to accept ("EST", "CET") and offsets ("+01:00"): both are wrong
+// across DST, which is exactly when a trip group would notice.
+export function isTimeZone(z: any): boolean {
+    if (typeof z !== "string" || !/^[A-Za-z]+(\/[A-Za-z0-9_+\-]+)+$|^UTC$/.test(z)) return false;
+    try { new Intl.DateTimeFormat("en", { timeZone: z }); return true; } catch { return false; }
+}
+
+// The zone as Intl spells it ("europe/vienna" → "Europe/Vienna"). Call only after isTimeZone.
+export function canonicalZone(z: string): string {
+    return new Intl.DateTimeFormat("en", { timeZone: z }).resolvedOptions().timeZone;
+}
+
+export function groupZone(g: { participants?: any[]; location?: any } | null | undefined, now: Date = new Date()): GroupZone {
+    const inferred: GroupZone = { timezone: inferTimezone(stripBot(g?.participants || [])), source: "inferred" };
+    const loc = g?.location;
+    if (!loc || !isTimeZone(loc.timezone)) return inferred;
+    const setAt = loc.setAt ? new Date(loc.setAt) : null;
+    const until = loc.until ? new Date(loc.until) : null;
+    const lapses = until && !isNaN(until.getTime())
+        ? until
+        : (setAt && !isNaN(setAt.getTime()) ? new Date(setAt.getTime() + GROUP_LOCATION_DAYS * 86400000) : null);
+    if (!lapses || !(now.getTime() < lapses.getTime())) return inferred;
+    return { timezone: loc.timezone, source: "set", place: String(loc.place || ""), setAt: setAt!, until };
+}
+
+// When a set location stops counting: `until` when given, else setAt + GROUP_LOCATION_DAYS.
+export function groupZoneLapses(zone: GroupZone): Date | null {
+    if (zone.source !== "set") return null;
+    if (zone.until) return zone.until;
+    return zone.setAt ? new Date(zone.setAt.getTime() + GROUP_LOCATION_DAYS * 86400000) : null;
+}
+
+// set_group_location's arguments, checked. Nothing is written unless this says ok.
+// `until` is the last day there, stored as the end of that day in the place's
+// zone; it may not be in the past there, nor more than 60 days ahead.
+export function groupLocationInput(args: any, now: Date = new Date()):
+    { ok: false; why: string } | { ok: true; place: string; timezone: string; until: Date | null } {
+    const place = String(args?.place ?? "").trim();
+    if (!place || place.length > 60) return { ok: false, why: "\"place\" must be the place's name, 1 to 60 characters." };
+    const tz = String(args?.timezone ?? "").trim();
+    if (!isTimeZone(tz)) return { ok: false, why: `"${tz}" is not an IANA time zone. Use one like Europe/Vienna.` };
+    const timezone = canonicalZone(tz);
+    let until: Date | null = null;
+    const raw = String(args?.until ?? "").trim();
+    if (raw) {
+        if (!isValidLocalDate(raw)) return { ok: false, why: `"until" must be a real date, YYYY-MM-DD; got "${raw}".` };
+        if (raw < localParts(now, timezone).ymd) return { ok: false, why: `"until" ${raw} is already over in ${timezone}.` };
+        if (raw > localParts(new Date(now.getTime() + 60 * 86400000), timezone).ymd) return { ok: false, why: `"until" ${raw} is more than 60 days away; leave it out instead.` };
+        const lastMinute = localTimeToDate(`${raw} 23:59`, timezone);
+        if (!lastMinute) return { ok: false, why: `"until" ${raw} could not be read.` };
+        until = new Date(lastMinute.getTime() + 59999);
+    }
+    return { ok: true, place, timezone, until };
+}
+
+// The group reply's [Context] sentence. The live reply and replay.ts both build
+// it here, so the model is tested on the words it is actually given.
+export function groupNowLine(zone: GroupZone, now: Date = new Date()): string {
+    const day = (d: Date) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: zone.timezone }).format(d);
+    const clock = currentTimeString(zone.timezone, now).replace(/ \([^()]*\)$/, "");
+    const where = zone.source === "set"
+        ? `${zone.timezone}, where the group is: ${zone.place}${zone.setAt ? `, set ${day(zone.setAt)}` : ""}${zone.until ? `, until ${day(zone.until)}` : ""}`
+        : `${zone.timezone}, guessed from the members' phone numbers; if the chat shows the group is somewhere else, use the local time there`;
+    return `[Context] Right now it is ${clock} (${where}). Use this for any date/time reasoning.`;
+}
+
 // --- Activity histogram analysis (UTC hour-of-day) ---
 
 export function activeHoursFromHistogram(hist: any): {
@@ -2237,6 +2314,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     isGroupChatId, isPrivateChatId, normalizeMentions, isMentioned, anonymousHandle, isAnonymousHandle, isPlaceholderName,
     cleanWhatsAppText, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, overTalking, BURST_WINDOW_MS, BURST_REPLIES, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
     CALLING_CODES, dominantBy, countryOf, inferRegion, inferLanguage, replyLanguage, secretEquals, basicAuthPassword, inferTimezone, currentTimeString,
+    GROUP_LOCATION_DAYS, isTimeZone, canonicalZone, groupZone, groupZoneLapses, groupNowLine, groupLocationInput,
     activeHoursFromHistogram, pickSendHourUTC, computeNextUnpromptedAt,
     UNPROMPTED_COOLDOWN_MS, UNPROMPTED_WINDOW_MS, foldName, addressedNames, unknownAddressedName, withinWindow, UNPROMPTED_WATCH_MESSAGES, UNPROMPTED_WATCH_MS, inUnpromptedCooldown, unpromptedWatchOpen, unpromptedWatchExhausted, parsePushbackVerdict,
     CONTINUATION_WINDOW_MS, replyGateDecision, answersHisQuestion, reactionOnly, looksReadOnlyTool, ASKED_ONLY_MS, askedOnlyUntil, isAskedOnly,

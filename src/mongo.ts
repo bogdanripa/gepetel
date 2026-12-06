@@ -2,7 +2,7 @@ import crypto from "crypto";
 import mongoose from "mongoose";
 import wall from "./wall.js";
 import u from "./util.js";
-import type { NamedMember } from "./util.js";
+import type { NamedMember, GroupZone } from "./util.js";
 import fx from "./fx.js";
 import dedup from "./db/dedup.js";
 import secrets from "./secrets.js";
@@ -119,6 +119,19 @@ const GroupsSchema = new mongoose.Schema({
     // How this group told him to behave here: "no long dashes", "shorter",
     // "Hebrew only", "no jokes about X". Shown in every reply in this group.
     houseRules: { type: [{ text: String, at: Date, _id: false }], default: [] },
+    // Where the group is right now, when the chat said so (set_group_location,
+    // GEP-143). null = not set. Expiry is read-time (util.groupZone): an expired
+    // one stays here, ignored, until the next set overwrites it.
+    location: {
+        type: new mongoose.Schema({
+            place: String,
+            timezone: String,
+            setAt: Date,
+            until: { type: Date, default: null },
+            by: String,
+        }, { _id: false }),
+        default: null,
+    },
     // "No filter": in this group he may swear and troll (util.noFilterBlock).
     // Off unless a member switched it on, from their private chat with him.
     noFilter: { type: Boolean, default: false },
@@ -1679,6 +1692,8 @@ async function getGroupsByParticipant(userChatId: string): Promise<{ name: strin
         const countries = new Set(
             members.map((p: any) => u.countryOf(p)).filter(Boolean)
         );
+        // A location the chat set beats the guess, and is as good as confirmed.
+        const z = u.groupZone(g);
         return {
             name: friendlyName(g),
             chatId: g.chatId,
@@ -1689,8 +1704,9 @@ async function getGroupsByParticipant(userChatId: string): Promise<{ name: strin
             addedAt: g.addedAt ? new Date(g.addedAt) : null,
             houseRules: (g.houseRules || []).map((r: any) => String(r?.text || "")).filter(Boolean) as string[],
             noFilter: !!g.noFilter,
-            timezone: u.inferTimezone(members),
-            timezoneConfident: countries.size === 1,
+            timezone: z.timezone,
+            timezoneConfident: z.source === "set" || countries.size === 1,
+            place: z.place,
         };
     });
 }
@@ -2066,8 +2082,22 @@ async function claimDmMessage(chatId: string, now: Date = new Date()): Promise<{
 // The timezone a group's schedule should be read in, inferred from its members'
 // phone numbers (same rule the prompts already use for "what time is it there").
 async function groupTimezone(chatId: string): Promise<string> {
-    const group: any = await Group.findOne({ chatId }).lean();
-    return u.inferTimezone(u.stripBot(group?.participants || []));
+    return (await groupZoneOf(chatId)).timezone;
+}
+
+// The group's zone, the one way (util.groupZone): a live set location, else the
+// members' numbers.
+async function groupZoneOf(chatId: string, now: Date = new Date()): Promise<GroupZone> {
+    const group: any = await Group.findOne({ chatId }, { participants: 1, location: 1 }).lean();
+    return u.groupZone(group, now);
+}
+
+// Set (or, with null, clear) where the group is. Validation is the caller's
+// (oai.ts set_group_location): this writes what it is given. Clearing writes
+// null rather than $unset so a read is always null-or-object.
+async function setGroupLocation(chatId: string, loc: { place: string; timezone: string; until?: Date | null } | null, by: string = "", now: Date = new Date()): Promise<void> {
+    const location = loc ? { place: loc.place, timezone: loc.timezone, setAt: now, until: loc.until || null, by: String(by || "").replace(/\D/g, "") } : null;
+    await Group.updateOne({ chatId }, { $set: { location } });
 }
 
 // Who is asking. `admin` is the operator behind Basic auth; `requesterChatId` is
@@ -3505,7 +3535,7 @@ export default {
     updateMcpOAuthTokens,
     setMcpNeedsReconnect,
     setGroupNoFilter,
-    groupsHeIsIn, claimNameDay, releaseNameDay,
+    groupsHeIsIn, groupZoneOf, setGroupLocation, claimNameDay, releaseNameDay,
     mcpConnectorForReauth, claimReauthAsk, releaseReauthAsk, mcpReconnectToken, mcpConnectorByReconnectToken,
     startMcpOAuth,
     pendingAuthorizeUrl,
