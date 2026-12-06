@@ -171,7 +171,7 @@ export async function search(chatId: string, query: string): Promise<any> {
     const rx = words.map(w => new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"));
     const [notes, msgs]: [any[], any[]] = await Promise.all([
         Memory().find({ chatId, $or: rx.flatMap(r => [{ summary: r }, { details: r }]) }).limit(60).lean(),
-        Archive().find({ chatId, text: { $in: rx } }).sort({ createdAt: -1 }).limit(200).lean(),
+        Archive().find({ chatId, text: { $in: rx } }).sort({ createdAt: -1, _id: -1 }).limit(200).lean(),
     ]);
     const now = Date.now();
     const found = [
@@ -270,7 +270,8 @@ export async function tidy(chatId: string, opts: { dry?: boolean } = {}): Promis
     const card: any = await MemoryCard.findOne({ chat_id: chatId }).lean();
     // Their own words only: never Gepetel's, never a relay note.
     const msgs: any[] = await Archive().find({ chatId, from: { $nin: ["Gepetel", ""] }, ...(card?.tidied_at ? { createdAt: { $gt: card.tidied_at } } : {}) })
-        .sort({ createdAt: -1 }).limit(TIDY_MESSAGES).lean();
+        // _id breaks a same-millisecond tie, as for every archive read in mongo.ts.
+        .sort({ createdAt: -1, _id: -1 }).limit(TIDY_MESSAGES).lean();
     const theirs = msgs.reverse().filter(x => !/^\[/.test(String(x.text || "")) || /^\[(replying|Shared a contact)/.test(String(x.text)));
     if (!facts.length && !theirs.length) { if (opts.dry) return "nothing"; await MemoryCard.updateOne({ chat_id: chatId }, { $set: { tidied_at: new Date() } }, { upsert: true }); return "nothing"; }
     const input = [

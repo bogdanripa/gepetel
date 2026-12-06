@@ -1276,7 +1276,7 @@ const GROWTH_MIN_DAYS = 1;            // ...and how long they must have been aro
 // GROWTH_MENTION_THRESHOLD mentions since the last — so only people still actively
 // using Gepetel are written to again, and nobody hears from him out of the blue
 // more than GROWTH_MAX_NUDGES times.
-const GROWTH_MAX_NUDGES = 4;
+export const GROWTH_MAX_NUDGES = 4;
 const GROWTH_REPEAT_DAYS = 30;
 // The brake that replaces the gates being strict: however many people qualify,
 // only this many cold hellos go out in a day. Loosening the thresholds made 16
@@ -1387,6 +1387,14 @@ async function recentSharedGroupName(phoneNumber: string): Promise<string> {
     return (await recentSharedGroup(phoneNumber)).name;
 }
 
+// Every read of the archive that feeds a conversation window or a transcript
+// sorts by createdAt and then _id, in the same direction: two messages archived
+// in the same millisecond otherwise come back in either order (GEP-181).
+// archiveMessage upserts, so the _id is minted by the server on insert, and one
+// primary's ObjectId counter increases in the order the writes arrived.
+const ARCHIVE_NEWEST_FIRST = { createdAt: -1, _id: -1 } as const;
+const ARCHIVE_OLDEST_FIRST = { createdAt: 1, _id: 1 } as const;
+
 // What has actually been said lately in the group they both sit in — so a chat
 // he opened can refer to something real ("mi-a plăcut ce-ai zis despre X")
 // instead of running on pleasantries. He is a member there: this is what any
@@ -1398,7 +1406,7 @@ async function recentSharedGroupName(phoneNumber: string): Promise<string> {
 async function recentGroupTalk(groupChatId: string, theirName: string, limit = 14): Promise<string> {
     if (!groupChatId) return "";
     const msgs: any[] = await MessageArchive.find({ chatId: groupChatId })
-        .sort({ createdAt: -1 }).limit(Math.max(1, limit)).lean();
+        .sort(ARCHIVE_NEWEST_FIRST).limit(Math.max(1, limit)).lean();
     if (!msgs.length) return "";
     const them = String(theirName || "").trim().toLowerCase();
     return msgs.reverse().map(msg => {
@@ -1512,7 +1520,7 @@ async function claimDueOutreachFollowUps(): Promise<{ phone: string; name: strin
         const sent = Number(row.outreachFollowUps || 0);
         const waitHours = OUTREACH_FOLLOWUP_HOURS[Math.min(sent, OUTREACH_FOLLOWUP_HOURS.length - 1)];
         const chatId = `${digits}@s.whatsapp.net`;
-        const last: any = await MessageArchive.findOne({ chatId }).sort({ createdAt: -1 }).lean();
+        const last: any = await MessageArchive.findOne({ chatId }).sort(ARCHIVE_NEWEST_FIRST).lean();
         const lastAt = last?.createdAt ? new Date(last.createdAt).getTime() : started;
         if (now - lastAt < waitHours * 60 * 60 * 1000) continue;
         // If they were the last to speak, the silence is his, not theirs — he
@@ -1579,7 +1587,7 @@ async function claimDueOutreachSummaries(): Promise<{ handle: string; replies: n
         const chatId = `${digits}@s.whatsapp.net`;
         const since = new Date(row.outreachStartedAt);
         const msgs: any[] = await MessageArchive.find({ chatId, createdAt: { $gte: since } })
-            .sort({ createdAt: 1 }).limit(60).lean();
+            .sort(ARCHIVE_OLDEST_FIRST).limit(60).lean();
 
         // Still going: the last thing said is recent, so leave it alone.
         const last = msgs.length ? new Date(msgs[msgs.length - 1].createdAt).getTime() : since.getTime();
@@ -2033,13 +2041,17 @@ async function archiveSent(chatId: string, sentId: unknown, text: string) {
     await archiveMessage(chatId, id, "Gepetel", text);
 }
 
-// Turn "@40712345678" into "@Ana" for people we know by name.
+// Turn "@40712345678" into "@Ana" for people we know by name, and any other
+// number into the anonymous "@Member-xxx" handle.
 //
 // The gateway resolves a mention's LID to a phone number, which makes the text
 // match the roster — but a bare number in front of the model is barely more
 // readable than the LID was, and phone numbers are kept away from it everywhere
-// else (group members, poll voters). An unknown number is left alone: it is a
-// visible sign the mapping is missing, which is more useful than a placeholder.
+// else (group members, poll voters). So a number we have no name for, or an
+// unresolved LID, becomes the same handle that person's own messages carry:
+// phone numbers never reach the model. Spotting a missing LID mapping is the
+// gateway's job — it keeps the raw id in its payload (from_lid, mentions[]) —
+// not something to leave in the text the model reads (GEP-181).
 async function resolveMentionNames(text: string): Promise<string> {
     const body = String(text || "");
     const tags = [...new Set((body.match(/@\+?\d{7,20}\b/g) || []))];
@@ -2066,7 +2078,7 @@ async function resolveMentionNames(text: string): Promise<string> {
 // gaps.
 async function getRecentMessages(chatId: string, limit = 50): Promise<{ from: string; text: string; at?: Date }[]> {
     const docs: any[] = await MessageArchive.find({ chatId })
-        .sort({ createdAt: -1 }).limit(Math.max(1, limit)).lean();
+        .sort(ARCHIVE_NEWEST_FIRST).limit(Math.max(1, limit)).lean();
     const n = docs.length;
     return docs.reverse().map((d, i) => ({
         from: d.from || "",
@@ -2607,7 +2619,7 @@ async function groupMessagesSince(chatId: string, since: Date, requesterChatId: 
         throw new Error("they're not a member of that group, so its messages aren't theirs to read");
     }
     const docs: any[] = await MessageArchive.find({ chatId: chat_id, createdAt: { $gte: since } })
-        .sort({ createdAt: 1 }).limit(2000).lean();
+        .sort(ARCHIVE_OLDEST_FIRST).limit(2000).lean();
     return {
         group_name: group.name || "",
         messages: docs.map(d => ({ from: d.from || "", text: String(d.text || "").slice(0, 1500), at: new Date(d.createdAt) })),
@@ -3414,7 +3426,7 @@ async function claimDueFollowUps(now = new Date()): Promise<DueFollowUp[]> {
         const previous: any = await FollowUp.findOne({ chat_id: chatId, sent_at: { $ne: null }, answered: false }).lean();
         if (previous) { await FollowUp.deleteOne({ _id: row._id }); continue; }
 
-        const last: any = await MessageArchive.findOne({ chatId }).sort({ createdAt: -1 }).lean();
+        const last: any = await MessageArchive.findOne({ chatId }).sort(ARCHIVE_NEWEST_FIRST).lean();
         const lastAt = last?.createdAt ? new Date(last.createdAt).getTime() : 0;
         const quiet = now.getTime() - lastAt;
         // Mid-conversation, or right after something of his: not the moment.
@@ -3429,7 +3441,7 @@ async function claimDueFollowUps(now = new Date()): Promise<DueFollowUp[]> {
         const person: any = await Person.findOne({ phoneNumber: digits }).lean();
         // The language they actually write in, not the one their phone's country
         // code implies. A Dutch number writing English got answered in Dutch.
-        const theirs: any[] = await MessageArchive.find({ chatId, from: { $ne: "Gepetel" } }).sort({ createdAt: -1 }).limit(6).lean();
+        const theirs: any[] = await MessageArchive.find({ chatId, from: { $ne: "Gepetel" } }).sort(ARCHIVE_NEWEST_FIRST).limit(6).lean();
         const language = u.conversationLanguage(theirs.map(x => String(x.text || "")), chatId);
         // What happened between deciding to come back and coming back. Without
         // it the question is written from the moment it was thought of: "did you
@@ -3437,7 +3449,7 @@ async function claimDueFollowUps(now = new Date()): Promise<DueFollowUp[]> {
         // an afternoon IN that group with the person he was asking (2026-11-19).
         const setAt = row.created_at ? new Date(row.created_at) : null;
         const after: any[] = setAt
-            ? await MessageArchive.find({ chatId, createdAt: { $gt: setAt } }).sort({ createdAt: 1 }).limit(40).lean()
+            ? await MessageArchive.find({ chatId, createdAt: { $gt: setAt } }).sort(ARCHIVE_OLDEST_FIRST).limit(40).lean()
             : [];
         const since = after.map(x => `${x.from === "Gepetel" ? "Gepetel" : "them"}: ${String(x.text || "").replace(/\s+/g, " ").slice(0, 300)}`);
         const facts: string[] = [];
@@ -3540,7 +3552,7 @@ async function claimDueCapabilityNudges(
         if (already.some(r => now.getTime() - new Date(r.sent_at).getTime() < CAPABILITY_NUDGE_COOLDOWN_MS)) continue;
 
         // Mid-conversation, or right after something of his: not the moment.
-        const last: any = await MessageArchive.findOne({ chatId }).sort({ createdAt: -1 }).lean();
+        const last: any = await MessageArchive.findOne({ chatId }).sort(ARCHIVE_NEWEST_FIRST).lean();
         const lastAt = last?.createdAt ? new Date(last.createdAt).getTime() : 0;
         const quiet = now.getTime() - lastAt;
         if (lastAt && quiet < FOLLOW_UP_QUIET_MS) continue;
@@ -3551,7 +3563,7 @@ async function claimDueCapabilityNudges(
             chatId,
             from: { $ne: "Gepetel" },
             createdAt: { $gte: new Date(now.getTime() - CAPABILITY_EVIDENCE_WINDOW_MS) },
-        }).sort({ createdAt: -1 }).limit(200).lean();
+        }).sort(ARCHIVE_NEWEST_FIRST).limit(200).lean();
         if (theirs.length < CAPABILITY_MIN_THEIR_MESSAGES) continue;
 
         const connectors: any[] = await McpConnector.find({ chat_id: chatId, active: true }).lean();
@@ -3630,6 +3642,7 @@ export default {
     markMessageProcessed: dedup.markMessageProcessed,
     markMessageDone: dedup.markMessageDone,
     TAKEOVER_AFTER_MS: dedup.TAKEOVER_AFTER_MS,
+    GROWTH_MAX_NUDGES,
     toolFunctions,
     updatePeople,
     cachedFirstName,
