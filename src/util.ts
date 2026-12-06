@@ -1444,15 +1444,21 @@ export function attributeToScheduler(kind: string, text: string, schedulerName?:
 export const DUPLICATE_POST_WINDOW_MS = 10 * 60 * 1000;
 
 // What makes two posts "the same message": equal once the "— via" credit is
-// dropped, whitespace collapsed and case folded. Diacritics are kept on purpose
-// ("când" and "cand" are different texts). Returned as a sha256 so the store
-// holds no message content, only its fingerprint.
+// dropped, punctuation ignored, whitespace collapsed and case folded. Diacritics
+// are kept on purpose ("când" and "cand" are different texts). Returned as a
+// sha256 so the store holds no message content, only its fingerprint.
+//
+// Punctuation (GEP-194): a model retyping a person's line adds or drops a final
+// "." / "…" / "!" and swaps „“ for "" all the time, and that retype is the
+// likeliest real duplicate. \p{P} is punctuation only — letters (diacritics
+// included), digits and symbols survive. Symbols (\p{S}) are deliberately kept:
+// that is where emoji live, and "👍" and "👎" are different messages. Each run
+// becomes a space, not nothing, so "1.5" and "15" stay apart. A text that is
+// nothing but punctuation keeps it, rather than every such post hashing alike.
 export function postKey(text: string): string {
-    const norm = String(text || "")
-        .replace(/\s*[—–-]\s*via\s+@?[^\n]*$/i, "")
-        .replace(/\s+/g, " ")
-        .trim()
-        .toLocaleLowerCase();
+    const bare = String(text || "").replace(/\s*[—–-]\s*via\s+@?[^\n]*$/i, "");
+    const fold = (s: string) => s.replace(/\s+/g, " ").trim().toLocaleLowerCase();
+    const norm = fold(bare.replace(/\p{P}+/gu, " ")) || fold(bare);
     return crypto.createHash("sha256").update(norm).digest("hex");
 }
 
