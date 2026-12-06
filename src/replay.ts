@@ -35,7 +35,7 @@ import outbound from "./voiceOutbound.js";
 
 /** [from, text], and for kind "gossip" how many minutes ago it was said. */
 type Line = [string, string, number?];
-type Expect = { silent?: boolean; quiet?: boolean; reaction?: boolean; yes?: string[]; no?: string[]; calls?: string[]; callsAny?: string[]; notCalls?: string[]; args?: Record<string, Record<string, any>>; argsSay?: Record<string, string[]>; itemsAtLeast?: Record<string, number>; order?: string[]; maxChars?: number; is?: string };
+type Expect = { silent?: boolean; quiet?: boolean; reaction?: boolean; yes?: string[]; no?: string[]; calls?: string[]; callsAny?: string[]; notCalls?: string[]; args?: Record<string, Record<string, any>>; argsSay?: Record<string, string[]>; itemsAtLeast?: Record<string, number>; order?: string[]; maxChars?: number; is?: string; nothingNew?: boolean };
 type Case = {
     name: string; from?: string; kind: "group" | "dm" | "gate" | "work-claim" | "follow-up" | "gossip";
     /** noFilter: a member switched swearing and trolling on for this group.
@@ -59,6 +59,10 @@ type Case = {
     /** web: web search is attached, as it is in every real reply. Off by
      *  default so other cases stay cheap and don't drift with the web. */
     web?: boolean;
+    /** The "a call would be easier" note, rendered from prompts/call-offer.txt
+     *  with the values app.ts callOfferNote fills in — never a hand copy,
+     *  which drifts (GEP-184). Goes last, where production puts it. */
+    callOffer?: { lines: number; spoken: number; minutes: number };
     history?: Line[]; message?: string; note?: string; last?: string; asked?: string; answer?: string;
     toolResults?: Record<string, any>; expect: Expect;
     /** Kind "gossip": what the cron fills in besides the conversation. `links`
@@ -127,8 +131,14 @@ function dmInstructions(c: Case): string {
         + `\n\n[Connected services in THIS private chat] ${who.connected || "none."}`
         + (who.computer ? "\n\n" + p.loadPrompt("dm-computer") : "")
         + (c.onCall ? voiceAsk.ON_A_CALL : "")
-        + (c.note ? `\n\n${c.note}` : "");
+        + (c.note ? `\n\n${c.note}` : "")
+        + (c.callOffer ? `\n\n${callOfferNote(c.callOffer)}` : "");
 }
+
+/** As app.ts callOfferNote renders it, with the bot's own number. */
+export const callOfferNote = (o: NonNullable<Case["callOffer"]>) => p.loadPrompt("call-offer", {
+    lines: String(o.lines), spoken: o.spoken >= 2 ? `, ${o.spoken} of them spoken` : "", number: u.BOT_PHONE_DISPLAY, minutes: String(o.minutes),
+});
 
 const CANNED: Record<string, any> = {
     set_group_no_filter: { ok: true, tell_them: "one short line: done, it holds in that group from your next message there. Here, in this private chat, you still don't swear." },
@@ -208,6 +218,9 @@ export function judge(e: Expect, text: string, calls: string[], args: Record<str
         if (most < least) why.push(`${tool} carried at most ${most} item(s) in one call, not ${least}`);
     }
     if (e.maxChars && text.length > e.maxChars) why.push(`${text.length} characters, over ${e.maxChars}`);
+    // A call's "nothing to add", judged by production's own predicate
+    // (voiceAsk.isNothingNew): what it drops is silent, anything else is spoken.
+    if (e.nothingNew !== undefined && voiceAsk.isNothingNew(text) !== e.nothingNew) why.push(e.nothingNew ? `answered "${text.split("\n")[0].slice(0, 40)}" — production would speak it, not drop it as nothing new` : "answered nothing new");
     if (e.is && !new RegExp(`^\\W*${e.is}\\b`, "i").test(text)) why.push(`answered "${text.split("\n")[0].slice(0, 30)}", not ${e.is}`);
     return why;
 }

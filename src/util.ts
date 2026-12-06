@@ -950,7 +950,10 @@ export function groupStanding(g: { addedAt?: Date | string | null; dailyReplyCou
     const today = now.toISOString().slice(0, 10);
     const used = g?.dailyResetDate === today ? Math.max(0, Number(g?.dailyReplyCount || 0)) : 0;
     const left = Math.max(0, limit - used);
-    lines.push(`- Replies left today in this group: ${left} of ${limit} (a lone emoji reaction costs none). This is a real counter: if someone asks how many you have left, that is the number. Each line you send spends one, so a line that only keeps banter going is one you won't have when somebody needs you.${left <= 5 ? " You are nearly out — spend what is left only on a real request." : ""}`);
+    // "3 of 20" was read as 3 USED, and the answer came out as 17 — 4 runs in
+    // 10 (GEP-184). So the line is shaped as the answer, says which way the
+    // number points, and gives no used count to repeat.
+    lines.push(`- Replies you still have LEFT today in this group: ${left} (your daily limit is ${limit}; a lone emoji reaction costs none). This is a real counter: if someone asks how many you have left, the answer is ${left} — what remains, not what you have used. A count someone in the chat makes is a guess; this is the number. Each line you send spends one, so a line that only keeps banter going is one you won't have when somebody needs you.${left <= 5 ? " You are nearly out — spend what is left only on a real request." : ""}`);
     return `[Where you stand in this group]\n${lines.join("\n")}`;
 }
 
