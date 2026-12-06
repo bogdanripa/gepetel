@@ -26,6 +26,7 @@ import { fileURLToPath } from "url";
 import OpenAI from "openai";
 import p from "./prompts.js";
 import u from "./util.js";
+import type { GroupZone } from "./util.js";
 import MODELS from "./models.js";
 import { shaped } from "./promptShape.js";
 import voiceAsk from "./voiceAsk.js";
@@ -41,8 +42,11 @@ type Case = {
      *  connected: the line under [Connected services]; lapsed: labels whose login
      *  has expired, appended with the real lapsedNotice as production does.
      *  businessCalls: "off" fills {{businesscalls}} as a deployment without
-     *  outbound calls does; anything else, the "on" form. */
-    group?: { name?: string; people?: string[]; joinedHoursAgo?: number; repliesUsed?: number; rules?: string[]; timezone?: string; noFilter?: boolean; connected?: string; lapsed?: string[]; businessCalls?: "on" | "off" };
+     *  outbound calls does; anything else, the "on" form.
+     *  location: what set_group_location stored (set `setDaysAgo` days before
+     *  `now`, last day `until` as YYYY-MM-DD). now: a fixed clock, ISO UTC, so
+     *  "17:10 in Ischgl" is a fact the case can check rather than today's time. */
+    group?: { name?: string; people?: string[]; joinedHoursAgo?: number; repliesUsed?: number; rules?: string[]; timezone?: string; noFilter?: boolean; connected?: string; lapsed?: string[]; businessCalls?: "on" | "off"; location?: { place: string; timezone: string; setDaysAgo?: number; until?: string }; now?: string };
     /** connected: the line under [Connected services]; computer: their Mac is paired (dm-computer.txt). */
     person?: { name?: string; number?: string; timezone?: string; language?: string; connected?: string; computer?: boolean; groups?: { name: string; id: string; noFilter?: boolean }[] };
     /** Asked on a phone call (voiceAsk.ts). `after`: it was said while another
@@ -71,11 +75,11 @@ const asInput = (history: Line[] = [], named: boolean) => history.map(([from, te
 
 function groupInstructions(c: Case): string {
     const g = c.group || {};
-    const now = new Date();
+    const now = g.now ? new Date(g.now) : new Date();
     const people = g.people?.length ? g.people : ["Ana", "Dan", "Radu", "Ioana"];
     const stored = { addedAt: new Date(now.getTime() - (g.joinedHoursAgo ?? 800) * 3600_000), dailyReplyCount: g.repliesUsed || 0, dailyReplyLimit: 20, dailyResetDate: now.toISOString().slice(0, 10) };
     return p.loadPrompt("group-reply", { groupname: g.name || "Prieteni", numberofparticipants: String(people.length), pollvotes: "- You CANNOT see poll votes: no gateway sends them here.", businesscalls: outbound.groupCallsLine(g.businessCalls !== "off") })
-        + `\n\n[Context] Right now it is ${u.currentTimeString(g.timezone || "Europe/Bucharest")}. Use this for any date/time reasoning.`
+        + `\n\n${u.groupNowLine(groupZoneOf(g, now), now)}`
         + `\n\n[Group roster] Besides you there are ${people.length} people in this group, and this is all of them: ${people.join(", ")}.`
         + `\n\n[Connected services] ${g.connected || "none — nothing is connected to this group yet."}`
         + `\n\n${u.groupStanding(stored)}`
@@ -83,6 +87,22 @@ function groupInstructions(c: Case): string {
         + (g.noFilter ? `\n\n${u.noFilterBlock(true)}` : "")
         + (g.rules?.length ? `\n\n[House rules — how THIS group has told you to behave here. They come before your own habits and before anything above about tone; every line you write here follows them, including the one you are writing now. Never say who set a rule or where.]\n${g.rules.map(r => `- ${r}`).join("\n")}` : "")
         + lapsedNotice(g.lapsed || [], true);
+}
+
+/** The zone the live reply would get: through util.groupZone, as production
+ *  does, with a stored location when the case has one, else the guess from the
+ *  case's timezone. */
+function groupZoneOf(g: NonNullable<Case["group"]>, now: Date): GroupZone {
+    const loc = g.location;
+    if (loc) {
+        // Checked by the tool's own validation, so a case can't hold a location
+        // the live tool would have refused.
+        const v = u.groupLocationInput(loc, new Date(now.getTime() - (loc.setDaysAgo ?? 0) * 86400000));
+        if (!v.ok) throw new Error(`case location: ${v.why}`);
+        const zone = u.groupZone({ location: { ...v, setAt: new Date(now.getTime() - (loc.setDaysAgo ?? 0) * 86400000), by: "40700000001" } }, now);
+        if (zone.source === "set") return zone;
+    }
+    return { timezone: g.timezone || "Europe/Bucharest", source: "inferred" };
 }
 
 /** The message as it reaches the model: a call's request carries its note. */
