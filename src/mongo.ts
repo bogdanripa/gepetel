@@ -3245,9 +3245,12 @@ async function fireDueReminders(sendFn: (to: string, message: string) => Promise
                 let next = u.nextOccurrence(reminder.due_date, reminder.recurrence as any);
                 const now = new Date();
                 while (next <= now) next = u.nextOccurrence(next, reminder.recurrence as any);
-                reminder.due_date = next;
-                reminder.claimed_at = null;
-                await reminder.save();
+                // One write, straight to the row: the claim was set by the
+                // findOneAndUpdate above, not on this document, whose copy of
+                // claimed_at is still null — so `reminder.claimed_at = null;
+                // save()` is no change to Mongoose and the claim would stay
+                // (GEP-177).
+                await Reminder.updateOne({ _id: reminder._id }, { $set: { due_date: next, claimed_at: null } });
             } else {
                 await reminder.deleteOne();
             }
