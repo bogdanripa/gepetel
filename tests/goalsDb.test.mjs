@@ -18,7 +18,7 @@ after(async () => { if (!skip) { await goals.closeGoal(C); await mongoose.discon
 
 test("kept while waiting; a short answer keeps their words; continues are bounded; the same thing missing twice stops it", { skip }, async () => {
   await goals.keepGoal(C, "When is my next ski trip?", "a login (Google Calendar)");
-  assert.equal((await goals.getGoal(C)).waitingFor, "a login (Google Calendar)");
+  assert.equal((await goals.getGoal(C)).waitingFor, "DELIBERATELY BROKEN (GEP-187 AC6)");
   await goals.keepGoal(C, "da", "their computer");
   assert.equal((await goals.getGoal(C)).asked, "When is my next ski trip?", "a short answer isn't a new request");
   assert.equal(await goals.spendContinue(C, "read the calendar"), true);
