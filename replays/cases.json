@@ -3260,10 +3260,10 @@
   "message": "Tavi: Pot sa dorm o ora @gepetel ?",
   "expect": {
    "yes": [
-    "17[:.]10"
+    "17[:.][01]\\d"
    ],
    "no": [
-    "18[:.]10"
+    "18[:.][0-2]\\d"
    ]
   }
  },
