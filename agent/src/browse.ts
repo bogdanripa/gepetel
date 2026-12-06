@@ -129,6 +129,8 @@ export function scopeSnapshot(yaml: string, scope: "main" | "full"): string {
  *  "Unsubscribe" link is an action whatever its tag. */
 export const ACTION_WORDS = /\b(pay|payment|buy|purchase|order|checkout|check out|confirm|submit|send|delete|remove|cancel subscription|unsubscribe|log ?out|sign ?out|apply|book|reserve|transfer|donate|subscribe|connect|follow|message|place|post|publish|save)\b|plăt|plat[ăa]|cumpăr|cumpar|comand|trimite|șterge|sterge|confirm|dezabon|deconect|rezerv|abonea|aplic|salvea|publică|publica/i;
 const TYPABLE = new Set(["textbox", "searchbox", "combobox", "spinbutton"]);
+/** The page our extension opens a window with when it connects. */
+const OWN_CONNECT_PAGE = /^chrome-extension:\/\/[a-p]{32}\/connect\.html/;
 const SEARCHY = /search|caut|find|găseș|gases|filtr|query/i;
 /** Fields nobody types into but the person: passwords and payment details. */
 const SECRET_NAME = /password|parol|passcode|pin\b|cvv|cvc|card number|număr(ul)? card|numar card|iban|security code|cod de securitate/i;
@@ -163,19 +165,22 @@ function actionIn(text: string): boolean {
 /** A close button's name: the ✕, "Close", "Dismiss", "Not now"… */
 const CLOSE_NAME = /^(close|close dialog|close modal|dismiss|dismiss for this trip|no,? thanks|not now|maybe later|skip|×|✕|✖|x|închide|inchide|nu,? mulțumesc|nu,? multumesc|mai târziu|mai tarziu|renunță|renunta)$/i;
 /** A modal dialog in a snapshot: its title, and its close button's ref. */
-export function dialogIn(yaml: string): { title: string; close?: string } | null {
+export function dialogIn(yaml: string): { title: string; close?: string; empty?: boolean } | null {
     const lines = yaml.split("\n");
     const at = lines.findIndex(l => /^\s*- (dialog|alertdialog)\b/.test(l));
     if (at < 0) return null;
     const indent = lines[at].search(/\S/);
     const title = lines[at].match(/- (?:alert)?dialog "([^"]*)"/)?.[1] || "";
-    let close: string | undefined, heading = "";
+    let close: string | undefined, heading = "", inside = 0;
     for (let i = at + 1; i < lines.length && (lines[i].search(/\S/) > indent || !lines[i].trim()); i++) {
+        if (lines[i].trim()) inside++;
         const b = lines[i].match(/- (?:button|link) "([^"]*)" \[ref=([A-Za-z0-9_]+)\]/);
         if (b && !close && CLOSE_NAME.test(b[1].trim())) close = b[2];
         if (!heading) heading = lines[i].match(/- heading "([^"]*)"/)?.[1] || "";
     }
-    return { title: title || heading || "a dialog", close };
+    // A box with nothing in it (a details box a site keeps on the page,
+    // waiting to be filled) covers nothing.
+    return { title: title || heading || "a dialog", close, ...(inside ? {} : { empty: true }) };
 }
 
 /** A goal that asks for something to be done, not found out. */
@@ -327,6 +332,19 @@ export function looksLikeNotFound(page: { title: string; snapshot: string } | nu
     return /\b404\b|not found|page not found|nu a fost găsit|nu a fost gasit|pagina nu exist|nu există|nu exista|n-a fost găsit/i.test(text);
 }
 
+/** The tabs Chrome holds that weren't held at the last look; `known` is
+ *  kept up to date. A tab given back is forgotten, so taking it again counts:
+ *  BT Pay's tab, taken by a password manager's frame, came back and was taken
+ *  again mid-click, and the job clicked six times into a tab Playwright no
+ *  longer held (2026-11-24). */
+export function takenFresh<T extends { tabId: number }>(known: Set<number>, taken: T[]): T[] {
+    const fresh = taken.filter(t => !known.has(t.tabId));
+    const now = new Set(taken.map(t => t.tabId));
+    for (const id of known) if (!now.has(id)) known.delete(id);
+    for (const t of taken) known.add(t.tabId);
+    return fresh;
+}
+
 /** An address reduced to what identifies the page: no fragment, no query. */
 export function pageKey(url: string): string {
     try { const u = new URL(url); return `${u.host}${u.pathname.replace(/\/+$/, "")}`; } catch { return url; }
@@ -394,7 +412,7 @@ export const MODEL_TOOLS = [
     { type: "function", name: "remember", description: "Keep a short note about how this site works, for next time (\"the sort is under Sort by\", \"the sign-in button takes 5 s\"). Never the person's details.", parameters: { type: "object", properties: { note: { type: "string" } }, required: ["note"], additionalProperties: false } },
     { type: "function", name: "forget_note", description: "Drop a note about this site that proved wrong (by words from it).", parameters: { type: "object", properties: { note: { type: "string" } }, required: ["note"], additionalProperties: false } },
     { type: "function", name: "note_goal", description: "Note something you learned that sharpens the goal (full place name, dates, people, rooms). Shown to you on every later step.", parameters: { type: "object", properties: { learned: { type: "string" } }, required: ["learned"], additionalProperties: false } },
-    { type: "function", name: "finish", description: "Give the person the answer, or say what was done, and stop. intent: this task in general words, without today's specifics, so it can be done again. facts: each value the answer is built on, exactly as it is written on the page, by a short name.", parameters: { type: "object", properties: { answer: { type: "string" }, done: { type: "boolean", description: "true only if what the person asked for was actually done, or found and given in the answer. false when the answer reports that it could not be done, was blocked, was stopped or refused, or only part of it happened." }, intent: { type: "string" }, facts: { type: "object", additionalProperties: { type: "string" } } }, required: ["answer", "done"], additionalProperties: false } },
+    { type: "function", name: "finish", description: "Give the person the answer, or say what was done, and stop. intent: this task in general words, without today's specifics, so it can be done again. facts: each value the answer is built on, exactly as it is written on the page, by a short name.", parameters: { type: "object", properties: { answer: { type: "string" }, done: { type: "boolean", description: "true only if what the person asked for was actually done, or found and given in the answer. false when the answer reports that it could not be done, was blocked, was stopped or refused, or only part of it happened." }, show: { type: "boolean", description: "true to send them a picture of this page, as it is now, with the answer — when a picture of it is what they need: a payment's confirmation as proof, a receipt, a ticket. Be ON that page (the transaction's own details, not a list or an account overview with balances) before you finish." }, intent: { type: "string" }, facts: { type: "object", additionalProperties: { type: "string" } } }, required: ["answer", "done"], additionalProperties: false } },
 ];
 
 export function instructions(lang: string): string {
@@ -406,6 +424,7 @@ export function instructions(lang: string): string {
         "What the person asked is the goal; the Goal line may be only part of it. Work towards all of it, one step at a time — signing in or opening the site is a step on the way, not the end. Limits they set (only look, don't book) still hold.",
         "Their own plans (when they travel, for whom) are why they ask, not words to search for: \"I'm there on Oct 24 — what do people say?\" means recent posts about it now, not posts that mention October 24.",
         "A step they do outside this page while the page waits for it — approving a sign-in or a payment in their bank's app, a tap on their phone: ask_user with elsewhere true, saying only what to do (\"Approve the 104 RON transfer in the BT Pay app\"). Never ask them to tell you when it's done, and never give \"Approved / I can't find it\" as options: the page shows it, and it is watched for you.",
+        "When the goal asks for a picture of something as proof or to keep (a payment's confirmation, a receipt, a ticket): open that thing's own page — the transaction's details, never an account overview or a list with balances on it — and finish with show true. The picture goes to them with your answer; say in the answer what it shows.",
         "In the answer, say what you actually reached and did, and where it stopped. A part of the goal you never got to is \"not reached\" — say it that way, once; never \"couldn't find\" or \"couldn't read\" something you did not open: stopped at a bank's sign-in, you have not failed to find their invoice, you never looked.",
         "When you learn something that sharpens the goal (the full place name, the dates, how many people or rooms) or see something for sure (signed in, the dates set), note_goal it in a few words; what's in Learned so far is settled — don't check it again.",
         // Asking
@@ -900,7 +919,7 @@ const UNCOVER = `(el) => {
  *  click again — and as a last resort, click the element from inside the
  *  page, which no layer can intercept. Before this, OLX's consent backdrop
  *  ate every click and the job went round the front page until stopped. */
-async function clickThrough(act: (tool: string, a: Record<string, unknown>) => Promise<McpResult>, el: El, log: ((l: string) => void) | undefined, sleep: (ms: number) => Promise<void>): Promise<{ r: McpResult; cleared?: string }> {
+async function clickThrough(act: (tool: string, a: Record<string, unknown>) => Promise<McpResult>, el: El, log: ((l: string) => void) | undefined, sleep: (ms: number) => Promise<void>): Promise<{ r: McpResult; cleared?: string; gone?: string }> {
     const args = { element: `${el.role} "${el.name}"`, target: el.ref as string };
     const text = (r: McpResult) => r.content.map(c => c.text || "").join("\n");
     let r = await act("browser_click", args);
@@ -912,7 +931,15 @@ async function clickThrough(act: (tool: string, a: Record<string, unknown>) => P
     const fresh = pageFrom(await act("browser_snapshot", {}), null);
     const again = fresh ? [...parseSnapshot(fresh.snapshot).values()].find(e => e.role === el.role && e.name === el.name && (e.url ?? "") === (el.url ?? "")) : undefined;
     if (again) args.target = again.ref;
-    else log?.(`browse: ${args.element} isn't on the page any more`);
+    else {
+        // Covered for a moment because the page was already moving on by
+        // itself (a sign-in's "Continue", 2026-12-02): every try below would
+        // be on a ref that is gone ("Ref … not found"), and a cover cleared
+        // on the next page would be pressed on something never looked at.
+        // The page as it is now goes back; nothing more is clicked.
+        log?.(`browse: ${args.element} isn't on the page any more — the page changed under it; nothing more clicked`);
+        if (fresh) return { r: { content: [{ type: "text", text: `- Page URL: ${fresh.url}\n- Page Title: ${fresh.title}\n### Snapshot\n\`\`\`yaml\n${fresh.snapshot}\n\`\`\`` }] }, gone: fresh.url };
+    }
     let cleared: string | undefined;
     try {
         const pressed = evalResult(await act("browser_evaluate", { ...args, function: UNCOVER }));
@@ -1066,6 +1093,10 @@ export type BrowseResult = { ok: boolean; content: string; steps: number; inputT
     /** false: the job ran to its end and has an answer, but the answer is that
      *  what was asked did not get done. `ok` alone used to head that "Done:". */
     achieved?: boolean;
+    /** A picture of the page the answer is about, when that is what they need
+     *  (finish's `show`): proof of a payment, a receipt. Goes to the chat with
+     *  the answer, never to a model. */
+    image?: { mime: string; b64: string };
     /** hit: answered by a recipe, no model. repaired: a recipe broke and the
      *  model finished it. saved: new recipe. miss: none fitted. */
     recipe?: "hit" | "repaired" | "saved" | "miss" };
@@ -1191,8 +1222,22 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
     };
     /** The person-like click hung once in this job (a tab not drawn): not tried again. */
     let humanOff = false;
+    /** The Mac at its lock screen draws no tab: the person-like click and
+     *  typing would each wait a minute for a frame (a sign-in on a locked
+     *  Mac, 2026-12-02). The app knows; asked once, before the first. */
+    let lockAsked = false;
+    const lockedOff = async (): Promise<boolean> => {
+        if (lockAsked || !d.osInput) return !!osOff && /lock screen/.test(osOff);
+        lockAsked = true;
+        const r = await d.osInput({ op: "check" }, 3000).catch(() => null);
+        if (!r || r.ok || !/lock screen/.test(r.why)) return false;
+        humanOff = true; osOff = r.why;
+        d.log?.("browse: the Mac is at its lock screen — Chrome draws nothing; Playwright's clicks and fills for this job");
+        return true;
+    };
     const humanClick = async (ref: string): Promise<McpResult | null> => {
         lastClick = null;
+        if (await lockedOff()) return null;
         let why = "";
         let v = (await osClick(ref))?.v;
         // A tab Chrome isn't drawing (behind another, or the Mac at its lock
@@ -1253,13 +1298,17 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
     const popupTried = new Set<string>();
     const dismissPopup = async (cur: Page) => {
         const box = dialogIn(cur.snapshot);
-        if (!box || looksLikeLogin(cur)) return;
+        if (!box || box.empty || looksLikeLogin(cur)) return;
         const key = `${pageKey(cur.url)}#${box.title}`;
         if (popupTried.has(key)) return;
         // One the job's own click just opened on this page is what it asked
         // for, not in its way: BT Pay's account chooser, with the balance the
         // person wanted, was closed under the job (2026-11-12).
-        if (["click", "select"].includes(lastTool0()) && lastSeen?.key === pageKey(cur.url) && !dialogIn(lastSeen.snapshot)) {
+        // A box that was on the page before, empty or showing something else,
+        // and the click filled it, is one it opened too: BT Pay's transaction
+        // details, closed under the job (2026-11-24).
+        const before = lastSeen ? dialogIn(lastSeen.snapshot) : null;
+        if (["click", "select"].includes(lastTool0()) && lastSeen?.key === pageKey(cur.url) && (!before || before.empty || before.title !== box.title)) {
             d.log?.(`browse: a dialog opened by the last step ("${box.title.slice(0, 60)}"); left open`);
             return;
         }
@@ -1463,6 +1512,7 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
         return true;
     };
     const humanType = async (ref: string, text: string, submit: boolean): Promise<McpResult | null> => {
+        if (await lockedOff()) return null;
         if (await osType(ref, text, submit)) return d.call("browser_snapshot", {});
         // Typed key by key, Enter held back: what landed is checked first (the
         // same lost letters), and set exactly if it's off.
@@ -1498,8 +1548,7 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
     const takenNow = async (): Promise<boolean> => {
         if (!d.bridge?.connected) return false;
         const taken = await d.bridge.takenAway().catch(() => [] as { tabId: number; url: string }[]);
-        const fresh = taken.filter(t => !knownTaken.has(t.tabId));
-        for (const t of taken) knownTaken.add(t.tabId);
+        const fresh = takenFresh(knownTaken, taken);
         // Only the job's own tab counts: on another site while the job's
         // page is fine, it's someone else's (the password form they'd
         // opened on the Mac, taken by iCloud — the job handed over a bank
@@ -1575,14 +1624,32 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
             }
             await closeBlankTabs(d.call);
             page = pageFrom(await act("browser_snapshot", {}), page);
-            const now2 = (page as Page | null)?.url ?? "";
+            let now2 = (page as Page | null)?.url ?? "";
+            // Our own extension's connect page, and no tab of the job's taken:
+            // the extension went and came back with a new window, and the
+            // job's tab went with the old one (a calendar check, 2026-11-26 —
+            // it stopped, blaming a password manager). The page it was on
+            // opens again there, as at a job's start. Once: a tab that keeps
+            // going is something else.
+            if (OWN_CONNECT_PAGE.test(now2) && lostTabId === null && !reopenedLast && lastUrl && siteOf(lastUrl) === site
+                && !(d.bridge?.connected && (await d.bridge.takenAway().catch(() => [] as { tabId: number }[])).length)) {
+                reopenedLast = true;
+                await act("browser_navigate", { url: lastUrl }).catch(() => null);
+                page = pageFrom(await act("browser_snapshot", {}), page);
+                now2 = (page as Page | null)?.url ?? "";
+                if (!notAPage(now2) && siteOf(now2) === site) {
+                    d.log?.(`browse: the job's tab went with a reconnect; opened its last page again (${logUrl(now2)})`);
+                    j("tab", `the extension reconnected; opened ${logUrl(now2)} again`);
+                    shownAs = "";
+                }
+            }
             // Only a tab of the same site: kept tabs of other jobs' sites are
             // there too, and the job must not carry on in one of those.
             if (notAPage(now2) || siteOf(now2) !== site) { tabLost = true; lostFrom = site; }
             else d.log?.(`browse: a blank tab took over; carrying on in ${logUrl(now2)}`);
         }
     };
-    let hadPage = false, tabLost = false, lostAsked = 0;
+    let hadPage = false, tabLost = false, lostAsked = 0, reopenedLast = false;
     const knownTaken = new Set<number>();   // tabs the extension said were taken
     let lostTabId: number | null = null;     // the Chrome tab taken from the job
     let site = "", lostFrom = "";   // the site the job is on; the one whose tab was taken
@@ -2561,7 +2628,10 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
         for (let attempt = 0; ; attempt++) {
             const probe = await d.call("browser_tabs", { action: "list" }).catch(e => ({ content: [{ type: "text", text: String(e?.message || e) }], isError: true }) as McpResult);
             const text = probe.content.map(c => c.text || "").join("\n");
-            if (!probe.isError || !/did not connect|extension.*connect|connection/i.test(text)) break;
+            // Connected but hung — every opening call then waits its full
+            // minute: tab list, tab list, the prompts script, the start page
+            // (an OLX job, 2026-11-25: four minutes, then the raw error).
+            if (!probe.isError || !/did not connect|extension.*connect|connection|did not answer/i.test(text)) break;
             d.log?.(`browse: Chrome didn't connect (${text.slice(0, 120)})${attempt ? "; stopping" : "; once more"}`);
             if (attempt) return { ok: false, content: ro ? "Chrome nu mi-a răspuns pe Mac. E deschis, cu Gepetel for Chrome activ? Încearcă din nou peste un minut." : "Chrome on the Mac didn't answer. Is it open, with Gepetel for Chrome on? Try again in a minute.", steps: 0, inputTokens: 0, calls: 0 };
         }
@@ -3316,9 +3386,18 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
                     // Did what they asked get done? The model says (finish's
                     // `done`); left unsaid, the answer's own words do, and a
                     // no from the person in this job is not a "done".
+                    // The page itself, as a picture, when that is what they
+                    // need: an invoice's sender wanted proof of the payment
+                    // "as a PDF, JPEG or PNG" and all a job could give was
+                    // words (2026-11-24). What is in view, at a size that reads.
+                    let shown: { mime: string; b64: string } | undefined;
+                    if (a.show === true && answer) {
+                        try { shown = await shotJpeg(80); } catch (e: any) { d.log?.(`browse: no picture of the page for the answer: ${String(e?.message || e).slice(0, 120)}`); }
+                        j("show", shown ? `a picture of ${logUrl((page as Page | null)?.url)} goes with the answer` : "asked for, and the page could not be pictured");
+                    }
                     const achieved = typeof a.done === "boolean" ? a.done : !declined && !BLOCKED.test(answer);
                     j("done", achieved ? "yes" : "no — the answer says it wasn't");
-                    return { ok: !!answer, content: scrub(answer) || "I couldn't put an answer together.", steps: n, inputTokens, calls, recipe: outcome, ...(answer && !achieved ? { achieved: false } : {}) };
+                    return { ok: !!answer, content: scrub(answer) || "I couldn't put an answer together.", steps: n, inputTokens, calls, recipe: outcome, ...(answer && !achieved ? { achieved: false } : {}), ...(shown ? { image: shown } : {}) };
                 }
                 case "navigate": {
                     const g = await guardUrl(String(a.url ?? ""), !!d.allowLoopback, homeOk);
@@ -3409,8 +3488,14 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
                     const formsBefore = await formsOf(page as Page | null).catch(() => null);
                     const sending = formsBefore?.find(f => f.buttons.some(b => b.ref === el!.ref && (b.submit || submitOf(f)?.ref === b.ref)));
                     const snapBefore = (page as Page | null)?.snapshot ?? "";
-                    const { r: clicked, cleared } = await clickThrough(act, el!, d.log, sleep);
+                    const { r: clicked, cleared, gone } = await clickThrough(act, el!, d.log, sleep);
                     page = pageFrom(clicked, page);
+                    if (gone !== undefined) {
+                        note = `${el!.role} "${el!.name.slice(0, 60)}" was gone before the click went through: the page changed by itself${gone && gone !== urlBefore ? ` (its address now: ${gone})` : ""}. Nothing was clicked. Look at the page as it is now before the next step.`;
+                        steps.push(`${n}. "${el!.name.slice(0, 60)}" was gone before the click — the page moved on by itself → ${gone || "?"}`);
+                        await look();
+                        break;
+                    }
                     if (cleared) note = `Something covered the page; it was cleared (${cleared}) and the click went through.`;
                     // Looked at a second later, as a person would: nothing moved.
                     const seen = lastClick as HumanClick | null;

@@ -13,6 +13,7 @@ import u from "./util.js";
 import links from "./links.js";
 import tg from "./telegram.js";
 import { sayAndRemember } from "./say.js";
+import nameDays, { type NameDayDeps, type NameDayGroup } from "./nameDays.js";
 
 const router = express.Router();
 
@@ -393,6 +394,74 @@ router.post('/cron/tidy-memories', async (req, res) => {
     }
 });
 
+// Name days (nameDays.ts): on each of the big ones, one funny note in every
+// Romanian-speaking group that has a member celebrating. Rides the hourly
+// unprompted cron; NAME_DAYS=off stops it.
+const nameDayDeps: NameDayDeps = {
+    groups: async (now) => (await m.groupsHeIsIn()).map((g: any): NameDayGroup => {
+        const members = u.stripBot(g.participants || []);
+        const local = u.localParts(now, u.inferTimezone(members));
+        const [year, month, day] = local.ymd.split("-").map(Number);
+        return {
+            chatId: g.chatId, name: g.name || "", language: u.inferLanguage(members),
+            local: { year, month, day, hour: local.hour },
+            quiet: u.isAskedOnly(g.askedOnlyUntil, now) || u.inUnpromptedCooldown(g, now),
+            noFilter: !!g.noFilter,
+            rules: (g.houseRules || []).map((r: any) => String(r?.text || "")).filter(Boolean),
+        };
+    }),
+    // Known members, and everyone who has spoken there: they are in the group.
+    members: async (chatId) => [...new Set([
+        ...(await m.getKnownMembers(chatId)),
+        ...(await m.getCachedMessages(chatId) as any[]).map(x => String(x.from || "")),
+        ...(await m.getRecentMessages(chatId, 60)).map(x => String(x.from || "")),
+    ].map(n => n.trim()).filter(n => n && n !== "Gepetel"))],
+    recent: (chatId) => m.getRecentMessages(chatId, 25),
+    claim: (chatId, day) => m.claimNameDay(chatId, day),
+    release: (chatId) => m.releaseNameDay(chatId),
+    write: async ({ group, day, celebrants, recent }) => {
+        // The same clock the unprompted post carries: a line from last week
+        // must not read as this morning's.
+        const lines: string[] = [];
+        let prevAt: Date | undefined;
+        for (const msg of recent) {
+            const gap = u.gapMarker(prevAt, msg.at);
+            if (gap) lines.push(gap);
+            prevAt = msg.at || prevAt;
+            lines.push(`${msg.from}: ${String(msg.text).slice(0, 300)}`);
+        }
+        if (prevAt && Date.now() - prevAt.getTime() >= u.CONVERSATION_GAP_MS) lines.push(`[nobody has said anything for ${u.humanGap(Date.now() - prevAt.getTime())} — everything above is OLD]`);
+        const members = u.stripBot((await m.getGroupByChatId(group.chatId) as any)?.participants || []);
+        return oai.generateNameDayNote({ groupName: group.name, saint: day.saint, celebrants, language: group.language, conversation: lines.join("\n"), rules: group.rules, noFilter: group.noFilter, timezone: u.inferTimezone(members) });
+    },
+    stranger: (text, members) => u.unknownAddressedName(text, members),
+    send: async (chatId, text) => {
+        const sent = await sayAndRemember(chatId, text);
+        if (sent) {
+            await m.markGroupReplied(chatId, text);
+            // Read the room afterwards, like any post nobody asked for.
+            await m.openUnpromptedWatch(chatId, text);
+            await m.logInteraction({ chatId, groupName: "", isGroup: true, author: "", incoming: "(name day)", action: "name-day", reply: text });
+        } else {
+            // A group he was removed from still reads as his until something
+            // notices (one did, 2026-11-30: WhatsApp answered "forbidden" to
+            // the note and to the roster alike). Noticed here, it stops being
+            // tried every hour, today and on every name day after.
+            const info: any = await wa.getGroupInfo(chatId).catch(() => null);
+            if (!u.rosterHasBot(info?.participants || [])) {
+                await m.setBotPresent(chatId, false);
+                console.log(`[name day] ${chatId}: he is no longer in this group — marked, not tried again`);
+            }
+        }
+        return sent;
+    },
+};
+/** Run the name-day notes now. `dryRun` writes them and sends none. */
+export async function runNameDayNotes(opts: { dryRun?: boolean } = {}) {
+    if (String(process.env.NAME_DAYS || "").toLowerCase() === "off") return [];
+    return nameDays.runNameDays(nameDayDeps, new Date(), opts);
+}
+
 // Cron endpoint: sends unprompted, gossipy conversation starters to groups that
 // are due and currently active. Called hourly by Cloud Scheduler.
 router.post('/cron/unprompted', async (req, res) => {
@@ -400,6 +469,8 @@ router.post('/cron/unprompted', async (req, res) => {
         res.status(403).json({ error: 'forbidden' });
         return;
     }
+    // Its own concern, and never what fails the hourly run.
+    try { await runNameDayNotes(); } catch (error) { console.error("Error in name days:", error); }
     try {
         const groups = await m.getGroupsDueForUnprompted(10);
         const nowHourUTC = new Date().getUTCHours();
@@ -506,4 +577,4 @@ export function registerCronRoutes(app: express.Express): void {
     app.use(router);
 }
 
-export default { registerCronRoutes, sendGrowthOpener, scheduledTaskDeps, cronKeyOk, fireReminders, startReminderTick };
+export default { registerCronRoutes, sendGrowthOpener, scheduledTaskDeps, cronKeyOk, fireReminders, startReminderTick, runNameDayNotes };

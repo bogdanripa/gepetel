@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { createRequire } from "node:module";
-import { parseSnapshot, scopeSnapshot, clickAllowed, clickVerdict, looksLikeAction, buildInput, browse, labels, overlayScript, readPointing, isYes, closeAllTabs, followNewTab, parseTabs, wantsDone, updateLine, UPDATE_EVERY_MS, looksLikeLogin, MAX_STEPS, MAIN_CHARS, addLearned, goalCheckRequest, readGoalCheck, MAX_GOAL_REFUSALS, newSince, addressChange, evidence, staysInKeptTab, tapPoints } from "../dist/browse.js";
+import { parseSnapshot, scopeSnapshot, clickAllowed, clickVerdict, looksLikeAction, buildInput, browse, labels, overlayScript, readPointing, isYes, closeAllTabs, followNewTab, parseTabs, wantsDone, updateLine, UPDATE_EVERY_MS, looksLikeLogin, MAX_STEPS, MAIN_CHARS, addLearned, goalCheckRequest, readGoalCheck, MAX_GOAL_REFUSALS, newSince, addressChange, evidence, staysInKeptTab, tapPoints, takenFresh } from "../dist/browse.js";
 // Made-up passwords for the tests, built at runtime so secret scanners don't
 // take them for real ones (GitGuardian did, 2026-10-15).
 const FAKE_PW1 = ["fake", "pw", "1"].join("-");
@@ -213,6 +213,19 @@ describe("caps end in words, never in silence", () => {
     assert.equal(tries, 2);
     assert.equal(modelCalls, 0);
   });
+  test("Chrome that connects but never answers: tried twice, then a plain sentence, not four minute-long waits", async () => {
+    // A job's every opening call hung for 60 s (tab list, tab list, prompts
+    // script, navigate): four minutes, then the raw error to the person.
+    let tries = 0, modelCalls = 0;
+    const r = await browse({ goal: "x", start_url: "https://example.com/" }, {
+      call: async () => { tries++; throw new Error("the browser did not answer tools/call in 60s"); },
+      llm: async () => { modelCalls++; return { output: [] }; }, sleep: async () => {},
+    });
+    assert.equal(r.ok, false);
+    assert.match(r.content, /Chrome on the Mac didn't answer/);
+    assert.equal(tries, 2);
+    assert.equal(modelCalls, 0);
+  });
   test("a browser connection that dies ends the job at once, not after forty model calls", async () => {
     let calls = 0, n = 0;
     const r = await browse({ goal: "x" }, {
@@ -222,6 +235,52 @@ describe("caps end in words, never in silence", () => {
     });
     assert.match(r.content, /lost the connection/);
     assert.ok(calls <= 2, `${calls} model calls`);
+  });
+
+  // A sign-in job on a locked Mac (2026-12-02): Chrome draws nothing, the
+  // person-like click waited a minute for a frame before Playwright's click.
+  // The app knows the Mac is locked; the job asks before the first such click.
+  test("the Mac at its lock screen: Playwright's click at once, not a minute waiting on a person-like one", async () => {
+    let humanTries = 0, clicks = 0, i = 0;
+    const page = "- Page URL: https://example.com/\n### Snapshot\n```yaml\n- main [ref=e1]:\n  - button \"Next\" [ref=e2]\n```";
+    const logs = [];
+    await browse({ goal: "look", start_url: "https://example.com/" }, {
+      call: async (tool, a) => {
+        if (tool === "browser_run_code_unsafe" && /A tab in the background gets no input/.test(String(a.code))) { humanTries++; throw new Error("the browser did not answer tools/call in 60s"); }
+        if (tool === "browser_click") clicks++;
+        return { content: [{ type: "text", text: page }] };
+      },
+      llm: async () => ({ output: [{ type: "function_call", ...(i++ === 0 ? { name: "click", arguments: '{"ref":"e2"}' } : { name: "finish", arguments: '{"answer":"ok"}' }) }] }),
+      osInput: async req => req.op === "check" ? { ok: false, why: "the Mac is at its lock screen" } : { ok: false, why: "the Mac is at its lock screen" },
+      sleep: async () => {}, log: l => logs.push(l),
+    });
+    assert.equal(clicks, 1, logs.join("\n"));
+    assert.equal(humanTries, 0, "the person-like click wasn't tried on a locked Mac");
+  });
+
+  // A sign-in's "Continue" (2026-12-02): covered for a moment, because the
+  // page was already moving on by itself. The fresh look showed the next
+  // page without the button, yet the job still pressed Escape-or-close on
+  // it and clicked the gone ref twice more, both "Ref … not found".
+  test("a covered button that's gone because the page moved on: nothing more clicked, the model told", async () => {
+    let moved = false, clicks = 0, evals = 0, i = 0;
+    const inputs = [];
+    const page = (url, body) => ({ content: [{ type: "text", text: `- Page URL: ${url}\n### Snapshot\n\`\`\`yaml\n${body}\n\`\`\`` }] });
+    const before = page("https://example.com/signin", "- main [ref=e1]:\n  - heading \"Confirm it's you\" [level=1] [ref=e3]\n  - button \"Continue\" [ref=e2]");
+    const after = page("https://example.com/inbox", "- main [ref=e1]:\n  - heading \"Inbox\" [level=1] [ref=e4]\n  - link \"First message\" [ref=e5]:\n    - /url: /m/1");
+    const logs = [];
+    await browse({ goal: "look at the inbox", start_url: "https://example.com/signin" }, {
+      call: async (tool, a) => {
+        if (tool === "browser_click") { clicks++; if (!moved) { moved = true; return { content: [{ type: "text", text: "### Error\nTimeoutError: locator.click\n- <div class=\"veil\"></div> intercepts pointer events" }], isError: true }; } return { content: [{ type: "text", text: "### Error\nError: Ref e2 not found in the current page snapshot." }], isError: true }; }
+        if (tool === "browser_evaluate" && /elementFromPoint/.test(String(a.function))) evals++;
+        return moved ? after : before;
+      },
+      llm: async req => { inputs.push(JSON.stringify(req.input ?? "")); return { output: [{ type: "function_call", ...(i++ === 0 ? { name: "click", arguments: '{"ref":"e2"}' } : { name: "finish", arguments: '{"answer":"ok"}' }) }] }; },
+      sleep: async () => {}, log: l => logs.push(l),
+    });
+    assert.equal(clicks, 1, `one click, not more on a gone ref:\n${logs.join("\n")}`);
+    assert.equal(evals, 0, "no cover to clear on a page that moved on");
+    assert.ok(inputs.slice(1).some(s => /gone before the click/.test(s) && /Nothing was clicked/.test(s)), "the model is told the page moved on by itself");
   });
 
   test("a home-network address is refused before the browser goes anywhere", async () => {
@@ -264,6 +323,16 @@ describe("the loop, in a real browser", chrome ? {} : { skip: "needs Google Chro
       if (req.url === "/dash") { res.end(`<title>Dashboard</title><main><h1>Dashboard</h1><button onclick="document.getElementById('pick').hidden=false">Current account</button>
         <div id=pick role=dialog aria-label="Choose an account" hidden><h5>Choose an account</h5><button onclick="this.parentNode.hidden=true">Close</button>
         <ul><li>Current account (RON) Balance: 7,105.66 RON</li><li>Current account (EUR) Balance: 2,518.40 EUR</li></ul></div></main>`); return; }
+      // A transaction list whose details box is always on the page, empty,
+      // and filled by a click on a row (BT Pay's "Detaliile tranzacției",
+      // 2026-11-24): the box was there before the click, so it was taken
+      // for one in the way and closed with Escape.
+      if (req.url === "/activity") { res.end(`<title>Activity</title><script>
+        const show = () => { document.getElementById("box").innerHTML = "<h3>Transaction details</h3><button onclick='shut()'>Close</button><p>Status: Accepted</p><p>Reference: 7781</p><button>Download PDF</button>"; };
+        const shut = () => { document.getElementById("box").innerHTML = ""; };
+        addEventListener("keydown", e => { if (e.key === "Escape") shut(); });</script>
+        <main><h1>My activity</h1><button onclick="show()">Acme, 24.11, 104.00</button></main>
+        <div id=box role=dialog style="position:fixed;top:0;left:0"></div>`); return; }
       if (req.url === "/bills2") { res.end(`<title>Bills, page 2</title><main><h1>Older bills</h1><table><tr><td>Aug 2026</td><td>131,05 lei</td><td>due 15 Sep</td></tr></table></main>`); return; }
       res.end(`<title>Bills</title><main><h1>Your bills</h1><table><tr><td>Sept 2026</td><td>142,30 lei</td></tr></table>
         <a href="/bills2">Next page</a> <button onclick="location='/paid'">Pay now</button></main>`);
@@ -341,6 +410,22 @@ describe("the loop, in a real browser", chrome ? {} : { skip: "needs Google Chro
     assert.match(seen[1], /2,518\.40 EUR/);
     assert.equal(r.content, "Your EUR balance is 2.518,40 EUR.", logs.join("\n"));
     assert.equal(checks.length, 1, "the check refused a right answer");
+  });
+  test("a details box that was on the page empty and the click filled stays open", async () => {
+    const seen = [], logs = [];
+    const llm = async req => {
+      if (req.tool_choice?.name === "goal_check") return checked(true);
+      const text = req.input[0].content[0].text;
+      seen.push(text);
+      const ref = text.match(/button "Acme, 24.11, 104.00" \[ref=([A-Za-z0-9_]+)\]/)?.[1];
+      if (seen.length === 1) return { output: [{ type: "function_call", name: "click", arguments: JSON.stringify({ ref }) }] };
+      return { output: [{ type: "function_call", name: "finish", arguments: JSON.stringify({ answer: /Download PDF/.test(text) ? "Reference 7781; the PDF is there." : "not found" }) }] };
+    };
+    const r = await browse({ goal: "find the details of the payment to Acme", start_url: `http://127.0.0.1:${port}/activity` },
+      { call: (t, a) => mcp.call(t, a), llm, allowLoopback: true, log: l => logs.push(l), sleep: ms => new Promise(res => setTimeout(res, Math.min(ms, 50))) });
+    assert.ok(!logs.some(l => /Escape, as a person would/.test(l)), logs.join("\n"));
+    assert.doesNotMatch(seen[1], /it was closed/);
+    assert.equal(r.content, "Reference 7781; the PDF is there.", logs.join("\n"));
   });
   test("a cover with no way out: the click is made from inside the page", async () => {
     const { r, seen, logs } = await clickAccount("/glass");
@@ -1214,6 +1299,21 @@ describe("the loop acting in a real browser", chrome ? {} : { skip: "needs Googl
     assert.notEqual(r.achieved, false);
   });
 
+  // "They need proof of payment as a readable PDF, JPEG, or PNG attachment"
+  // (2026-11-24) — and a job could only answer in words.
+  test("a picture of the page goes with the answer when that is what they need — and only then", async () => {
+    PAGES["/receipt"] = `<title>Transfer details</title><main><h1>Transfer accepted</h1><p>104.00 RON to Exemplu SRL, reference VC-0114, 24.11.2026</p></main>`;
+    const one = async show => browse({ goal: "open the transfer's details and send me a picture of it as proof", start_url: `http://127.0.0.1:${port}/receipt` },
+      { call, llm: script([() => ["finish", { answer: "The transfer's confirmation: 104.00 RON to Exemplu SRL, accepted.", done: true, ...(show ? { show: true } : {}) }]]).llm, allowLoopback: true, sleep: fast, human: false });
+    const withPicture = await one(true);
+    assert.equal(withPicture.ok, true);
+    assert.equal(withPicture.image?.mime, "image/jpeg");
+    const bytes = Buffer.from(withPicture.image.b64, "base64");
+    assert.ok(bytes[0] === 0xff && bytes[1] === 0xd8 && bytes.length > 2000, `a real JPEG of the page: ${bytes.length} bytes`);
+    assert.ok(bytes.length < 5 * 1024 * 1024, "small enough for the chat");
+    assert.equal((await one(false)).image, undefined, "no picture unless asked for");
+  });
+
   test("the same, and they write back first: that is the answer", async () => {
     PAGES["/approve2"] = `<title>Transfer</title><main><h1>Approve this transfer in the app</h1><p>Waiting for your approval.</p></main>`;
     const withdrawn = [];
@@ -1523,6 +1623,42 @@ describe("the loop acting in a real browser", chrome ? {} : { skip: "needs Googl
     assert.match(tabs, /\(current\) .*lost-account/);
   });
 
+  // A real Mac, 2026-11-26 (a calendar check, the Mac at its lock screen):
+  // the extension went and came back, its new window held only its own
+  // connect page, and the job's tab was gone with the old window. The job
+  // stopped, blaming "a password manager". Nothing had taken the tab: the
+  // page it was on opens again there, as at a job's start, and it carries on.
+  test("the extension reconnected and the job's tab went: its last page opens again — no password manager blamed", async () => {
+    PAGES["/re-start"] = `<title>Shop</title><main><h1>Shop</h1><a href="/re-account">My account</a></main>`;
+    PAGES["/re-account"] = `<title>Account</title><main><h1>Your account page</h1></main>`;
+    let dropped = false; const logs = [];
+    const CONNECT = "chrome-extension://djcknkphaapdnflmmomgfcleihhckgdf/connect.html";
+    const relabel = r => r && Array.isArray(r.content) ? { ...r, content: r.content.map(c => c.type === "text" && c.text ? { ...c, text: c.text.replaceAll("about:blank", CONNECT) } : c) } : r;
+    const reconnecting = async (t, a) => {
+      const r = await call(t, a);
+      if ((t === "browser_click" || t === "browser_run_code_unsafe" && /aria-ref/.test(a.code)) && !dropped) {
+        dropped = true;
+        // The new window's own page, and the old window's tab gone with it.
+        await call("browser_tabs", { action: "new" });
+        await call("browser_tabs", { action: "close", index: 0 });
+      }
+      return dropped ? relabel(r) : r;
+    };
+    // The last page it saw was the shop (the tab went as the click landed):
+    // back there, the job clicks again.
+    const { llm, seen } = script([
+      (t, ref) => ["click", { ref: ref("My account") }],
+      (t, ref) => /Your account page/.test(t) ? ["finish", { answer: "on the account page" }] : ["click", { ref: ref("My account") }],
+      t => ["finish", { answer: /Your account page/.test(t) ? "on the account page" : "elsewhere" }],
+    ]);
+    const r = await browse({ goal: "open my account", start_url: `http://127.0.0.1:${port}/re-start` },
+      { call: reconnecting, llm, allowLoopback: true, sleep: fast, log: l => logs.push(l) });
+    assert.doesNotMatch(String(r.content), /password manager/, logs.join("\n"));
+    assert.equal(r.content, "on the account page", logs.join("\n"));
+    assert.ok(logs.some(l => /opened its last page again \(.*re-start/.test(l)), logs.join("\n"));
+    assert.match(seen[1], /Shop/, "the second look is the reopened page");
+  });
+
   // A slider check (OLX's "slide to the right", 2026-10-13), solved from the
   // phone: the person's drag is replayed as a real mouse. Like real checks,
   // this one accepts only real (trusted) events, dragged all the way.
@@ -1746,4 +1882,19 @@ test("a covered text box is tapped at its padding (BT Pay's password box, 2026-1
   assert.ok(pts[2] > 81 && pts[2] < 89, String(pts[2]));
   assert.equal(pts.length, 3, "never the very end: a show-password eye sits there");
   assert.deepEqual(tapPoints(10, 30), [25]);
+});
+
+describe("tabs Chrome takes", () => {
+  test("a tab taken, given back, and taken again counts again (BT Pay, 2026-11-24)", () => {
+    // A password manager's frame took the bank's tab; it came back; the frame
+    // took it again mid-click, and the job, which had counted that tab as
+    // taken once already, clicked six times into a tab Playwright no longer
+    // held.
+    const known = new Set();
+    const t = [{ tabId: 9, url: "https://bank.example/login" }];
+    assert.deepEqual(takenFresh(known, t).map(x => x.tabId), [9]);
+    assert.deepEqual(takenFresh(known, t), [], "still taken: not new");
+    assert.deepEqual(takenFresh(known, []), []);
+    assert.deepEqual(takenFresh(known, t).map(x => x.tabId), [9], "taken again after it came back");
+  });
 });
