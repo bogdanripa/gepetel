@@ -372,7 +372,7 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
                 const lately = await m.getRecentMessages(chatId, 12).catch(() => [] as { from: string; text: string }[]);
                 const limitMsg = await oai.generateDailyLimitMessage(
                     u.inferLanguage(members),
-                    u.inferTimezone(members),
+                    (await m.groupZoneOf(chatId)).timezone,
                     lately.filter(x => x.from !== "Gepetel").slice(-6).map(x => x.text),
                 );
                 await sayAndRemember(chatId, limitMsg.answer);
@@ -390,10 +390,13 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
     // whapi ignores it and types into the chat.
     await wa.sendTypingIndicator(chatId, messageId);
 
-    // The group's main timezone (1:1: the user's own number, which is the chatId).
-    const timezone = isGroupMessage
-        ? u.inferTimezone(u.stripBot(participants))
-        : u.inferTimezone([chatId]);
+    // The group's zone (util.groupZone: where the chat said it is, else the
+    // members' numbers — the webhook's fresh roster); 1:1: the user's own
+    // number, which is the chatId.
+    const groupZone = isGroupMessage
+        ? u.groupZone({ participants, location: ((await m.getGroupByChatId(chatId).catch(() => null)) as any)?.location })
+        : null;
+    const timezone = groupZone ? groupZone.timezone : u.inferTimezone([chatId]);
 
     let reply: {answer: string; responseId: string; waits?: string; consumedMessages?: {from: string; text: string; timestamp?: Date}[]};
     const {numberOfParticipants} = await m.newMessage(chatId, author, text, wa.getGroupInfo, groupName);
@@ -443,7 +446,7 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
     const stopWaiting = () => { if (ackTimer) clearTimeout(ackTimer); if (typingTimer) clearInterval(typingTimer); ackTimer = typingTimer = null; };
     try {
         if (isGroupMessage) {
-            reply = await oai.generateGroupReply(chatId, groupName || '', numberOfParticipants, history, `${author}: ${text}`, numUnsentMessages, mentioned, timezone, authorPhone, turn);
+            reply = await oai.generateGroupReply(chatId, groupName || '', numberOfParticipants, history, `${author}: ${text}`, numUnsentMessages, mentioned, groupZone!, authorPhone, turn);
         } else {
             const userGroups = await m.getGroupsByParticipant(chatId);
             // If Gepetel opened this chat himself, this is a reply inside that
@@ -672,7 +675,7 @@ async function handleGroupEvents(groups: WaGroupEvent[]): Promise<boolean> {
                 ).catch(() => {});   // never let a notification break the greeting
             }
 
-            const reply = await oai.generateGroupGreeting(resolvedName, language, u.inferTimezone(members));
+            const reply = await oai.generateGroupGreeting(resolvedName, language, u.groupZone({ participants: participantIds, location: existing?.location }).timezone);
             await sayAndRemember(chatId, reply.answer);
             await m.markGroupReplied(chatId, reply.answer);
             await m.setBotPresent(chatId, true);
@@ -1554,7 +1557,7 @@ const applyPaymentExtension: express.RequestHandler = async (req, res) => {
         const groupName: string = group?.name || groupId;
         const members = u.stripBot(group?.participants || []);
         const language = u.inferLanguage(members);
-        const timezone = u.inferTimezone(members);
+        const timezone = u.groupZone(group).timezone;
 
         // Resolve the paying member's display name.
         const userLanguage = u.inferLanguage([userId]);

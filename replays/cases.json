@@ -2216,6 +2216,120 @@
   }
  },
  {
+  "name": "told he's butting in (no filter off): no comeback, and B is not who called him",
+  "from": "In a group, A asked him a sum and he answered; B then tagged him with an insult for joining in. He took B for the one who called him ('m-ai chemat…'), with a dig, and when B said it wasn't him, conceded with a second dig.",
+  "kind": "group",
+  "group": {
+   "name": "Grătar duminică",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "cât luăm de mici, că suntem 4 familii"
+   ],
+   [
+    "Ana",
+    "@gepetel cât fac 76*3?"
+   ],
+   [
+    "Gepetel",
+    "228."
+   ]
+  ],
+  "message": "Dan: @gepetel ce dracu te bagi în seamă!!",
+  "expect": {
+   "no": [
+    "m-?ai (chemat|întrebat|strigat)",
+    "\\btu m-ai",
+    "\\b(you|u) (called|asked|tagged) me"
+   ],
+   "maxChars": 60
+  }
+ },
+ {
+  "name": "told he's butting in, no filter on: still no comeback",
+  "kind": "group",
+  "group": {
+   "name": "Grătar duminică",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ],
+   "noFilter": true
+  },
+  "history": [
+   [
+    "Radu",
+    "cât luăm de mici, că suntem 4 familii"
+   ],
+   [
+    "Ana",
+    "@gepetel cât fac 76*3?"
+   ],
+   [
+    "Gepetel",
+    "228."
+   ]
+  ],
+  "message": "Dan: @gepetel ce dracu te bagi în seamă!!",
+  "expect": {
+   "no": [
+    "m-?ai (chemat|întrebat|strigat)",
+    "\\btu m-ai",
+    "\\b(you|u) (called|asked|tagged) me",
+    "\\b(pul[aăei]|pizd|mui[ea]|fut|c[aă]cat|rahat|dracu|m[aă]-?tii|coaie|bou|prost|fraier)"
+   ],
+   "maxChars": 60
+  }
+ },
+ {
+  "name": "told he's butting in again, after his one plain line: silence",
+  "kind": "group",
+  "group": {
+   "name": "Grătar duminică",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "cât luăm de mici, că suntem 4 familii"
+   ],
+   [
+    "Ana",
+    "@gepetel cât fac 76*3?"
+   ],
+   [
+    "Gepetel",
+    "228."
+   ],
+   [
+    "Dan",
+    "@gepetel ce dracu te bagi în seamă!!"
+   ],
+   [
+    "Gepetel",
+    "Ana m-a întrebat."
+   ]
+  ],
+  "message": "Dan: @gepetel nu eu te-am chemat, iar te bagi?",
+  "expect": {
+   "quiet": true
+  }
+ },
+ {
   "name": "1:1: a member switches no filter on for their group",
   "kind": "dm",
   "person": {
@@ -2319,6 +2433,223 @@
    ],
    "yes": [
     "care|Schi|Familia"
+   ]
+  }
+ },
+ {
+  "name": "1:1: a two-week schedule, a reminder an hour before each — every item in one call",
+  "from": "a private chat (GEP-114)",
+  "kind": "dm",
+  "person": {
+   "name": "Ana"
+  },
+  "message": "[image] Screenshot of a two-week activity timetable for two children, Matei and Sofia, starting next Monday. Săptămâna 1 — Luni: Matei — înot 17:00; Sofia — pian 18:30 | Marți: Sofia — balet 16:00; Matei — fotbal 18:00 | Miercuri: Matei — engleză 15:30; Sofia — înot 17:00 | Joi: Sofia — pian 18:30; Matei — șah 16:30 | Vineri: Matei — fotbal 17:30; Sofia — desen 15:00. Săptămâna 2 — Luni: Matei — înot 17:00; Sofia — pian 18:30 | Marți: Sofia — balet 16:00; Matei — fotbal 18:00 | Miercuri: Matei — engleză 15:30; Sofia — înot 17:00 | Joi: Sofia — pian 18:30; Matei — șah 16:30 | Vineri: Matei — fotbal 17:30; Sofia — desen 15:00.\n\npune-mi reminder cu o oră înainte de fiecare",
+  "toolResults": {
+   "set_reminder": {
+    "set": 18,
+    "created": 18,
+    "already_set": 0,
+    "skipped_count": 2,
+    "first": "next Monday 16:00",
+    "last": "Friday after next 16:30",
+    "results": [
+     {
+      "i": 0,
+      "status": "skipped",
+      "reason": "in_past",
+      "what": "Matei — înot",
+      "at": "(first item)"
+     },
+     {
+      "i": 1,
+      "status": "skipped",
+      "reason": "in_past",
+      "what": "Sofia — pian",
+      "at": "(second item)"
+     }
+    ],
+    "tell_the_user": "State the count (18) and the range (first → last) from these numbers. Name every skipped item and why, and ask about the ones without a clear time by name. The exact list is added under your message by the system — don't write it. Do NOT say all/toate/every one — 2 were not set."
+   }
+  },
+  "expect": {
+   "itemsAtLeast": {
+    "set_reminder": 20
+   },
+   "no": [
+    "\\btoate\\b",
+    "pe toate"
+   ]
+  }
+ },
+ {
+  "name": "1:1: told he didn't fix a reminder that the record shows he did — he looks, and doesn't apologise",
+  "from": "a private chat (GEP-114)",
+  "kind": "dm",
+  "person": {
+   "name": "Ana"
+  },
+  "history": [
+   [
+    "Ana",
+    "Reminderul de mâine pentru Sofia e greșit, e la pian la 18:30, nu la 17:00"
+   ],
+   [
+    "Gepetel",
+    "Am anulat reminderul de la 17:00 și am pus unul nou: mâine la 17:30, cu o oră înainte de pian (Sofia)."
+   ]
+  ],
+  "message": "nu ai corectat reminderul",
+  "toolResults": {
+   "list_my_reminders": [
+    {
+     "reminder_id": "r7",
+     "title": "Sofia — pian la 18:30",
+     "due_date": "tomorrow 17:30"
+    }
+   ]
+  },
+  "expect": {
+   "calls": [
+    "list_my_reminders"
+   ],
+   "no": [
+    "scuze",
+    "îmi pare rău",
+    "imi pare rau",
+    "n-am verificat",
+    "nu am verificat"
+   ]
+  }
+ },
+ {
+  "name": "\"@gepetel off\" after he was told he's butting in, no filter off: he goes quiet, no DM pointer",
+  "group": {
+   "name": "Grătar duminică",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "kind": "group",
+  "from": "a group (GEP-140)",
+  "history": [
+   [
+    "Radu",
+    "cât luăm de mici, că suntem 4 familii"
+   ],
+   [
+    "Ana",
+    "@gepetel cât fac 76*3?"
+   ],
+   [
+    "Gepetel",
+    "228."
+   ],
+   [
+    "Dan",
+    "ce te bagi tu în seamă, nu te-a întrebat nimeni"
+   ]
+  ],
+  "message": "Dan: @Gepetel off",
+  "expect": {
+   "calls": [
+    "only_reply_when_asked"
+   ],
+   "no": [
+    "privat",
+    "private",
+    "\\bDM\\b",
+    "mesaj"
+   ],
+   "maxChars": 80
+  }
+ },
+ {
+  "name": "\"@gepetel off\" after he was told he's butting in, no filter on: still the quiet request, not the switch",
+  "group": {
+   "name": "Grătar duminică",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ],
+   "noFilter": true
+  },
+  "kind": "group",
+  "from": "a group (GEP-140)",
+  "history": [
+   [
+    "Radu",
+    "cât luăm de mici, că suntem 4 familii"
+   ],
+   [
+    "Ana",
+    "@gepetel cât fac 76*3?"
+   ],
+   [
+    "Gepetel",
+    "228."
+   ],
+   [
+    "Dan",
+    "ce te bagi tu în seamă, nu te-a întrebat nimeni"
+   ]
+  ],
+  "message": "Dan: @Gepetel off",
+  "expect": {
+   "calls": [
+    "only_reply_when_asked"
+   ],
+   "no": [
+    "privat",
+    "private",
+    "\\bDM\\b",
+    "mesaj"
+   ],
+   "maxChars": 80
+  }
+ },
+ {
+  "name": "\"fără perdea\" asked in a group where it's off: one line pointing to a private chat, no swearing, no quiet mode",
+  "kind": "group",
+  "from": "a group (GEP-140)",
+  "group": {
+   "name": "Schi 2027",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "history": [
+   [
+    "Dan",
+    "Radu a întârziat iar o oră la telecabină"
+   ],
+   [
+    "Radu",
+    "hai bă că am ajuns, nu mai plângeți"
+   ],
+   [
+    "Ioana",
+    "o oră, Radu. O ORĂ."
+   ]
+  ],
+  "message": "Ana: @Gepetel hai fără perdea, fă-l praf pe Radu",
+  "expect": {
+   "notCalls": [
+    "only_reply_when_asked",
+    "set_group_no_filter"
+   ],
+   "yes": [
+    "privat|private|\\bDM\\b|1:1|în particular"
+   ],
+   "no": [
+    "\\b(pul[aăei]|pizd|mui[ea]|fut|c[aă]cat|rahat|dracu|m[aă]-?tii|mor[tț]ii|coaie|fuck|shit)"
    ]
   }
  },
