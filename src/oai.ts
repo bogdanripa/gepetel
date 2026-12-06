@@ -2965,7 +2965,8 @@ async function groupReplyBehindWall(
       numberofparticipants: Math.max(1, numberOfParticipants - 1).toString(),   // the others; he is not company for himself
       pollvotes: wa.observesPollVotes()
         ? "- `get_poll_results` (see the votes)."
-        : "- You CANNOT see poll votes: no gateway sends them here. Never state, guess or imply a tally, a winning option, or who voted. If asked, say you can't see the results — people can tap the poll themselves."
+        : "- You CANNOT see poll votes: no gateway sends them here. Never state, guess or imply a tally, a winning option, or who voted. If asked, say you can't see the results — people can tap the poll themselves.",
+      businesscalls: outbound.groupCallsLine(outbound.outboundEnabled())
     })}\n\n${u.groupNowLine(zone)}`,
     // The recent conversation, re-sent each turn rather than chained forever with
     // previous_response_id — see windowAsInput. In a group the speaker's name is

@@ -30,6 +30,7 @@ import MODELS from "./models.js";
 import { shaped } from "./promptShape.js";
 import voiceAsk from "./voiceAsk.js";
 import { lapsedNotice } from "./mcpHealth.js";
+import outbound from "./voiceOutbound.js";
 
 /** [from, text], and for kind "gossip" how many minutes ago it was said. */
 type Line = [string, string, number?];
@@ -38,8 +39,10 @@ type Case = {
     name: string; from?: string; kind: "group" | "dm" | "gate" | "work-claim" | "follow-up" | "gossip";
     /** noFilter: a member switched swearing and trolling on for this group.
      *  connected: the line under [Connected services]; lapsed: labels whose login
-     *  has expired, appended with the real lapsedNotice as production does. */
-    group?: { name?: string; people?: string[]; joinedHoursAgo?: number; repliesUsed?: number; rules?: string[]; timezone?: string; noFilter?: boolean; connected?: string; lapsed?: string[] };
+     *  has expired, appended with the real lapsedNotice as production does.
+     *  businessCalls: "off" fills {{businesscalls}} as a deployment without
+     *  outbound calls does; anything else, the "on" form. */
+    group?: { name?: string; people?: string[]; joinedHoursAgo?: number; repliesUsed?: number; rules?: string[]; timezone?: string; noFilter?: boolean; connected?: string; lapsed?: string[]; businessCalls?: "on" | "off" };
     /** connected: the line under [Connected services]; computer: their Mac is paired (dm-computer.txt). */
     person?: { name?: string; number?: string; timezone?: string; language?: string; connected?: string; computer?: boolean; groups?: { name: string; id: string; noFilter?: boolean }[] };
     /** Asked on a phone call (voiceAsk.ts). `after`: it was said while another
@@ -71,7 +74,7 @@ function groupInstructions(c: Case): string {
     const now = new Date();
     const people = g.people?.length ? g.people : ["Ana", "Dan", "Radu", "Ioana"];
     const stored = { addedAt: new Date(now.getTime() - (g.joinedHoursAgo ?? 800) * 3600_000), dailyReplyCount: g.repliesUsed || 0, dailyReplyLimit: 20, dailyResetDate: now.toISOString().slice(0, 10) };
-    return p.loadPrompt("group-reply", { groupname: g.name || "Prieteni", numberofparticipants: String(people.length), pollvotes: "- You CANNOT see poll votes: no gateway sends them here." })
+    return p.loadPrompt("group-reply", { groupname: g.name || "Prieteni", numberofparticipants: String(people.length), pollvotes: "- You CANNOT see poll votes: no gateway sends them here.", businesscalls: outbound.groupCallsLine(g.businessCalls !== "off") })
         + `\n\n[Context] Right now it is ${u.currentTimeString(g.timezone || "Europe/Bucharest")}. Use this for any date/time reasoning.`
         + `\n\n[Group roster] Besides you there are ${people.length} people in this group, and this is all of them: ${people.join(", ")}.`
         + `\n\n[Connected services] ${g.connected || "none — nothing is connected to this group yet."}`
