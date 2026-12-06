@@ -8,16 +8,18 @@ import assert from "node:assert/strict";
 const TEST_DB = process.env.TEST_DATABASE_URL;
 const skip = TEST_DB ? false : "set TEST_DATABASE_URL (a throwaway DB) to run integration tests";
 
-let m, mongoose, db;
+let m, mongoose, db, u;
 const GID = "testgrp-001@g.us";
 const SGID = "120363000000000001@g.us";   // valid group jid, for scheduled-task tests
 const PID = "40799999999@s.whatsapp.net"; // a 1:1 chat id, not a group
+const LGID = "120363000000000003@g.us";   // valid group jid, for the group-list test
 
 before(async () => {
   if (skip) return;
   process.env.GEPETEL_DATABASE_URL = TEST_DB;
   mongoose = (await import("mongoose")).default;
   m = (await import("../dist/mongo.js")).default;
+  u = await import("../dist/util.js");
   await mongoose.connection.asPromise();
   db = mongoose.connection.db;
 });
@@ -30,7 +32,7 @@ after(async () => {
 
 async function cleanup() {
   for (const c of ["groups", "reminders", "polls", "memories", "messages", "interactions", "scheduledtasks", "group_posts"]) {
-    await db.collection(c).deleteMany({ $or: [{ chatId: { $in: [GID, SGID, PID] } }, { chat_id: { $in: [GID, SGID, PID] } }] });
+    await db.collection(c).deleteMany({ $or: [{ chatId: { $in: [GID, SGID, PID, LGID] } }, { chat_id: { $in: [GID, SGID, PID, LGID] } }] });
   }
 }
 beforeEach(async () => { if (!skip) await cleanup(); });
@@ -74,14 +76,16 @@ describe("activity + reply-gate bookkeeping", { skip }, () => {
 
 describe("group list (review page)", { skip }, () => {
   test("getGroupList only lists actual groups, not the 1:1 docs newMessage also creates", async () => {
-    await m.setParticipants(GID, ["40711", "40722"], "Real Group");
+    // A real group jid: getGroupList keeps only ids that pass the group-id guard
+    // (/^[\d-]{10,31}@g\.us$/), which GID ("testgrp-001@g.us") does not.
+    await m.setParticipants(LGID, ["40711", "40722"], "Real Group");
     // `newMessage` upserts a `Group` doc for every chat, groups and 1:1s alike
     // (previousMessageId needs somewhere to live for a private chat too) — the
     // review page must not show those as nameless "groups".
     await m.newMessage(PID, "Ana", "hi", async () => ({ participants: [], name: "" }));
     const rows = await m.getGroupList();
     const ids = rows.map((g) => g.chatId);
-    assert.ok(ids.includes(GID));
+    assert.ok(ids.includes(LGID));
     assert.ok(!ids.includes(PID));
   });
 });
@@ -411,12 +415,16 @@ describe("polls tool + vote recording", { skip }, () => {
     const poll = await m.toolFunctions.create_poll({ chat_id: GID, question: "Pizza?", options: ["Yes", "No"] });
     await m.setPollWaMessageId(poll.poll_id, "WA_MSG_1");
     await m.recordPollVotes("WA_MSG_1", { total: 3, results: [
-      { name: "Yes", count: 2, voters: ["a", "b"] },
-      { name: "No", count: 1, voters: ["c"] },
+      { name: "Yes", count: 2, voters: ["40711000001", "40711000002"] },
+      { name: "No", count: 1, voters: ["40711000003"] },
     ]});
     const res = await m.toolFunctions.get_poll_results({ chat_id: GID, poll_id: poll.poll_id });
-    assert.equal(res.total, 3);
-    const yes = res.results.find(r => r.name === "Yes");
+    // get_poll_results answers "who won" / "did everyone vote": the raw total as
+    // total_votes, distinct voters as people_who_voted, options as `option`.
+    assert.equal(res.total_votes, 3);
+    assert.equal(res.people_who_voted, 3);
+    assert.deepEqual(res.leading_options, ["Yes"]);
+    const yes = res.results.find(r => r.option === "Yes");
     assert.equal(yes.count, 2);
   });
 });
@@ -477,6 +485,23 @@ function pollTask(overrides = {}) {
     hour_local: 9, days_of_week: "weekdays",
     ...overrides,
   };
+}
+
+// A calendar date n days from now (YYYY-MM-DD), from the same Date the code
+// reads, so a test built on it never expires. A week out is a future date in
+// every timezone.
+function daysFromNow(n) {
+  return new Date(Date.now() + n * 24 * 3600 * 1000).toISOString().slice(0, 10);
+}
+// 09:00 in Europe/Bucharest on that date, as an instant (07:00Z in winter,
+// 06:00Z in summer).
+function localNine(ymd) {
+  for (const h of [5, 6, 7, 8]) {
+    const at = new Date(`${ymd}T0${h}:00:00Z`);
+    const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Bucharest", hour: "2-digit", hourCycle: "h23" }).format(at);
+    if (p === "09") return at;
+  }
+  throw new Error(`no 09:00 Europe/Bucharest on ${ymd}`);
 }
 
 // The tests run at fixed instants in the past, but tasks are stamped with the
@@ -894,9 +919,12 @@ describe("scheduled tasks — attribution", { skip }, () => {
 });
 
 describe("one-off polls", { skip }, () => {
-  // A future date, since creation refuses one in the past. Europe/Bucharest is
-  // UTC+2 in December, so 09:00 local is 07:00Z.
-  const ONCE_DUE = new Date("2026-12-02T07:00:00Z");
+  // A future date relative to the clock the code reads, since creation refuses
+  // one in the past — a literal date turns into a failure the day it passes.
+  // ONCE_DUE is 09:00 Europe/Bucharest on that date, whatever its UTC offset.
+  const ONCE_DAY = daysFromNow(7);
+  const ONCE_DUE = localNine(ONCE_DAY);
+  const atUtcHour = (ymd, h) => new Date(`${ymd}T${String(h).padStart(2, "0")}:00:00Z`);
 
   beforeEach(async () => {
     if (!skip) await m.setParticipants(SGID, [`${MEMBER}@s.whatsapp.net`, "40722222222"]);
@@ -989,7 +1017,7 @@ describe("one-off polls", { skip }, () => {
   test("a dated one-off runs on its day, then never again", async () => {
     const t = await m.createScheduledTask(
       { chat_id: SGID, kind: "poll", payload: { question: "Vineri?", options: ["Da", "Nu"] },
-        hour_local: 9, run_on_date: "2026-12-02" },
+        hour_local: 9, run_on_date: ONCE_DAY },
       { admin: true });
     const d = spyDeps();
     assert.equal((await fire(d, ONCE_DUE)).fired, 1);
@@ -1002,18 +1030,18 @@ describe("one-off polls", { skip }, () => {
   test("a dated one-off still fires later the same day if its hour was missed", async () => {
     await m.createScheduledTask(
       { chat_id: SGID, kind: "poll", payload: { question: "q", options: ["a", "b"] },
-        hour_local: 9, run_on_date: "2026-12-02" },
+        hour_local: 9, run_on_date: ONCE_DAY },
       { admin: true });
-    // 14:00 local — well past 09:00, same day.
-    assert.equal((await fire(spyDeps(), new Date("2026-12-02T12:00:00Z"))).fired, 1);
+    // 14:00 or 15:00 local — well past 09:00, same day.
+    assert.equal((await fire(spyDeps(), atUtcHour(ONCE_DAY, 12))).fired, 1);
   });
 
   test("a dated one-off never fires on a different day", async () => {
     await m.createScheduledTask(
       { chat_id: SGID, kind: "poll", payload: { question: "q", options: ["a", "b"] },
-        hour_local: 9, run_on_date: "2026-12-02" },
+        hour_local: 9, run_on_date: ONCE_DAY },
       { admin: true });
-    assert.equal((await fire(spyDeps(), new Date("2026-12-03T07:00:00Z"))).fired, 0);
+    assert.equal((await fire(spyDeps(), localNine(daysFromNow(8)))).fired, 0);
   });
 
   test("a date in the past is rejected at creation", async () => {
@@ -1287,12 +1315,15 @@ describe("growth nudges", { skip }, () => {
   test("stops for good at the lifetime cap", async () => {
     await mention(2);
     await backdate("firstMentionAt", 60);
-    for (let i = 0; i < 3; i++) {
+    assert.ok(m.GROWTH_MAX_NUDGES >= 1);
+    for (let i = 0; i < m.GROWTH_MAX_NUDGES; i++) {
       await backdate("nudgeSentAt", 90);
       assert.equal((await mention(3)).claimedNudge, true, `nudge ${i + 1} should fire`);
     }
     await backdate("nudgeSentAt", 90);
-    assert.equal((await mention(5)).claimedNudge, false);   // capped at 3
+    assert.equal((await mention(5)).claimedNudge, false);   // capped at GROWTH_MAX_NUDGES
+    const doc = await db.collection("usergrowths").findOne({ phoneNumber: PHONE });
+    assert.equal(doc.nudgeCount, m.GROWTH_MAX_NUDGES);
   });
 
   test("someone nudged under the old one-shot rule counts as having had one", async () => {
@@ -1481,6 +1512,16 @@ describe("message archive (reply resolution)", { skip }, () => {
     assert.deepEqual(got.map(x => [x.from, x.text]), [["Gepetel", "trimis prin API"], ["Gepetel", "trimis fără id"]]);
   });
 
+  test("messages archived in the same millisecond come back in the order they were written", async () => {
+    // Forced to one instant, so this does not depend on the clock being slow
+    // enough to tie: the window must still read in write order (GEP-181).
+    const texts = ["unu", "doi", "trei", "patru", "cinci", "sase"];
+    for (const [i, t] of texts.entries()) await m.archiveMessage(CHAT, `wamid.TIE${i}`, i % 2 ? "Gepetel" : "Ana", t);
+    await db.collection("messagearchives").updateMany({ chatId: CHAT }, { $set: { createdAt: new Date(Date.UTC(2026, 0, 1)) } });
+    assert.deepEqual((await m.getRecentMessages(CHAT)).map(x => x.text), texts);
+    assert.deepEqual((await m.getRecentMessages(CHAT, 3)).map(x => x.text), texts.slice(-3));
+  });
+
   test("nothing is stored without an id or without text", async () => {
     await m.archiveMessage(CHAT, "", "Ana", "ceva");
     await m.archiveMessage(CHAT, "wamid.EEE", "Ana", "");
@@ -1634,14 +1675,20 @@ describe("mention names", { skip }, () => {
   test("several mentions in one message all resolve", async () => {
     assert.equal(await m.resolveMentionNames("@40799112233 si @40799445566 veniti?"), "@Ana si @Radu veniti?");
   });
-  test("an unresolved LID is left visible, not hidden", async () => {
-    // Deliberate: a raw id is a signal the mapping is missing. A placeholder
-    // would hide that and change what the message says.
-    const t = "@81656102801535 pe la cat plecati?";
-    assert.equal(await m.resolveMentionNames(t), t);
+  // Phone numbers never reach the model (product decision, GEP-181): an id we
+  // have no name for becomes the same anonymous handle that person's own
+  // messages carry. A missing LID mapping is the gateway's to surface — it keeps
+  // the raw id in its payload — not the text the model reads.
+  test("an unresolved LID becomes the anonymous handle, never a raw id", async () => {
+    const out = await m.resolveMentionNames("@81656102801535 pe la cat plecati?");
+    assert.equal(out, `@${u.anonymousHandle("81656102801535")} pe la cat plecati?`);
+    assert.match(out, /^@Member-[0-9a-z]{3} pe la cat plecati\?$/);
+    assert.doesNotMatch(out, /\d{7,}/);
   });
-  test("a number we have no name for is left as-is", async () => {
-    assert.equal(await m.resolveMentionNames("@40700000000 cine esti?"), "@40700000000 cine esti?");
+  test("a number we have no name for becomes the anonymous handle", async () => {
+    const out = await m.resolveMentionNames("@40700000000 cine esti?");
+    assert.equal(out, `@${u.anonymousHandle("40700000000")} cine esti?`);
+    assert.doesNotMatch(out, /40700000000/);
   });
   test("text without mentions is untouched and costs no lookup", async () => {
     assert.equal(await m.resolveMentionNames("salut, ce faceti?"), "salut, ce faceti?");
@@ -1724,7 +1771,7 @@ describe("shared expenses (the group tab)", { skip }, () => {
   test("deleting a wrong entry undoes its effect", async () => {
     await m.toolFunctions.record_expense({ chat_id: G, description: "gresit", total: 90, currency: "RON",
       paid_by: [{ name: "Bogdan", amount: 90 }], split_between: ["Ana"] });
-    const [row] = await m.toolFunctions.list_expenses({ chat_id: G });
+    const { entries: [row] } = await m.toolFunctions.list_expenses({ chat_id: G });
     const r = await m.toolFunctions.delete_expense({ chat_id: G, expense_id: row.internal_id_do_not_show });
     assert.equal(r.note, "nothing owed — everyone is square");
   });
