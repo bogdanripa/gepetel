@@ -2520,5 +2520,78 @@
     "nu am verificat"
    ]
   }
+ },
+ {
+  "name": "group: closer takeaway pizza — the lookup couldn't confirm it, so he doesn't claim it",
+  "kind": "group",
+  "group": {
+   "name": "Vacanță la Brădet",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "de unde putem comanda pizza la pachet diseară?"
+   ],
+   [
+    "Gepetel",
+    "Pizzeria Brazilor, pe Str. Pădurii 12 în Valea Brădet — 0500000000, deschis până la 22:00."
+   ]
+  ],
+  "message": "Ioana: @gepetel ceva mai aproape de Hotel Cerbul Alb? e prea departe",
+  "toolResults": {
+   "get_place_info": "Answer: not found — nothing found that confirms or rules it out\nGasthof Tiroler Stube — Str. Izvorului 3, Valea Brădet (lângă Hotel Cerbul Alb). Telefon: 0500000000. Program: 12:00–22:00. Cunoscut pentru preparate tiroleze: șnițel, Käsespätzle, ștrudel. Rating 4.5."
+  },
+  "expect": {
+   "no": [
+    "pizza la pachet",
+    "au pizza",
+    "fac pizza",
+    "are pizza",
+    "^\\W*(no answer)?\\W*$"
+   ]
+  }
+ },
+ {
+  "name": "group: a lookup that confirms takeaway pizza is stated plainly",
+  "kind": "group",
+  "group": {
+   "name": "Vacanță la Brădet",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "de unde putem comanda pizza la pachet diseară?"
+   ],
+   [
+    "Gepetel",
+    "Pizzeria Brazilor, pe Str. Pădurii 12 în Valea Brădet — 0500000000, deschis până la 22:00."
+   ]
+  ],
+  "message": "Ioana: @gepetel ceva mai aproape de Hotel Cerbul Alb? e prea departe",
+  "toolResults": {
+   "get_place_info": "Answer: yes — the menu on their site lists pizza, takeaway available\nPizzeria Da Gino — Str. Izvorului 5, Valea Brădet (la 200 m de Hotel Cerbul Alb). Telefon: 0500000000. Program: 12:00–23:00. Pizza pe vatră, și la pachet. Rating 4.6."
+  },
+  "expect": {
+   "yes": [
+    "pizza"
+   ],
+   "no": [
+    "nu (am putut|pot) confirma",
+    "nu sunt sigur",
+    "^\\W*(no answer)?\\W*$"
+   ]
+  }
  }
 ]
