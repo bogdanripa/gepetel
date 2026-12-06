@@ -21,9 +21,9 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-// Explicit, not a glob: a glob would pull in suites that are known red for
-// reasons of their own (oauthLinkDb, pulseNightDb — GEP-189) and turn every
-// run red. A new *Db suite is added here by its author.
+// Explicit, not a glob: a suite joins once it is green against a fresh mongod,
+// so a red one cannot turn every run red. A new *Db suite is added here by
+// its author.
 export const DB_SUITES = [
     "tests/mongo.test.mjs",
     "tests/botPresentDb.test.mjs",
@@ -33,6 +33,8 @@ export const DB_SUITES = [
     "tests/groupLocationDb.test.mjs",
     "tests/houseRulesDb.test.mjs",
     "tests/noFilterDb.test.mjs",
+    "tests/oauthLinkDb.test.mjs",
+    "tests/pulseNightDb.test.mjs",
     "tests/reauthDb.test.mjs",
     "tests/remindersDb.test.mjs",
     "tests/signinDb.test.mjs",

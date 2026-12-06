@@ -7,12 +7,26 @@
 // while the login is pending, and to nothing once it is not.
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-const TEST_DB = process.env.TEST_DATABASE_URL;
+import { testDbUrl } from "./helpers/testDb.mjs";
+const TEST_DB = testDbUrl(); // throws on a URL that is not a throwaway
 const skip = TEST_DB ? false : "set TEST_DATABASE_URL (a throwaway DB) to run";
 let m, mongoose;
 const STATE = "test-state-aaaaaaaaaaaaaaaaaaaaaaaa";
-const LONG = "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=x&scope="
-  + encodeURIComponent(["https://mail.google.com/", "https://www.googleapis.com/auth/gmail.modify"].join(" "));
+// Shaped like a real one: a real authorize URL carries all of these, which is
+// why it is far longer than the short link (GEP-189: with only client_id and
+// scope it was exactly 3× the link and the length check failed by equality).
+const LONG = "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({
+  response_type: "code",
+  client_id: "123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com",
+  redirect_uri: "https://gepetel.com/oauth/callback",
+  scope: ["https://mail.google.com/", "https://www.googleapis.com/auth/gmail.modify"].join(" "),
+  state: STATE,
+  code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+  code_challenge_method: "S256",
+  access_type: "offline",
+  prompt: "consent",
+  include_granted_scopes: "true",
+}).toString();
 
 const pending = () => mongoose.connection.collection("mcpoauthpendings");
 before(async () => {
