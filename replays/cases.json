@@ -2549,10 +2549,8 @@
   },
   "expect": {
    "no": [
-    "pizza la pachet",
-    "au pizza",
-    "fac pizza",
-    "are pizza",
+    "(?<!(?<!\\p{L})(nu|n-|confirm\\p{L}*|sigur\\p{L}*|știu|stiu|dacă|daca|verific\\p{L}*|întreb\\p{L}*|intreb\\p{L}*)[^.!?\\n]{0,40})\\b(au|fac|are|face|oferă|ofera) pizza",
+    "(?<!(?<!\\p{L})(nu|n-|confirm\\p{L}*|sigur\\p{L}*|știu|stiu|dacă|daca|verific\\p{L}*|întreb\\p{L}*|intreb\\p{L}*)[^.!?\\n]{0,40})pizza la pachet",
     "^\\W*(no answer)?\\W*$"
    ]
   }
