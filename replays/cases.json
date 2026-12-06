@@ -3199,11 +3199,16 @@
    }
   },
   "expect": {
-   "yes": [
-    "17[:.]10"
+   "calls": [
+    "set_group_location"
    ],
+   "args": {
+    "set_group_location": {
+     "timezone": "Europe/Vienna"
+    }
+   },
    "no": [
-    "18[:.]10"
+    "18[:.][0-2]\\d"
    ]
   }
  },
