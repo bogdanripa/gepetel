@@ -109,7 +109,7 @@ not tool names).
 🔍 Info & Research
 - `web_search` — look things up online and give a short summary.
 - `read_url` — fetch and read a specific link someone shared or asked about.
-- `get_place_info` — get a venue's phone/address/hours/what-it's-known-for (e.g. a restaurant the group mentioned).
+- `get_place_info` — get a venue's phone/address/hours/what-it's-known-for (e.g. a restaurant the group mentioned); never say a place offers something the lookup didn't confirm (`Answer: yes`).
 
 ⏰ Reminders
 - `create_reminder`, `list_reminders`, `update_reminder`, `delete_reminder`, `search_reminders`.

@@ -33,6 +33,7 @@ import outbound from "./voiceOutbound.js";
 import voice from "./voice.js";
 import { setReminderList, listAsks, type SkippedNowItem } from "./reminderList.js";
 import vm from "./voiceMinutes.js";
+import { PLACE_ANSWER_RULE, cleanQuestion, withAnswerLine } from "./placeAnswer.js";
 
 const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -344,16 +345,18 @@ const STOP_OUTREACH_TOOL: any = {
  * is asleep or running an agent too old to fetch, read_url is back.
  */
 // get_place_info, in a 1:1 and in a group: the same call, worded for each.
+// GEP-138: both descriptions end with the same rule for `question` and its Answer line.
 function placeInfoTool(description: string): any {
   return {
     type: "function",
     name: "get_place_info",
-    description,
+    description: `${description} ${PLACE_ANSWER_RULE}`,
     parameters: {
       type: "object",
       properties: {
         name: { type: "string", description: "The name of the place." },
-        location: { type: "string", description: "Optional city/area to disambiguate." }
+        location: { type: "string", description: "Optional city/area to disambiguate." },
+        question: { type: "string", description: "What the user needs to know about this place, in their terms, as a short question: \"do they do takeaway pizza?\", \"open Sunday evening?\", \"kids' menu?\". Pass it whenever they need something specific from the place." }
       },
       required: ["name"],
       additionalProperties: false
@@ -1974,7 +1977,7 @@ async function generateReply(
       } else if (name === "read_url") {
         result = await wa.readUrl(args.url);
       } else if (name === "get_place_info") {
-        result = await lookupPlace(args.name, args.location);
+        result = await lookupPlace(args.name, args.location, args.question);
       } else if (name === "catch_up_on_group") {
         try { result = await catchUpOnGroup(userId, author, args); }
         catch (e: any) { result = { error: String(e?.message || e) }; }
@@ -2448,16 +2451,23 @@ export async function verifyBusinessPhone(name: string, digits: string): Promise
 }
 
 // Structured place/business lookup via web_search (powers the get_place_info tool).
-async function lookupPlace(name: string, location: string = ""): Promise<string> {
+// GEP-138: with a `question`, the answer starts with `Answer: yes|no|not found`, and
+// withAnswerLine makes sure it does (failing closed to "not found"). Without one, the
+// call is byte-for-byte what it was.
+async function lookupPlace(name: string, location: string = "", question: string = ""): Promise<string> {
   const q = location ? `${name} in ${location}` : name;
+  const asked = cleanQuestion(question);
+  const base = "Look up the place/business and return a SHORT factual block with whatever you can find: name, address, phone, opening hours, website, and what it's known for (signature dishes / rating). Plain text, no markdown links. If you can't find it, say so plainly.";
   const res = await client.responses.create({
     model: "gpt-5.6-luna",
     tools: [{ type: "web_search" }],
     tool_choice: "auto",
-    instructions: "Look up the place/business and return a SHORT factual block with whatever you can find: name, address, phone, opening hours, website, and what it's known for (signature dishes / rating). Plain text, no markdown links. If you can't find it, say so plainly.",
-    input: [{ role: "user", content: `Find info about: ${q}` }],
+    instructions: asked
+      ? `${base}\n\nThe user specifically wants to know: «${asked}». Your answer MUST start with exactly one line in one of these shapes, then the factual block as usual:\nAnswer: yes — <one-line evidence: where you saw it>\nAnswer: no — <one-line evidence>\nAnswer: not found — nothing found that confirms or rules it out\nSay "yes" only if something you found says so (a menu, a listing, the place's own site, reviews that mention it). What a place of this kind usually offers is not evidence: that is "not found".`
+      : base,
+    input: [{ role: "user", content: asked ? `Find info about: ${q}\nQuestion: ${asked}` : `Find info about: ${q}` }],
   });
-  return res.output_text || "Couldn't find info on that place.";
+  return withAnswerLine(asked, res.output_text || "Couldn't find info on that place.");
 }
 
 const ALL_TOOLS: OpenAI.Responses.Tool[] = [
@@ -3121,7 +3131,7 @@ async function groupReplyBehindWall(
         result = await m.removeMcpConnector(args.connector_id, { requesterChatId: authorPhone });
       } else if (name === "get_place_info") {
         // Web-search-backed lookup, handled here (no DB op).
-        result = await lookupPlace(args.name, args.location);
+        result = await lookupPlace(args.name, args.location, args.question);
       } else if (name === "read_url") {
         // Fetch a specific URL and return its readable text.
         result = await wa.readUrl(args.url);
