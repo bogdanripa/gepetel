@@ -27,7 +27,7 @@ test("what must and must not be said, and what must be called", () => {
 test("every case says what kind it is and what should happen", () => {
   assert.ok(cases.length >= 25);
   for (const c of cases) {
-    assert.ok(c.name && ["group", "dm", "gate", "work-claim", "follow-up"].includes(c.kind), c.name);
+    assert.ok(c.name && ["group", "dm", "gate", "work-claim", "follow-up", "gossip"].includes(c.kind), c.name);
     assert.ok(c.expect && Object.keys(c.expect).length, `${c.name}: expects something`);
     for (const r of [...(c.expect.yes || []), ...(c.expect.no || [])]) assert.doesNotThrow(() => new RegExp(r, "iu"), `${c.name}: /${r}/`);
   }
