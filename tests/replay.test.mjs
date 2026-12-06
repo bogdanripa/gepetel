@@ -83,3 +83,25 @@ test("the settled-question case does not mistake the Romanian verb 'ai' for AI (
     assert.ok(judge(c.expect, post, []).length >= 1, post);
   }
 });
+
+// GEP-184 step 0: --verbose makes a miss readable. Output only — judge() reads
+// a run exactly as before, and an error is labelled apart, never a miss.
+test("verbose output shows the whole why, each call with its arguments, and errors apart; judge is unchanged", async () => {
+  const { verboseRun, callLine, errorRun, tally } = await import("../dist/replay.js");
+  // judge() unchanged: the same inputs give the same verdicts as before step 0.
+  const e = { order: ["read_email_attachment", "browse"], yes: ["104"], no: ["care IBAN"] };
+  assert.deepEqual(judge(e, "Plătesc 104 lei", ["read_email_attachment", "browse"], []), []);
+  assert.deepEqual(judge(e, "care IBAN?", ["browse"], []), ["missing /104/", "said /care IBAN/", "did not call read_email_attachment"]);
+  const line = callLine({ tool: "browse", goal: "pay 104 RON", may_submit: true });
+  assert.equal(line, 'browse({"goal":"pay 104 RON","may_submit":true})');
+  assert.ok(callLine({ tool: "browse", goal: "x".repeat(1000) }).length < 320, "long arguments are capped");
+  const miss = verboseRun({ why: ["missing /104/", "said /care IBAN/"], said: "care IBAN?", calls: [line] });
+  assert.match(miss, /✗ missing \/104\/; said \/care IBAN\//, "every why, not the first");
+  assert.match(miss, /call: browse\(\{"goal":"pay 104 RON"/);
+  assert.match(miss, /said: care IBAN\?/);
+  const err = errorRun(new Error("429 You have no credits remaining"));
+  assert.ok(err.error && err.why.length, "an error still fails the run, as before");
+  assert.match(verboseRun(err), /! error error: 429/);
+  assert.equal(tally([{ why: [] }, { why: ["x"] }, err]), "1/3 (1 error)");
+  assert.equal(tally([{ why: [] }, { why: [] }]), "2/2");
+});
