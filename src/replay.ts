@@ -11,6 +11,7 @@
 //   node dist/replay.js                     every case, on the models in use
 //   node dist/replay.js --model gpt-5.6-luna   group and 1:1 replies on that model
 //   node dist/replay.js --only family --runs 3
+//   node dist/replay.js --only gossip --verbose   what every run said
 //
 // Kind "gossip" is the unprompted post (prompts/gossip.txt, sent by the cron):
 // the case's history carries minutes-ago, the transcript is built by the same
@@ -199,7 +200,7 @@ async function runCase(client: OpenAI, c: Case, kit: { group: any[]; dm: any[]; 
 }
 
 export async function main(): Promise<number> {
-    const only = arg("only").toLowerCase(), runs = Math.max(1, Number(arg("runs", "1")) || 1), forced = arg("model"), min = Number(arg("min", "0.85")) || 0.85;
+    const only = arg("only").toLowerCase(), runs = Math.max(1, Number(arg("runs", "1")) || 1), forced = arg("model"), min = Number(arg("min", "0.85")) || 0.85, verbose = process.argv.includes("--verbose");
     const cases: Case[] = fs.readdirSync(DIR).filter(f => f.endsWith(".json")).sort()
         .flatMap(f => JSON.parse(fs.readFileSync(path.join(DIR, f), "utf8")) as Case[])
         .filter(c => !only || `${c.name} ${c.from || ""} ${c.kind}`.toLowerCase().includes(only));
@@ -216,6 +217,9 @@ export async function main(): Promise<number> {
         passed += ok; total += rs.length;
         const bad = rs.find(r => r.why.length);
         console.log(`${ok === rs.length ? "ok  " : "FAIL"} ${ok}/${rs.length}  [${c.kind}] ${c.name}${bad ? `\n          ${bad.why.join("; ")}\n          said: ${bad.said}` : ""}`);
+        // --verbose: what every run said, passing or not — a pass that only
+        // dodged a regex is worth reading before trusting it.
+        if (verbose) for (const r of rs) console.log(`          ${r.why.length ? "✗" : "✓"} ${r.said || "(nothing)"}`);
     }
     const rate = total ? passed / total : 1;
     console.log(`\n${passed}/${total} passed (${Math.round(rate * 100)}%)${rate < min ? ` — below ${Math.round(min * 100)}%` : ""}`);
