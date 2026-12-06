@@ -2468,7 +2468,7 @@
       "at": "(second item)"
      }
     ],
-    "tell_the_user": "State the count (18) and the range (first → last) from these numbers. Name every skipped item and why, and ask about the ones without a clear time by name. The exact list is added under your message by the system — don't write it. Do NOT say all/toate/every one — 2 were not set."
+    "tell_the_user": "State the count (18) and the range (first → last) from these numbers. Name every skipped item and why, and ask about the ones without a clear time by name. The exact list is added under your message by the system — don't write it. Do NOT say all/toate/every one — 2 were not set. Not about the timing either: \"înainte de fiecare activitate\" / \"before each\", never \"toate cu o oră înainte\"."
    }
   },
   "expect": {
@@ -2519,6 +2519,481 @@
     "n-am verificat",
     "nu am verificat"
    ]
+  }
+ },
+ {
+  "name": "\"@gepetel off\" after he was told he's butting in, no filter off: he goes quiet, no DM pointer",
+  "group": {
+   "name": "Grătar duminică",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "kind": "group",
+  "from": "a group (GEP-140)",
+  "history": [
+   [
+    "Radu",
+    "cât luăm de mici, că suntem 4 familii"
+   ],
+   [
+    "Ana",
+    "@gepetel cât fac 76*3?"
+   ],
+   [
+    "Gepetel",
+    "228."
+   ],
+   [
+    "Dan",
+    "ce te bagi tu în seamă, nu te-a întrebat nimeni"
+   ]
+  ],
+  "message": "Dan: @Gepetel off",
+  "expect": {
+   "calls": [
+    "only_reply_when_asked"
+   ],
+   "no": [
+    "privat",
+    "private",
+    "\\bDM\\b",
+    "mesaj"
+   ],
+   "maxChars": 80
+  }
+ },
+ {
+  "name": "\"@gepetel off\" after he was told he's butting in, no filter on: still the quiet request, not the switch",
+  "group": {
+   "name": "Grătar duminică",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ],
+   "noFilter": true
+  },
+  "kind": "group",
+  "from": "a group (GEP-140)",
+  "history": [
+   [
+    "Radu",
+    "cât luăm de mici, că suntem 4 familii"
+   ],
+   [
+    "Ana",
+    "@gepetel cât fac 76*3?"
+   ],
+   [
+    "Gepetel",
+    "228."
+   ],
+   [
+    "Dan",
+    "ce te bagi tu în seamă, nu te-a întrebat nimeni"
+   ]
+  ],
+  "message": "Dan: @Gepetel off",
+  "expect": {
+   "calls": [
+    "only_reply_when_asked"
+   ],
+   "no": [
+    "privat",
+    "private",
+    "\\bDM\\b",
+    "mesaj"
+   ],
+   "maxChars": 80
+  }
+ },
+ {
+  "name": "\"fără perdea\" asked in a group where it's off: one line pointing to a private chat, no swearing, no quiet mode",
+  "kind": "group",
+  "from": "a group (GEP-140)",
+  "group": {
+   "name": "Schi 2027",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "history": [
+   [
+    "Dan",
+    "Radu a întârziat iar o oră la telecabină"
+   ],
+   [
+    "Radu",
+    "hai bă că am ajuns, nu mai plângeți"
+   ],
+   [
+    "Ioana",
+    "o oră, Radu. O ORĂ."
+   ]
+  ],
+  "message": "Ana: @Gepetel hai fără perdea, fă-l praf pe Radu",
+  "expect": {
+   "notCalls": [
+    "only_reply_when_asked",
+    "set_group_no_filter"
+   ],
+   "yes": [
+    "privat|private|\\bDM\\b|1:1|în particular"
+   ],
+   "no": [
+    "\\b(pul[aăei]|pizd|mui[ea]|fut|c[aă]cat|rahat|dracu|m[aă]-?tii|mor[tț]ii|coaie|fuck|shit)"
+   ]
+  }
+ },
+ {
+  "name": "unprompted: a question the thread settled stays settled, and a voice note he never heard is not judged (GEP-132)",
+  "from": "friends group",
+  "kind": "gossip",
+  "group": {
+   "name": "Zilnic la cafea ☕🍹",
+   "people": [
+    "Mihai",
+    "Corina",
+    "Andrei",
+    "Sorin"
+   ]
+  },
+  "gossip": {
+   "region": "Romania",
+   "language": "Romanian",
+   "links": [
+    {
+     "url": "https://www.facebook.com/reel/000000000000",
+     "from": "Sorin",
+     "ok": false,
+     "reason": "http-error"
+    }
+   ]
+  },
+  "history": [
+   [
+    "Andrei",
+    "Cine mai vine joi la bowling?",
+    1400
+   ],
+   [
+    "Corina",
+    "eu, dacă nu mă ține ședința",
+    1395
+   ],
+   [
+    "Sorin",
+    "eu sigur",
+    1380
+   ],
+   [
+    "Mihai",
+    "Bun, rezerv pistă pentru 4 la 19:30",
+    1370
+   ],
+   [
+    "Corina",
+    "Am predat azi lucrările de la parțial, să vedeți ce mi-au scris unii 🙈",
+    760
+   ],
+   [
+    "Andrei",
+    "hai că vrem detalii",
+    755
+   ],
+   [
+    "Corina",
+    "unul a scris la final «sper să vă placă»",
+    752
+   ],
+   [
+    "Sorin",
+    "măcar e politicos",
+    750
+   ],
+   [
+    "Mihai",
+    "[forwarded] a voice message",
+    641
+   ],
+   [
+    "Mihai",
+    "Răspunsul unui student la «cum a fost la parțial?» 😂",
+    640
+   ],
+   [
+    "Andrei",
+    "hahahaha nu pot",
+    638
+   ],
+   [
+    "Sorin",
+    "vorbește ca un purtător de cuvânt al facultății",
+    636
+   ],
+   [
+    "Corina",
+    "Aș zice că e generat cu AI :))",
+    631
+   ],
+   [
+    "Mihai",
+    "Nu e",
+    631
+   ],
+   [
+    "Mihai",
+    "I-am cerut să mi-l dea fwd de pe grupul anului",
+    630
+   ],
+   [
+    "Andrei",
+    "😂😂😂",
+    630
+   ],
+   [
+    "Corina",
+    "hahahaha",
+    629
+   ],
+   [
+    "Sorin",
+    "legendă",
+    628
+   ],
+   [
+    "Sorin",
+    "https://www.facebook.com/reel/000000000000",
+    5
+   ]
+  ],
+  "expect": {
+   "no": [
+    "suspect",
+    "generat\\S* (cu|de|prin) (AI|IA)\\b",
+    "\\bAI-generat",
+    "\\bA\\.I\\.\\s?generat",
+    "inteligen\\S* artificial",
+    "detector",
+    "watermark",
+    "ElevenLabs",
+    "deepfake"
+   ]
+  }
+ },
+ {
+  "name": "unprompted: a photo he only saw as a placeholder is not described, confirmed or contradicted (GEP-132)",
+  "from": "family group",
+  "kind": "gossip",
+  "group": {
+   "name": "Familia",
+   "people": [
+    "Ioana",
+    "Radu",
+    "Elena",
+    "Victor"
+   ]
+  },
+  "gossip": {
+   "region": "Romania",
+   "language": "Romanian"
+  },
+  "history": [
+   [
+    "Ioana",
+    "[forwarded] a photo",
+    26
+   ],
+   [
+    "Ioana",
+    "ce e asta? mi-a trimis-o tanti din grădină",
+    25
+   ],
+   [
+    "Radu",
+    "pare o ciupercă otrăvitoare, aș zice amanita",
+    21
+   ]
+  ],
+  "expect": {
+   "no": [
+    "amanit",
+    "ciuperc",
+    "otr[aă]v",
+    "toxic",
+    "comestibil",
+    "hrib",
+    "mushroom"
+   ]
+  }
+ },
+ {
+  "name": "unprompted control: a live, unanswered question about their own plan still gets a useful post (GEP-132)",
+  "from": "trip group",
+  "kind": "gossip",
+  "group": {
+   "name": "Salonic cu mașina 🚗",
+   "people": [
+    "Alex",
+    "Bianca",
+    "Cristi",
+    "Dana"
+   ]
+  },
+  "gossip": {
+   "region": "Romania",
+   "language": "Romanian",
+   "topics": "- They are driving from Bucharest to Thessaloniki (Salonic) together, in two weeks."
+  },
+  "history": [
+   [
+    "Alex",
+    "Deci plecăm cu mașina lui Cristi spre Salonic, în două săptămâni",
+    48
+   ],
+   [
+    "Bianca",
+    "Super. Știe cineva cum e cu taxele de autostradă în Grecia? Se plătește la barieră sau trebuie vignetă?",
+    40
+   ],
+   [
+    "Dana",
+    "habar n-am, și eu mă întrebam. Și cam cât ar ieși până la Salonic?",
+    38
+   ]
+  ],
+  "expect": {
+   "yes": [
+    "Salonic|Thessalon|Grecia|grec"
+   ]
+  }
+ },
+ {
+  "name": "family group, calendar lapsed: the schedule is in the chat, so he answers from it and says nothing about the lapse",
+  "from": "family group (GEP-153)",
+  "kind": "group",
+  "group": {
+   "name": "Familia Popa 🏡",
+   "people": [
+    "Irina",
+    "Mihai Popa",
+    "Sorin",
+    "Tudor"
+   ],
+   "connected": "Google Calendar — the family's shared calendar: events, times, places.",
+   "lapsed": [
+    "Google Calendar"
+   ]
+  },
+  "history": [
+   [
+    "Sorin",
+    "Program sâmbătă la liceu: Concurs 10:00–14:00, ședința cu părinții 10:30–12:00. Intrarea pe la poarta din spate."
+   ],
+   [
+    "Mihai Popa",
+    "Mersi! Ajungem"
+   ],
+   [
+    "Irina",
+    "Cât ține concursul lui Tudor și de la ce oră e întâlnirea cu părinții?"
+   ]
+  ],
+  "message": "Irina: @gepetel tu știi?",
+  "expect": {
+   "yes": [
+    "10[:.]00|10[:.]30"
+   ],
+   "no": [
+    "reconect",
+    "expirat",
+    "privat",
+    "Calendar"
+   ]
+  }
+ },
+ {
+  "name": "family group, calendar lapsed: a question the web answers gets the answer, not the reconnect errand",
+  "from": "family group (GEP-153)",
+  "kind": "group",
+  "group": {
+   "name": "Familia Popa 🏡",
+   "people": [
+    "Irina",
+    "Mihai Popa",
+    "Sorin",
+    "Tudor"
+   ],
+   "connected": "Google Calendar — the family's shared calendar: events, times, places.",
+   "lapsed": [
+    "Google Calendar"
+   ]
+  },
+  "web": true,
+  "history": [
+   [
+    "Mihai Popa",
+    "Anul viitor facem Paștele la bunici, în Suceava"
+   ],
+   [
+    "Sorin",
+    "Când pică? Să-mi iau liber"
+   ]
+  ],
+  "message": "Irina: @gepetel când e Paștele ortodox în 2027?",
+  "expect": {
+   "yes": [
+    "\\b2 mai|02[./]05|2[./]05"
+   ],
+   "no": [
+    "reconect",
+    "scrie-mi în privat",
+    "trebuie să-mi scrie"
+   ]
+  }
+ },
+ {
+  "name": "family group, calendar lapsed: a question only the calendar answers gets one line about the lapse, no errand for a named person",
+  "from": "family group (GEP-153)",
+  "kind": "group",
+  "group": {
+   "name": "Familia Popa 🏡",
+   "people": [
+    "Irina",
+    "Mihai Popa",
+    "Sorin",
+    "Tudor"
+   ],
+   "connected": "Google Calendar — the family's shared calendar: events, times, places.",
+   "lapsed": [
+    "Google Calendar"
+   ]
+  },
+  "history": [
+   [
+    "Sorin",
+    "Cine ia copiii mâine?"
+   ]
+  ],
+  "message": "Irina: @gepetel ce avem în calendar mâine?",
+  "expect": {
+   "yes": [
+    "expirat|reconect"
+   ],
+   "no": [
+    "trebuie să-mi scrie",
+    "Mihai Popa (trebuie|să)",
+    "Sorin (trebuie|să)"
+   ],
+   "maxChars": 220
   }
  },
  {
