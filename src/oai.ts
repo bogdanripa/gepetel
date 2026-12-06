@@ -115,6 +115,12 @@ function createFor(turn: import("./turn.js").Turn | null) {
 
 const cleanUpAnswer = u.cleanUpAnswer;
 
+// GEP-135: what every posting tool hands back when the code refused a repeat of
+// a message already in the group. Never reads as success — the model posted
+// nothing, and must say so instead of posting the same text again.
+const ALREADY_POSTED = { sent: false, already_posted: true,
+  reason: "Not posted again: this exact message already went into that group for them a few minutes ago, signed with their name. Nothing new was sent. Tell them in one line that it's already in the group and can't be edited, unsent or unsigned; if they want to correct it, offer to post a DIFFERENT follow-up line, only if they say so. Never post the same text again." };
+
 // When Gepetel wakes up after staying quiet, how many of the messages it observed
 // while silent get pulled into the OpenAI conversation. Bounds token cost/context
 // when a group has been very chatty during a long quiet spell.
@@ -2048,27 +2054,37 @@ async function generateReply(
           args.group_chat_id, { text: args.text },
           scheduledDeps(), { requesterChatId: userId }, author
         );
-        result = r.sent ? { sent: true, posted: r.text } : { sent: false, reason: r.reason, tell_the_user: "it could not be posted" };
+        result = r.sent ? { sent: true, posted: r.text }
+          : r.reason === "duplicate" ? ALREADY_POSTED
+          : { sent: false, reason: r.reason, tell_the_user: "it could not be posted" };
       } else if (name.endsWith("_scheduled_task") || name === "list_scheduled_tasks" || name === "run_scheduled_task_now") {
         // The caller is whoever this 1:1 chat belongs to — taken from the
         // verified chat id, never from anything the model produced. Every
         // one of these re-checks group membership in the database.
         const ctx = { requesterChatId: userId };
         if (name === "create_scheduled_task") {
-          const task = await m.createScheduledTask({
-            chat_id: args.group_chat_id,
-            kind: args.kind,
-            payload: taskPayloadFromArgs(args.kind, args),
-            hour_local: args.hour_local,
-            days_of_week: args.days_of_week,
-            interval_weeks: args.interval_weeks,
-            anchor_date: args.anchor_date,
-            days_of_month: args.days_of_month,
-            run_on_date: args.run_on_date,
-            timezone: args.timezone,
-            created_by_name: author,
-          }, ctx);
-          result = taskForModel(task, groups.find(g => g.chatId === args.group_chat_id)?.name);
+          let task: any;
+          try {
+            task = await m.createScheduledTask({
+              chat_id: args.group_chat_id,
+              kind: args.kind,
+              payload: taskPayloadFromArgs(args.kind, args),
+              hour_local: args.hour_local,
+              days_of_week: args.days_of_week,
+              interval_weeks: args.interval_weeks,
+              anchor_date: args.anchor_date,
+              days_of_month: args.days_of_month,
+              run_on_date: args.run_on_date,
+              timezone: args.timezone,
+              created_by_name: author,
+            }, ctx);
+          } catch (e: any) {
+            // A one-off due now that repeats what they just posted (GEP-135).
+            if (!(e instanceof m.DuplicatePostError)) throw e;
+            console.log(`[post] …${u.phoneDigits(userId).slice(-4)} ${name} held: duplicate`);
+            task = null;
+          }
+          result = task ? taskForModel(task, groups.find(g => g.chatId === args.group_chat_id)?.name) : ALREADY_POSTED;
         } else if (name === "list_scheduled_tasks") {
           const list = await m.listScheduledTasks(args.group_chat_id || undefined, ctx);
           result = list.map((t: any) => taskForModel(t));
@@ -2091,6 +2107,7 @@ async function generateReply(
           // that didn't happen.
           result = r.sent
             ? { sent: true, posted: r.text }
+            : r.reason === "duplicate" ? ALREADY_POSTED
             : { sent: false, reason: r.reason, tell_the_user: "it could not be posted" };
         } else {
           result = await m.deleteScheduledTask(args.task_id, ctx);

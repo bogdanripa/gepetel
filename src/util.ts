@@ -1435,6 +1435,24 @@ export function attributeToScheduler(kind: string, text: string, schedulerName?:
     return kind === "poll" ? `${text} (via ${handle})` : `${text}\n\n— via ${handle}`;
 }
 
+// GEP-135: the same text posted twice into a group for the same person within
+// this window is refused (mongo.deliverScheduledTask). Ten minutes covers "send
+// it again without the via" without blocking a line repeated on purpose later.
+export const DUPLICATE_POST_WINDOW_MS = 10 * 60 * 1000;
+
+// What makes two posts "the same message": equal once the "— via" credit is
+// dropped, whitespace collapsed and case folded. Diacritics are kept on purpose
+// ("când" and "cand" are different texts). Returned as a sha256 so the store
+// holds no message content, only its fingerprint.
+export function postKey(text: string): string {
+    const norm = String(text || "")
+        .replace(/\s*[—–-]\s*via\s+@?[^\n]*$/i, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLocaleLowerCase();
+    return crypto.createHash("sha256").update(norm).digest("hex");
+}
+
 // WhatsApp itself refuses polls with more than 12 options.
 export const MAX_POLL_OPTIONS = 12;
 
@@ -2323,7 +2341,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     splitBill, nextOccurrence, htmlToText, parseSince, timeAgo, formatQuotedContext, formatReaction,
     splitEvenly, computeBalances, settleUp, formatAmount, currencyForRegion, convertBook,
     localParts, isTaskDue, isTaskMissed, CATCHUP_HOURS, normalizeDaysOfWeek, normalizeDaysOfMonth, describeSchedule, weeksBetween, WORKDAYS,
-    TASK_KINDS, MAX_POLL_OPTIONS, validateTaskPayload, attributeToScheduler, isValidLocalDate, tagMembers,
+    TASK_KINDS, MAX_POLL_OPTIONS, validateTaskPayload, attributeToScheduler, postKey, DUPLICATE_POST_WINDOW_MS, isValidLocalDate, tagMembers,
     parseJsonRpcResponse, mcpServerLabel, hostOf, normalizeHeaders, redactSecrets,
     resourceMetadataUrlFrom, protectedResourceMetadataUrls, authServerMetadataUrls, preRegisteredClient,
     connectorSetupMessage, connectorConnectedMessage, connectorFailedMessage, connectorRemovedMessage,
