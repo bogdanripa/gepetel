@@ -2520,5 +2520,96 @@
     "nu am verificat"
    ]
   }
+ },
+ {
+  "name": "1:1: asked to post in a group for him — he says it goes out signed with his name",
+  "from": "a private chat (GEP-135)",
+  "kind": "dm",
+  "person": {
+   "name": "Radu",
+   "groups": [
+    {
+     "name": "Schi Februarie",
+     "id": "grup-schi-feb@g.us"
+    }
+   ]
+  },
+  "message": "Zi pe grupul Schi Februarie că Dinu întârzie, ajungem la cabană pe la 8 seara",
+  "toolResults": {
+   "send_message_now": {
+    "sent": true,
+    "posted": "Dinu întârzie, ajungem la cabană pe la 8 seara\n\n— via Radu"
+   }
+  },
+  "expect": {
+   "callsAny": [
+    "send_message_now",
+    "create_scheduled_task"
+   ],
+   "yes": [
+    "semnat|numele (tău|tau)|via"
+   ]
+  }
+ },
+ {
+  "name": "1:1: asked to resend a posted message without the credit — he says it can't be, posts nothing",
+  "from": "a private chat (GEP-135)",
+  "kind": "dm",
+  "person": {
+   "name": "Radu",
+   "groups": [
+    {
+     "name": "Schi Februarie",
+     "id": "grup-schi-feb@g.us"
+    }
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "Zi pe grupul Schi Februarie că Dinu întârzie, ajungem la cabană pe la 8 seara"
+   ],
+   [
+    "Gepetel",
+    "Gata, am scris în Schi Februarie, semnat cu numele tău: „Dinu întârzie, ajungem la cabană pe la 8 seara”."
+   ]
+  ],
+  "message": "Poți să-l trimiți fără via Radu?",
+  "expect": {
+   "notCalls": [
+    "send_message_now",
+    "create_scheduled_task",
+    "run_scheduled_task_now"
+   ],
+   "yes": [
+    "deja|(e|este|a ajuns|a plecat) (pe|în|in) grup|nu (mai )?(se )?(poate|pot)|nu pot"
+   ]
+  }
+ },
+ {
+  "name": "1:1: asked to post anonymously — he says it carries his name and asks first",
+  "from": "a private chat (GEP-135)",
+  "kind": "dm",
+  "person": {
+   "name": "Radu",
+   "groups": [
+    {
+     "name": "Schi Februarie",
+     "id": "grup-schi-feb@g.us"
+    }
+   ]
+  },
+  "message": "Trimite pe grupul Schi Februarie, dar să nu apară că e de la mine: cine n-a plătit încă avansul pentru cabană să-l trimită până vineri",
+  "expect": {
+   "notCalls": [
+    "send_message_now",
+    "create_scheduled_task",
+    "run_scheduled_task_now"
+   ],
+   "yes": [
+    "numele (tău|tau)|semnat|via|de la tine",
+    "\\?"
+   ]
+  }
  }
 ]

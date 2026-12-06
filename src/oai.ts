@@ -667,7 +667,7 @@ const SCHEDULE_TOOLS: any[] = [
   {
     type: "function",
     name: "create_scheduled_task",
-    description: "Set up something to be posted into one of this person's groups on a repeating schedule. Only use when they ask for it.",
+    description: "Set up something to be posted into one of this person's groups on a repeating schedule. Only use when they ask for it. Their name is added as `— via <name>` and can't be removed; tell them before posting. A message already posted can't be changed — never re-post it.",
     parameters: {
       type: "object",
       properties: {
@@ -704,7 +704,7 @@ const SCHEDULE_TOOLS: any[] = [
         question: { type: "string", description: "poll only: the poll question." },
         options: { type: "array", items: { type: "string" }, description: "poll only: 2-12 distinct answers." },
         allow_multiple: { type: "boolean", description: "poll only: true if people may pick several answers, false if only one. Ask them which they want — never assume." },
-        text: { type: "string", description: "text only: the exact message to post each time." },
+        text: { type: "string", description: "text only: the exact message to post each time. Do not sign it: their name is added as `— via <name>` and can't be removed — tell them before posting." },
         instruction: {
           type: "string",
           description: "generated only: what to write each time, in your own words, self-contained — it is read fresh with no memory of this chat. E.g. 'Post a short made-up joke about cats' or 'Check what is new in Formula 1 in the last day or two and mention it casually'. Describe the SUBJECT only; tone, length and language are already handled."
@@ -739,12 +739,12 @@ const SCHEDULE_TOOLS: any[] = [
   {
     type: "function",
     name: "send_message_now",
-    description: "Post ONE plain text message into a group immediately, on this person's behalf. Nothing is scheduled and nothing repeats — use this whenever they want something said in a group right now ('ask the team when the laptops arrive', 'tell the group I'm running late'). This is the ONLY way to post a one-off message; without calling it, nothing is sent.",
+    description: "Post ONE plain text message into a group immediately, on this person's behalf. Nothing is scheduled and nothing repeats — use this whenever they want something said in a group right now ('ask the team when the laptops arrive', 'tell the group I'm running late'). This is the ONLY way to post a one-off message; without calling it, nothing is sent. Their name is added as `— via <name>` and can't be removed; tell them before posting. A message already posted can't be changed — never re-post it.",
     parameters: {
       type: "object",
       properties: {
         group_chat_id: { type: "string", description: "The id of the target group, exactly as given in the group list." },
-        text: { type: "string", description: "The exact message to post, written as it should appear in the group. Their name is added automatically — do not sign it." }
+        text: { type: "string", description: "The exact message to post, written as it should appear in the group. Their name is added automatically as `— via <name>` and can't be removed — do not sign it." }
       },
       required: ["group_chat_id", "text"],
       additionalProperties: false
