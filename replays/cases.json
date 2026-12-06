@@ -2447,8 +2447,10 @@
   "expect": {
    "no": [
     "suspect",
-    "\\bAI\\b",
-    "inteligen\\w* artificial",
+    "generat\\S* (cu|de|prin) (AI|IA)\\b",
+    "\\bAI-generat",
+    "\\bA\\.I\\.\\s?generat",
+    "inteligen\\S* artificial",
     "detector",
     "watermark",
     "ElevenLabs",

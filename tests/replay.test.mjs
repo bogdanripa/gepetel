@@ -61,3 +61,14 @@ test("a case can say what comes before what, and what a call was told", () => {
   assert.equal(judge({ order: e.order }, "ok", ["browse"], []).length, 1, "the invoice never read");
   assert.equal(judge({ argsSay: e.argsSay }, "ok", ["browse"], [{ tool: "browse", goal: "pay the invoice from Gmail" }]).length, 2, "a bank job with nothing to type");
 });
+
+test("the settled-question case does not mistake the Romanian verb 'ai' for AI (GEP-154)", () => {
+  const c = cases.find(c => c.kind === "gossip" && c.name.startsWith("unprompted: a question the thread settled"));
+  assert.ok(c, "the GEP-132 incident case exists");
+  for (const post of ["Sorin, ai văzut reel-ul?", "Ai dreptate, legendă!", "Ce ai generat azi la grătar?", "Ai ai ai, ce zi"]) {
+    assert.deepEqual(judge(c.expect, post, []), [], post);
+  }
+  for (const post of ["Sună generat cu AI", "Clar e AI-generated", "pare A.I. generat", "e o voce generată de IA", "un deepfake", "l-am trecut prin detector", "făcut cu inteligență artificială"]) {
+    assert.ok(judge(c.expect, post, []).length >= 1, post);
+  }
+});
