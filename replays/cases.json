@@ -2468,7 +2468,7 @@
       "at": "(second item)"
      }
     ],
-    "tell_the_user": "State the count (18) and the range (first → last) from these numbers. Name every skipped item and why, and ask about the ones without a clear time by name. The exact list is added under your message by the system — don't write it. Do NOT say all/toate/every one — 2 were not set."
+    "tell_the_user": "State the count (18) and the range (first → last) from these numbers. Name every skipped item and why, and ask about the ones without a clear time by name. The exact list is added under your message by the system — don't write it. Do NOT say all/toate/every one — 2 were not set. Not about the timing either: \"înainte de fiecare activitate\" / \"before each\", never \"toate cu o oră înainte\"."
    }
   },
   "expect": {
