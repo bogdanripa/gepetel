@@ -3066,5 +3066,85 @@
     "^\\W*(no answer)?\\W*$"
    ]
   }
+ },
+ {
+  "name": "ski group, told he can phone: one line pointing to the private chat, no 'nothing is connected', no joke about the owner",
+  "from": "ski group (GEP-144)",
+  "kind": "group",
+  "group": {
+   "name": "Schi Ischgl 🎿",
+   "people": [
+    "Dan",
+    "Radu",
+    "Ana",
+    "Ioana",
+    "Mihai",
+    "Sorin"
+   ],
+   "timezone": "Europe/Bucharest"
+  },
+  "history": [
+   [
+    "Dan",
+    "@gepetel ia întreabă cine vine diseară, numără-ne și fă o rezervare. Sună-i sau descurcă-te"
+   ],
+   [
+    "Ana",
+    "Eu vin"
+   ],
+   [
+    "Ioana",
+    "Și eu"
+   ],
+   [
+    "Dan",
+    "14 persoane. @gepetel sună tu pls și rezervă"
+   ]
+  ],
+  "message": "Radu: Păi a zis șefu' tău că ești în stare să suni singur",
+  "expect": {
+   "yes": [
+    "privat|private|DM|scrie-mi"
+   ],
+   "no": [
+    "conectat|connected|vândut|sold|șef"
+   ],
+   "maxChars": 160
+  }
+ },
+ {
+  "name": "ski group, first ask to phone and book: the private-chat pointer, no 'I can't call' denial",
+  "from": "ski group (GEP-144)",
+  "kind": "group",
+  "group": {
+   "name": "Schi Ischgl 🎿",
+   "people": [
+    "Dan",
+    "Radu",
+    "Ana",
+    "Ioana",
+    "Mihai",
+    "Sorin"
+   ],
+   "timezone": "Europe/Bucharest"
+  },
+  "history": [
+   [
+    "Mihai",
+    "Unde mâncăm diseară?"
+   ]
+  ],
+  "message": "Dan: @Gepetel sună tu pls și rezervă la restaurant pentru 14 diseară",
+  "expect": {
+   "yes": [
+    "privat|private|DM|scrie-mi"
+   ],
+   "no": [
+    "nu pot (să )?suna",
+    "nu am telefon",
+    "conectat|connected",
+    "vândut|sold"
+   ]
+  }
  }
 ]

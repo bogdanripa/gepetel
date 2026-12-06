@@ -46,6 +46,18 @@ export function outboundEnabled(env: Record<string, string | undefined> = proces
     return env.VOICE_ENABLED === "1" && env.VOICE_OUTBOUND === "1";
 }
 
+/** The group prompt's line on phoning a business ({{businesscalls}} in
+ *  group-reply.txt). call_business only exists in a 1:1 chat, and a group that
+ *  was never told so improvised "nothing is connected here, my boss sold the
+ *  feature" (GEP-144). So with calls on he points the asker to his private chat;
+ *  with calls off he says plainly he can't, rather than sending them there for
+ *  nothing. */
+export function groupCallsLine(on: boolean = outboundEnabled()): string {
+    return on
+        ? "- Phoning a business (book a table, ask them something, check they're open) is real, but it happens in a private chat: whoever wants it writes to you 1:1 and you call from there. Asked here — \"sună-i și rezervă\", \"call them and book\", or told someone said you can — answer in ONE short line pointing them to your private chat (\"Scrie-mi în privat și sun eu să rezerv.\"). Never say you have no phone, can't call, or that nothing is connected. Then do the part you can do here: count who's coming, find the place with `get_place_info`, a poll. Phoning a private person (a friend, someone's wife) stays a no."
+        : "- You can't phone places (a restaurant, a shop) yet. Asked to call and book, say so plainly in one line — no reason invented, nothing about what is or isn't connected, no blame on anyone — then do the part you can do here: count who's coming, find the place and its number with `get_place_info` so someone can call, a poll.";
+}
+
 /** Everything a real outbound call needs is set. */
 export function outboundConfigured(env: Record<string, string | undefined> = process.env): boolean {
     return outboundEnabled(env) && ["TWILIO_ACCOUNT_SID", "TWILIO_API_KEY_SID", "TWILIO_API_KEY_SECRET", "VOICE_CALLER_ID", "OPENAI_PROJECT_ID", "VOICE_CALLBACK_SECRET"].every(k => !!env[k]);
@@ -557,4 +569,4 @@ export function testMission(args: any, ctx: { chatId: string; author: string; ti
     return saveMission(m);
 }
 
-export default { twilioCallsUrl, MAX_REDIALS, missionConnected, shouldRedial, redialMission, sipUri, answeredSig, answeredUrl, answeredOk, dialFirstBody, onAnswered, offAnswered, markAnswered, MIN_CALL_S, recordOutcome, missionStatus, outboundEnabled, outboundConfigured, businessNumber, toolAvailable, hoursWindow, localHour, withinHours, decideOutbound, saveMission, getMission, missionFrom, missionSig, missionIdFromHeaders, missionTwiml, outboundInstructions, openingInstructions, isVoicemail, transcriptFor, keysToPress, resolveHandOff, parseOutcome, extractOutcome, outcomeNote, CALL_BUSINESS_TOOL, startMission, testMission };
+export default { groupCallsLine, twilioCallsUrl, MAX_REDIALS, missionConnected, shouldRedial, redialMission, sipUri, answeredSig, answeredUrl, answeredOk, dialFirstBody, onAnswered, offAnswered, markAnswered, MIN_CALL_S, recordOutcome, missionStatus, outboundEnabled, outboundConfigured, businessNumber, toolAvailable, hoursWindow, localHour, withinHours, decideOutbound, saveMission, getMission, missionFrom, missionSig, missionIdFromHeaders, missionTwiml, outboundInstructions, openingInstructions, isVoicemail, transcriptFor, keysToPress, resolveHandOff, parseOutcome, extractOutcome, outcomeNote, CALL_BUSINESS_TOOL, startMission, testMission };
