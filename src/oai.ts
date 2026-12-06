@@ -3477,7 +3477,10 @@ async function transcribeVoice(audioUrl: string): Promise<string> {
  *  behind it (replay.ts): what he could have called, so a case can say what he
  *  should have. */
 export function replayKit(): { group: any[]; dm: any[]; dmGroups: any[] } {
-  return { dmGroups: [GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL], group: groupTools().filter((t: any) => t?.type === "function"), dm: [CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, LOOK_TOOL, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS].filter((t: any) => t?.type === "function") };
+  // SCHEDULE_TOOLS (send_message_now, create_scheduled_task, …) are offered in
+  // every real 1:1 reply; without them a case about posting to a group could
+  // only ever answer "I can't post from here" (GEP-169).
+  return { dmGroups: [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL], group: groupTools().filter((t: any) => t?.type === "function"), dm: [CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, LOOK_TOOL, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS, ...SCHEDULE_TOOLS].filter((t: any) => t?.type === "function") };
 }
 
 export default { readAttachedFile, replayKit, verifyBusinessPhone, generateCallLimitMessage, generateCallsExtendedConfirmation, completeMcpOAuth, startReconnect, failedAgain, generateNameDayNote, mcpContextForGroup, generateReply, goalCheck, decideFollowUp, answersFollowUp, generateCapabilityNudge, firstNameOf, dmHelperTools, generateGroupGreeting, generateGroupReply, getImageDescription, readDocument, shouldRespondToGroup, detectPushback, generateGossip, generateDailyLimitMessage, generateGrowthOpener, generateOutreachFollowUp, generateFollowUp, summariseOutreach, generatePaymentGroupMessage, generatePaymentDmConfirmation, transcribeVoice, generateScheduledContent };
