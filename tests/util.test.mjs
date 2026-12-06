@@ -2511,6 +2511,28 @@ describe("postKey (GEP-135 duplicate posts)", () => {
     assert.equal(u.postKey("Aș vrea să vorbim puțin. - via Antonio"), bare);
     assert.equal(u.postKey("Aș vrea să vorbim puțin. – VIA @Antonio Pop"), bare);
   });
+  test("ignores punctuation a retype adds or drops (GEP-194)", () => {
+    const k = u.postKey("Test QA: verificare postare unică, ignorați.\n\n— via @Ana");
+    // the QA repro: no trailing period, a double space
+    assert.equal(u.postKey("Test QA: verificare postare  unică, ignorați\n\n— via @Ana"), k);
+    assert.equal(u.postKey("Test QA: verificare postare unică, ignorați!"), k);
+    assert.equal(u.postKey("Test QA: verificare postare unică, ignorați…"), k);
+    assert.equal(u.postKey("Test QA: verificare postare unică, ignorați..."), k);
+    assert.equal(u.postKey("Test QA verificare postare unică ignorați?"), k);
+  });
+  test("ignores quote styles", () => {
+    const k = u.postKey('Zice "gata" azi');
+    for (const q of ["Zice „gata” azi", "Zice “gata” azi", "Zice «gata» azi", "Zice 'gata' azi", "Zice gata azi"]) {
+      assert.equal(u.postKey(q), k, q);
+    }
+  });
+  test("punctuation-blind is not word-blind", () => {
+    assert.notEqual(u.postKey("Vin mâine."), u.postKey("Vin poimâine."));
+    assert.notEqual(u.postKey("Nu vin."), u.postKey("Vin."));
+    assert.notEqual(u.postKey("Costă 1.5 lei"), u.postKey("Costă 15 lei"));
+    assert.notEqual(u.postKey("👍"), u.postKey("👎"));
+    assert.notEqual(u.postKey("?"), u.postKey("!"));
+  });
   test("keeps diacritics: different letters are a different text", () => {
     assert.notEqual(u.postKey("când"), u.postKey("cand"));
   });
