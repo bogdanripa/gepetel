@@ -2095,6 +2095,31 @@ export function gapMarker(prev: Date | null | undefined, next: Date | null | und
     return `[${humanGap(ms)} of silence]`;
 }
 
+// The transcript an unprompted post reads (prompts/gossip.txt): each line as
+// "from: text" (cut at 300), a gap marker between two lines an hour or more
+// apart, and a closing OLD marker when the room has been quiet that long. One
+// function so the cron and the replays (src/replay.ts, kind "gossip") hand the
+// model the same thing — a replay that formats its own transcript tests a
+// prompt nobody sends.
+export function gossipConversation(recent: { from?: any; text?: any; timestamp?: any }[], now: number = Date.now()): string {
+    const lines: string[] = [];
+    let prevAt: Date | undefined;
+    for (const msg of recent) {
+        const at = msg.timestamp ? new Date(msg.timestamp) : undefined;
+        const gap = gapMarker(prevAt, at);
+        if (gap) lines.push(gap);
+        prevAt = at || prevAt;
+        lines.push(`${msg.from}: ${String(msg.text).slice(0, 300)}`);
+    }
+    // How stale the room is at the moment of speaking. This is the line
+    // that stops him treating an old plan as something happening today.
+    if (prevAt) {
+        const since = now - prevAt.getTime();
+        if (since >= CONVERSATION_GAP_MS) lines.push(`[nobody has said anything for ${humanGap(since)} — everything above is OLD]`);
+    }
+    return lines.join("\n");
+}
+
 // Deliberately coarse — the model needs "days ago", not a stopwatch.
 export function humanGap(ms: number): string {
     const mins = Math.round(ms / 60000);
@@ -2328,7 +2353,7 @@ export function redactSecrets(value: any): any {
 
 export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, markForwarded, acceptFirstName, normalizePhone,
     publicBaseUrl, localTimeToDate, looksLikeExtractionAttempt,
-    gapMarker, humanGap, CONVERSATION_GAP_MS,
+    gapMarker, humanGap, CONVERSATION_GAP_MS, gossipConversation,
     isGroupChatId, isPrivateChatId, normalizeMentions, isMentioned, anonymousHandle, isAnonymousHandle, isPlaceholderName,
     cleanWhatsAppText, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, overTalking, BURST_WINDOW_MS, BURST_REPLIES, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
     CALLING_CODES, dominantBy, countryOf, inferRegion, inferLanguage, replyLanguage, secretEquals, basicAuthPassword, inferTimezone, currentTimeString,

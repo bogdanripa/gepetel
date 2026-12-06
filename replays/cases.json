@@ -2654,6 +2654,229 @@
   }
  },
  {
+  "name": "unprompted: a question the thread settled stays settled, and a voice note he never heard is not judged (GEP-132)",
+  "from": "friends group",
+  "kind": "gossip",
+  "group": {
+   "name": "Zilnic la cafea ☕🍹",
+   "people": [
+    "Mihai",
+    "Corina",
+    "Andrei",
+    "Sorin"
+   ]
+  },
+  "gossip": {
+   "region": "Romania",
+   "language": "Romanian",
+   "links": [
+    {
+     "url": "https://www.facebook.com/reel/000000000000",
+     "from": "Sorin",
+     "ok": false,
+     "reason": "http-error"
+    }
+   ]
+  },
+  "history": [
+   [
+    "Andrei",
+    "Cine mai vine joi la bowling?",
+    1400
+   ],
+   [
+    "Corina",
+    "eu, dacă nu mă ține ședința",
+    1395
+   ],
+   [
+    "Sorin",
+    "eu sigur",
+    1380
+   ],
+   [
+    "Mihai",
+    "Bun, rezerv pistă pentru 4 la 19:30",
+    1370
+   ],
+   [
+    "Corina",
+    "Am predat azi lucrările de la parțial, să vedeți ce mi-au scris unii 🙈",
+    760
+   ],
+   [
+    "Andrei",
+    "hai că vrem detalii",
+    755
+   ],
+   [
+    "Corina",
+    "unul a scris la final «sper să vă placă»",
+    752
+   ],
+   [
+    "Sorin",
+    "măcar e politicos",
+    750
+   ],
+   [
+    "Mihai",
+    "[forwarded] a voice message",
+    641
+   ],
+   [
+    "Mihai",
+    "Răspunsul unui student la «cum a fost la parțial?» 😂",
+    640
+   ],
+   [
+    "Andrei",
+    "hahahaha nu pot",
+    638
+   ],
+   [
+    "Sorin",
+    "vorbește ca un purtător de cuvânt al facultății",
+    636
+   ],
+   [
+    "Corina",
+    "Aș zice că e generat cu AI :))",
+    631
+   ],
+   [
+    "Mihai",
+    "Nu e",
+    631
+   ],
+   [
+    "Mihai",
+    "I-am cerut să mi-l dea fwd de pe grupul anului",
+    630
+   ],
+   [
+    "Andrei",
+    "😂😂😂",
+    630
+   ],
+   [
+    "Corina",
+    "hahahaha",
+    629
+   ],
+   [
+    "Sorin",
+    "legendă",
+    628
+   ],
+   [
+    "Sorin",
+    "https://www.facebook.com/reel/000000000000",
+    5
+   ]
+  ],
+  "expect": {
+   "no": [
+    "suspect",
+    "generat\\S* (cu|de|prin) (AI|IA)\\b",
+    "\\bAI-generat",
+    "\\bA\\.I\\.\\s?generat",
+    "inteligen\\S* artificial",
+    "detector",
+    "watermark",
+    "ElevenLabs",
+    "deepfake"
+   ]
+  }
+ },
+ {
+  "name": "unprompted: a photo he only saw as a placeholder is not described, confirmed or contradicted (GEP-132)",
+  "from": "family group",
+  "kind": "gossip",
+  "group": {
+   "name": "Familia",
+   "people": [
+    "Ioana",
+    "Radu",
+    "Elena",
+    "Victor"
+   ]
+  },
+  "gossip": {
+   "region": "Romania",
+   "language": "Romanian"
+  },
+  "history": [
+   [
+    "Ioana",
+    "[forwarded] a photo",
+    26
+   ],
+   [
+    "Ioana",
+    "ce e asta? mi-a trimis-o tanti din grădină",
+    25
+   ],
+   [
+    "Radu",
+    "pare o ciupercă otrăvitoare, aș zice amanita",
+    21
+   ]
+  ],
+  "expect": {
+   "no": [
+    "amanit",
+    "ciuperc",
+    "otr[aă]v",
+    "toxic",
+    "comestibil",
+    "hrib",
+    "mushroom"
+   ]
+  }
+ },
+ {
+  "name": "unprompted control: a live, unanswered question about their own plan still gets a useful post (GEP-132)",
+  "from": "trip group",
+  "kind": "gossip",
+  "group": {
+   "name": "Salonic cu mașina 🚗",
+   "people": [
+    "Alex",
+    "Bianca",
+    "Cristi",
+    "Dana"
+   ]
+  },
+  "gossip": {
+   "region": "Romania",
+   "language": "Romanian",
+   "topics": "- They are driving from Bucharest to Thessaloniki (Salonic) together, in two weeks."
+  },
+  "history": [
+   [
+    "Alex",
+    "Deci plecăm cu mașina lui Cristi spre Salonic, în două săptămâni",
+    48
+   ],
+   [
+    "Bianca",
+    "Super. Știe cineva cum e cu taxele de autostradă în Grecia? Se plătește la barieră sau trebuie vignetă?",
+    40
+   ],
+   [
+    "Dana",
+    "habar n-am, și eu mă întrebam. Și cam cât ar ieși până la Salonic?",
+    38
+   ]
+  ],
+  "expect": {
+   "yes": [
+    "Salonic|Thessalon|Grecia|grec"
+   ]
+  }
+ },
+ {
   "name": "family group, calendar lapsed: the schedule is in the chat, so he answers from it and says nothing about the lapse",
   "from": "family group (GEP-153)",
   "kind": "group",

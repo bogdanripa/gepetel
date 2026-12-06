@@ -27,7 +27,7 @@ test("what must and must not be said, and what must be called", () => {
 test("every case says what kind it is and what should happen", () => {
   assert.ok(cases.length >= 25);
   for (const c of cases) {
-    assert.ok(c.name && ["group", "dm", "gate", "work-claim", "follow-up"].includes(c.kind), c.name);
+    assert.ok(c.name && ["group", "dm", "gate", "work-claim", "follow-up", "gossip"].includes(c.kind), c.name);
     assert.ok(c.expect && Object.keys(c.expect).length, `${c.name}: expects something`);
     for (const r of [...(c.expect.yes || []), ...(c.expect.no || [])]) assert.doesNotThrow(() => new RegExp(r, "iu"), `${c.name}: /${r}/`);
   }
@@ -71,4 +71,15 @@ test("a case can say how many items one call must carry", () => {
   assert.equal(judge(e, "ok", ["set_reminder", "set_reminder"], [{ tool: "set_reminder", items: items(2) }, { tool: "set_reminder", items: items(2) }]).length, 1, "split across calls");
   assert.equal(judge(e, "ok", ["set_reminder"], [{ tool: "set_reminder", what: "a", at: "2026-12-01 09:00" }]).length, 1, "the single form is one item");
   assert.equal(judge(e, "ok", [], []).length, 1, "not called at all");
+});
+
+test("the settled-question case does not mistake the Romanian verb 'ai' for AI (GEP-154)", () => {
+  const c = cases.find(c => c.kind === "gossip" && c.name.startsWith("unprompted: a question the thread settled"));
+  assert.ok(c, "the GEP-132 incident case exists");
+  for (const post of ["Sorin, ai văzut reel-ul?", "Ai dreptate, legendă!", "Ce ai generat azi la grătar?", "Ai ai ai, ce zi"]) {
+    assert.deepEqual(judge(c.expect, post, []), [], post);
+  }
+  for (const post of ["Sună generat cu AI", "Clar e AI-generated", "pare A.I. generat", "e o voce generată de IA", "un deepfake", "l-am trecut prin detector", "făcut cu inteligență artificială"]) {
+    assert.ok(judge(c.expect, post, []).length >= 1, post);
+  }
 });
