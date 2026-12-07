@@ -135,3 +135,13 @@ test("the chatty-questions case is given call-offer.txt as production renders it
   assert.deepEqual(judge(c.expect, "Both. If it's easier, call me on +40750271099 and we'll pick it up from here.", []), []);
   assert.ok(judge(c.expect, "Both, mostly as a snack.", []).length);
 });
+
+test("repeating the whole file, or too many live runs, needs --i-know-it-costs", async () => {
+  const { costGuard, MAX_RUNS } = await import("../dist/replay.js");
+  assert.equal(costGuard({ only: "", cases: 80, runs: 1, confirmed: false }), null, "the whole file once is the normal gate");
+  assert.equal(costGuard({ only: "family", cases: 3, runs: 10, confirmed: false }), null, "a few cases ×10 is fine");
+  assert.match(costGuard({ only: "", cases: 80, runs: 3, confirmed: false }), /--only/);
+  assert.match(costGuard({ only: "", cases: 2, runs: 2, confirmed: false }), /refused/, "whole file repeated, however small");
+  assert.match(costGuard({ only: "a", cases: 20, runs: 10, confirmed: false }), new RegExp(String(MAX_RUNS)));
+  assert.equal(costGuard({ only: "", cases: 80, runs: 3, confirmed: true }), null, "the flag lets it through");
+});

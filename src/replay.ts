@@ -13,6 +13,10 @@
 //   node dist/replay.js --only family --runs 3
 //   node dist/replay.js --only gossip --verbose   what every run said
 //
+// It costs real money on the production key. The whole file repeated
+// (--runs > 1 without --only), or more than MAX_RUNS runs in all, is refused
+// unless --i-know-it-costs is passed — see costGuard.
+//
 // Kind "gossip" is the unprompted post (prompts/gossip.txt, sent by the cron):
 // the case's history carries minutes-ago, the transcript is built by the same
 // util.gossipConversation the cron uses (gap markers and all), and the post is
@@ -279,14 +283,33 @@ export const verboseRun = (r: Run, pad = "          ") => [
     ...(r.error ? [] : [`${pad}    said: ${r.said || "(nothing)"}`]),
 ].join("\n");
 
+/** Runs one invocation may make without --i-know-it-costs. Every run is a
+ *  full-prompt reply on the production model (often with tool rounds) plus a
+ *  check on the small one, billed to the same prepaid balance real chats use:
+ *  on 2026-12-06 parallel tasks replaying the whole file ×3, before and after,
+ *  ran it to zero and every real chat and call went silent. */
+export const MAX_RUNS = 100;
+
+/** Why this invocation is refused, or null. Pure, so it is unit-tested.
+ *  The whole file repeated, or more than MAX_RUNS runs, needs the flag. */
+export function costGuard(o: { only: string; cases: number; runs: number; confirmed: boolean }): string | null {
+    if (o.confirmed) return null;
+    const total = o.cases * o.runs;
+    if (!o.only && o.runs > 1) return `refused: the whole file × ${o.runs} is ${total} live runs on the production key. Narrow with --only to the cases your change touches, or pass --i-know-it-costs.`;
+    if (total > MAX_RUNS) return `refused: ${o.cases} case(s) × ${o.runs} run(s) = ${total} live runs (over ${MAX_RUNS}). Narrow with --only, lower --runs, or pass --i-know-it-costs.`;
+    return null;
+}
+
 export async function main(): Promise<number> {
     const only = arg("only").toLowerCase(), runs = Math.max(1, Number(arg("runs", "1")) || 1), forced = arg("model"), min = Number(arg("min", "0.85")) || 0.85, verbose = process.argv.includes("--verbose");
     const cases: Case[] = fs.readdirSync(DIR).filter(f => f.endsWith(".json")).sort()
         .flatMap(f => JSON.parse(fs.readFileSync(path.join(DIR, f), "utf8")) as Case[])
         .filter(c => !only || `${c.name} ${c.from || ""} ${c.kind}`.toLowerCase().includes(only));
+    const refused = costGuard({ only, cases: cases.length, runs, confirmed: process.argv.includes("--i-know-it-costs") });
+    if (refused) { console.error(refused); return 2; }
     const client = new OpenAI();
     const kit = cases.some(c => c.kind === "group" || c.kind === "dm") ? (await import("./oai.js")).replayKit() : { group: [], dm: [], dmGroups: [] };
-    console.log(`${cases.length} case(s) × ${runs} run(s) — group replies on ${forced || MODELS.group()}, 1:1 on ${forced || MODELS.dm()}, unprompted on ${MODELS.unprompted()}, checks on ${MODELS.small()}\n`);
+    console.log(`${cases.length} case(s) × ${runs} run(s) = ${cases.length * runs} live run(s), each a full reply plus a check — group replies on ${forced || MODELS.group()}, 1:1 on ${forced || MODELS.dm()}, unprompted on ${MODELS.unprompted()}, checks on ${MODELS.small()}\n`);
     let passed = 0, total = 0;
     const results = await Promise.all(cases.map(async c => {
         const rs: Run[] = await Promise.all(Array.from({ length: runs }, () => runCase(client, c, kit, forced, verbose ? 400 : 150).catch(errorRun)));
