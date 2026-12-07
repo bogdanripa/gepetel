@@ -205,10 +205,18 @@ export function spokenAfterSend(spoken: string, chat: string, sent: boolean): st
     return `${spoken}\n(${sent ? "The written details were just sent to their WhatsApp chat; you may say so." : "Sending the written details to WhatsApp FAILED: don't say they were sent."})`;
 }
 
+/** They want something sent to them in writing. Only then does the note say
+ *  where that goes: on 2026-12-07 "say hi to me on WhatsApp" was posted into a
+ *  group instead, but the same line in every request made a repeated question
+ *  get answered again (6/9 against 17/18 without it). */
+export function toThem(request: string): boolean {
+    return /whats ?app|\b(text|message|send|write) (me|it to me)\b|\b(trimite|scrie)-?mi\b|\bmesaj/i.test(String(request || "").normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+}
+
 /** The note an ask_gepetel request carries into the chat turn. */
 export function askNote(request: string, lines: Line[], also = ""): string {
     const so = lines.slice(-12).map(l => `${l.who === "them" ? "Them" : "You"}: ${l.text.trim()}`).join("\n");
-    return `[On a phone call with them right now. What you answer is read out loud to them: a few short plain sentences, no lists, no links, no numbers or codes to copy. Anything they should have in writing (a link, an address, a number, a list) goes AFTER a line with just ${CHAT_MARK} at the end of your answer: that part is sent to them on WhatsApp, the rest is said. Only say you've sent something if it's below that line. When they ask you to send them something on WhatsApp (\"text me\", \"say hi to me on WhatsApp\"), that is what goes below the line: it lands in your private chat with them. send_message_now posts in a group, never use it for that.${so ? `\nSo far in the call:\n${so}` : ""}]${also ? `\n${also}` : ""}\n${request}`;
+    return `[On a phone call with them right now. What you answer is read out loud to them: a few short plain sentences, no lists, no links, no numbers or codes to copy. Anything they should have in writing (a link, an address, a number, a list) goes AFTER a line with just ${CHAT_MARK} at the end of your answer: that part is sent to them on WhatsApp, the rest is said. Only say you've sent something if it's below that line.${toThem(request) ? " A message they ask you to send them on WhatsApp is written below that line too: that is how it reaches them." : ""}${so ? `\nSo far in the call:\n${so}` : ""}]${also ? `\n${also}` : ""}\n${request}`;
 }
 
 /** What the call runs with: the same for a phone call and a browser test call. */
@@ -1457,4 +1465,4 @@ export function runCall(callId: string, chatId: string, who: { author: string; l
     });
 }
 
-export default { askedCallOpening, takeAskedReason, decideCallThem, canCallThem, callThem, ASKED_CALL_TTL_MS, mayHangUp, realtimeIdFor, TURN_DETECTION, SILENCE_LADDER_MS, stillThereLine, silentByeLine, CHAT_MARK, splitForChat, spokenAfterSend, wrapUpInstructions, holdLine, releaseLine, runCall, MALE_VOICES, LIVE_MODEL, LIVE_VOICE, isLiveModel, phoneUsesLive, liveSession, liveSessionBody, liveAcceptBody, isGoodbye, asksToEndCall, GOODBYE_GRACE_MS, webhookRoute, delegatedRequest, addDelta, hangUp, progressInstructions, Narrator, transcriptionHint, writtenName, firstName, silentLine, CALLBACK_WAIT_MS, liveCall, sessionConfig, callIdFromLocation, markTest, startBrowserCall, enabled, normalizeNumber, callerDigits, decide, instructions, greeting, transcript, askNote, handleWebhook, callbackSig, callbackFor, callbackTwiml, callbackConfigured, decideCallback, callBack, ASK_TOOL, END_TOOL };
+export default { askedCallOpening, takeAskedReason, decideCallThem, canCallThem, callThem, ASKED_CALL_TTL_MS, mayHangUp, realtimeIdFor, TURN_DETECTION, SILENCE_LADDER_MS, stillThereLine, silentByeLine, CHAT_MARK, splitForChat, spokenAfterSend, wrapUpInstructions, holdLine, releaseLine, runCall, MALE_VOICES, LIVE_MODEL, LIVE_VOICE, isLiveModel, phoneUsesLive, liveSession, liveSessionBody, liveAcceptBody, isGoodbye, asksToEndCall, toThem, GOODBYE_GRACE_MS, webhookRoute, delegatedRequest, addDelta, hangUp, progressInstructions, Narrator, transcriptionHint, writtenName, firstName, silentLine, CALLBACK_WAIT_MS, liveCall, sessionConfig, callIdFromLocation, markTest, startBrowserCall, enabled, normalizeNumber, callerDigits, decide, instructions, greeting, transcript, askNote, handleWebhook, callbackSig, callbackFor, callbackTwiml, callbackConfigured, decideCallback, callBack, ASK_TOOL, END_TOOL };

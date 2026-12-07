@@ -496,3 +496,12 @@ test("the note a request carries says what was just answered, when it waited beh
   const note = v.askNote("Și de la ce terminal?", [], "[They said the request below while…]");
   assert.match(note, /\]\n\[They said the request below while…\]\nȘi de la ce terminal\?$/);
 });
+
+test("the call note says where a message to them goes only when they ask for one", () => {
+  assert.equal(v.toThem("Just say hi to me on WhatsApp and end this call."), true);
+  assert.equal(v.toThem("Trimite-mi adresa"), true);
+  assert.equal(v.toThem("Scrie-mi un mesaj cu linkul"), true);
+  assert.equal(v.toThem("Când a cumpărat Microsoft GitHub?"), false);
+  assert.match(v.askNote("text me the address", []), /that is how it reaches them/);
+  assert.doesNotMatch(v.askNote("when is my flight?", []), /that is how it reaches them/);
+});
