@@ -145,3 +145,11 @@ test("repeating the whole file, or too many live runs, needs --i-know-it-costs",
   assert.match(costGuard({ only: "a", cases: 20, runs: 10, confirmed: false }), new RegExp(String(MAX_RUNS)));
   assert.equal(costGuard({ only: "", cases: 80, runs: 3, confirmed: true }), null, "the flag lets it through");
 });
+
+test("all replays together share one daily budget", async () => {
+  const { budgetGuard, DAILY_RUNS } = await import("../dist/replay.js");
+  assert.equal(budgetGuard({ usedToday: 0, planned: 80, confirmed: false }), null);
+  assert.equal(budgetGuard({ usedToday: DAILY_RUNS - 10, planned: 10, confirmed: false }), null, "up to the ceiling exactly");
+  assert.match(budgetGuard({ usedToday: DAILY_RUNS - 10, planned: 11, confirmed: false }), /last 24 hours/);
+  assert.equal(budgetGuard({ usedToday: DAILY_RUNS, planned: 50, confirmed: true }), null, "the owner's flag lets it through");
+});
