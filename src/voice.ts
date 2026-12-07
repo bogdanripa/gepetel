@@ -216,7 +216,7 @@ export function toThem(request: string): boolean {
 /** The note an ask_gepetel request carries into the chat turn. */
 export function askNote(request: string, lines: Line[], also = ""): string {
     const so = lines.slice(-12).map(l => `${l.who === "them" ? "Them" : "You"}: ${l.text.trim()}`).join("\n");
-    return `[On a phone call with them right now. What you answer is read out loud to them: a few short plain sentences, no lists, no links, no numbers or codes to copy. Anything they should have in writing (a link, an address, a number, a list) goes AFTER a line with just ${CHAT_MARK} at the end of your answer: that part is sent to them on WhatsApp, the rest is said. Only say you've sent something if it's below that line.${toThem(request) ? " A message they ask you to send them on WhatsApp is written below that line too: that is how it reaches them." : ""}${so ? `\nSo far in the call:\n${so}` : ""}]${also ? `\n${also}` : ""}\n${request}`;
+    return `[On a phone call with them right now. What you answer is read out loud to them: a few short plain sentences, no lists, no links, no numbers or codes to copy. Anything they should have in writing (a link, an address, a number, a list) goes AFTER a line with just ${CHAT_MARK} at the end of your answer: that part is sent to them on WhatsApp, the rest is said. Only say you've sent something if it's below that line.${toThem(request) ? " They are asking for something on WhatsApp: write it below that line. Only what is below it reaches their WhatsApp; saying it out loud is not sending it." : ""}${so ? `\nSo far in the call:\n${so}` : ""}]${also ? `\n${also}` : ""}\n${request}`;
 }
 
 /** What the call runs with: the same for a phone call and a browser test call. */

@@ -502,6 +502,6 @@ test("the call note says where a message to them goes only when they ask for one
   assert.equal(v.toThem("Trimite-mi adresa"), true);
   assert.equal(v.toThem("Scrie-mi un mesaj cu linkul"), true);
   assert.equal(v.toThem("Când a cumpărat Microsoft GitHub?"), false);
-  assert.match(v.askNote("text me the address", []), /that is how it reaches them/);
-  assert.doesNotMatch(v.askNote("when is my flight?", []), /that is how it reaches them/);
+  assert.match(v.askNote("text me the address", []), /not sending it/);
+  assert.doesNotMatch(v.askNote("when is my flight?", []), /not sending it/);
 });
