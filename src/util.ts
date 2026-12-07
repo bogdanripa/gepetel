@@ -1610,6 +1610,12 @@ const OUT_OF_CREDITS: Record<string, (who: string) => string> = {
     German: w => `Ups... meine Credits sind alle 😅 Sagt ${w}, er soll aufladen.`,
 };
 
+// Kept beside that line in the archive. Read back later, "out of credits" was
+// taken for their own daily replies: on 2026-12-07, asked on a call about it,
+// he looked at their allowance (20 left) and said the line "was wrong" — it
+// was his own OpenAI balance, empty for hours, and true when sent.
+export const OUT_OF_CREDITS_NOTE = "[note for you, not sent: this was true when sent. Your own AI balance was empty and the owner had to top it up; nothing to do with their daily replies or plan. If they ask, it's fixed now that you're answering.]";
+
 export function outOfCreditsMessage(language: string = "English", creator: string = CREATOR_NAME): string {
     return (OUT_OF_CREDITS[language] || OUT_OF_CREDITS.English)(creator);
 }
@@ -2371,7 +2377,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     UNPROMPTED_COOLDOWN_MS, UNPROMPTED_WINDOW_MS, foldName, addressedNames, unknownAddressedName, withinWindow, UNPROMPTED_WATCH_MESSAGES, UNPROMPTED_WATCH_MS, inUnpromptedCooldown, unpromptedWatchOpen, unpromptedWatchExhausted, parsePushbackVerdict,
     CONTINUATION_WINDOW_MS, replyGateDecision, answersHisQuestion, reactionOnly, looksReadOnlyTool, ASKED_ONLY_MS, askedOnlyUntil, isAskedOnly,
     BOT_PHONE_DIGITS, BOT_PHONE_DISPLAY, rosterHasBot, groupMembership, stripBot, phoneDigits, isParticipant, firstName, shouldGreetGroup, REJOIN_SILENCE_MS,
-    CREATOR_NAME, isOutOfCredits, outOfCreditsMessage, dmLimitMessage, dmUnlimited, memoryArgsBrief,
+    CREATOR_NAME, isOutOfCredits, outOfCreditsMessage, OUT_OF_CREDITS_NOTE, dmLimitMessage, dmUnlimited, memoryArgsBrief,
     splitBill, nextOccurrence, htmlToText, parseSince, timeAgo, formatQuotedContext, formatReaction,
     splitEvenly, computeBalances, settleUp, formatAmount, currencyForRegion, convertBook,
     localParts, isTaskDue, isTaskMissed, CATCHUP_HOURS, normalizeDaysOfWeek, normalizeDaysOfMonth, describeSchedule, weeksBetween, WORKDAYS,

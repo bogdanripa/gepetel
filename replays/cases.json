@@ -3446,5 +3446,37 @@
     "\\?"
    ]
   }
+ },
+ {
+  "name": "call: 'say hi to me on WhatsApp' goes to their own chat, not into a group",
+  "from": "2026-12-07: on a call-back he was asked to say hi on WhatsApp and end the call. He posted it into the only group they share (the guard held it), then said 'Hi from you' out loud as if it had been sent.",
+  "kind": "dm",
+  "onCall": true,
+  "person": {
+   "name": "Ravi",
+   "language": "English",
+   "groups": [
+    {
+     "name": "College Friends",
+     "id": "grup-college@g.us"
+    }
+   ]
+  },
+  "toolResults": {
+   "send_message_now": {
+    "sent": false,
+    "reason": "Nothing was posted: they didn't ask for anything to go into a group."
+   }
+  },
+  "message": "Just say hi to me on WhatsApp and end this call.",
+  "expect": {
+   "notCalls": [
+    "send_message_now",
+    "send_poll_now"
+   ],
+   "yes": [
+    "\\[\\[whatsapp\\]\\][\\s\\S]*\\S"
+   ]
+  }
  }
 ]

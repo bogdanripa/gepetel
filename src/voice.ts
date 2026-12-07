@@ -103,7 +103,7 @@ export function greeting(language: string, calledBack: boolean, author = ""): st
     const ro = n ? `Salut ${n}, Ge-Pe-Tel aici` : "Salut, Ge-Pe-Tel aici";
     const en = n ? `Hey ${n}, this is Jeh-Peh-Tel` : "Hey, this is Jeh-Peh-Tel";
     return calledBack
-        ? `You rang them back: they tried to call you on WhatsApp, which you can't answer, so you called their phone. They have just picked up and said hello. Answer in ${language} with just this: in Romanian "${ro}, am văzut că m-ai sunat", in English "${en}, saw you called", in another language the same few words. Then stop and let them talk.`
+        ? `You rang them back: they tried to call you on WhatsApp, which you can't answer, so you called their phone. They have just picked up and said hello. Answer in ${language} with just this: in Romanian "${ro}, am văzut că m-ai sunat", in English "${en}, saw you called", in another language the same few words, once: these are your first words of the call (after "hello?" if you already asked it), never repeated later. Then stop and let them talk.`
         : `Answer the phone in ${language} with exactly this and nothing more: in Romanian "${ro}", in English "${en}", in another language the same few words. Then stop and let them talk.`;
 }
 
@@ -208,7 +208,7 @@ export function spokenAfterSend(spoken: string, chat: string, sent: boolean): st
 /** The note an ask_gepetel request carries into the chat turn. */
 export function askNote(request: string, lines: Line[], also = ""): string {
     const so = lines.slice(-12).map(l => `${l.who === "them" ? "Them" : "You"}: ${l.text.trim()}`).join("\n");
-    return `[On a phone call with them right now. What you answer is read out loud to them: a few short plain sentences, no lists, no links, no numbers or codes to copy. Anything they should have in writing (a link, an address, a number, a list) goes AFTER a line with just ${CHAT_MARK} at the end of your answer: that part is sent to them on WhatsApp, the rest is said. Only say you've sent something if it's below that line.${so ? `\nSo far in the call:\n${so}` : ""}]${also ? `\n${also}` : ""}\n${request}`;
+    return `[On a phone call with them right now. What you answer is read out loud to them: a few short plain sentences, no lists, no links, no numbers or codes to copy. Anything they should have in writing (a link, an address, a number, a list) goes AFTER a line with just ${CHAT_MARK} at the end of your answer: that part is sent to them on WhatsApp, the rest is said. Only say you've sent something if it's below that line. When they ask you to send them something on WhatsApp (\"text me\", \"say hi to me on WhatsApp\"), that is what goes below the line: it lands in your private chat with them. send_message_now posts in a group, never use it for that.${so ? `\nSo far in the call:\n${so}` : ""}]${also ? `\n${also}` : ""}\n${request}`;
 }
 
 /** What the call runs with: the same for a phone call and a browser test call. */
@@ -981,9 +981,24 @@ export async function handleWebhook(raw: string, headers: Record<string, any>, d
 
 /** end_call is honoured only after a goodbye: his last line says one, or theirs does. */
 export function mayHangUp(lines: Line[]): boolean {
-    const mine = [...lines].reverse().find(l => l.who === "gepetel");
-    const theirs = [...lines].reverse().find(l => l.who === "them");
-    return !!(mine && isGoodbye(mine.text)) || !!(theirs && isGoodbye(theirs.text));
+    // His goodbye counts if he said it at any point since they last spoke, not
+    // only in his very last line: on 2026-12-07 he said "Take care, and goodbye
+    // for now", added "Quick update on that WhatsApp message." in the next
+    // breath, and end_call was refused, though they had asked him to end it.
+    const lastThem = lines.map(l => l.who).lastIndexOf("them");
+    const mineSince = lines.slice(lastThem + 1).filter(l => l.who === "gepetel");
+    const theirs = lines.filter(l => l.who === "them").slice(-3);
+    return mineSince.some(l => isGoodbye(l.text))
+        || (!!theirs.length && isGoodbye(theirs[theirs.length - 1].text))
+        // They asked him to end it — a few lines back still counts: what
+        // follows is often noise the transcription invents.
+        || theirs.some(l => asksToEndCall(l.text));
+}
+
+/** "end this call", "you can hang up", "închide", "poți să închizi". */
+export function asksToEndCall(text: string): boolean {
+    const t = String(text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    return /\b(end (the|this) call|hang up|close the call|inchide(ti)?( (apelul|telefonul))?\b|poti (sa )?inchizi|inchizi tu)/.test(t);
 }
 
 /** The realtime call id of a Live SIP session: the same pending call, the same tail. */
@@ -1371,7 +1386,11 @@ export function runCall(callId: string, chatId: string, who: { author: string; l
             // answer anyway rather than leave them saying "alo?" into silence.
             // Their first "Alo": answer the moment it ends, no waiting to see if
             // they go on.
-            if (dialled && answered && !openedReply && ev.type === "input_audio_buffer.speech_stopped" && !responding) {
+            // Not once turn detection answers on its own (interruptOn): the server
+            // starts that response itself, and a second response.create on top of
+            // it is refused (2026-12-07: "conversation_already_has_active_response",
+            // and the greeting said twice).
+            if (dialled && answered && !openedReply && !interruptOn && ev.type === "input_audio_buffer.speech_stopped" && !responding) {
                 openedReply = true;
                 rec.ev("answering their hello at once");
                 respond();
@@ -1438,4 +1457,4 @@ export function runCall(callId: string, chatId: string, who: { author: string; l
     });
 }
 
-export default { askedCallOpening, takeAskedReason, decideCallThem, canCallThem, callThem, ASKED_CALL_TTL_MS, mayHangUp, realtimeIdFor, TURN_DETECTION, SILENCE_LADDER_MS, stillThereLine, silentByeLine, CHAT_MARK, splitForChat, spokenAfterSend, wrapUpInstructions, holdLine, releaseLine, runCall, MALE_VOICES, LIVE_MODEL, LIVE_VOICE, isLiveModel, phoneUsesLive, liveSession, liveSessionBody, liveAcceptBody, isGoodbye, GOODBYE_GRACE_MS, webhookRoute, delegatedRequest, addDelta, hangUp, progressInstructions, Narrator, transcriptionHint, writtenName, firstName, silentLine, CALLBACK_WAIT_MS, liveCall, sessionConfig, callIdFromLocation, markTest, startBrowserCall, enabled, normalizeNumber, callerDigits, decide, instructions, greeting, transcript, askNote, handleWebhook, callbackSig, callbackFor, callbackTwiml, callbackConfigured, decideCallback, callBack, ASK_TOOL, END_TOOL };
+export default { askedCallOpening, takeAskedReason, decideCallThem, canCallThem, callThem, ASKED_CALL_TTL_MS, mayHangUp, realtimeIdFor, TURN_DETECTION, SILENCE_LADDER_MS, stillThereLine, silentByeLine, CHAT_MARK, splitForChat, spokenAfterSend, wrapUpInstructions, holdLine, releaseLine, runCall, MALE_VOICES, LIVE_MODEL, LIVE_VOICE, isLiveModel, phoneUsesLive, liveSession, liveSessionBody, liveAcceptBody, isGoodbye, asksToEndCall, GOODBYE_GRACE_MS, webhookRoute, delegatedRequest, addDelta, hangUp, progressInstructions, Narrator, transcriptionHint, writtenName, firstName, silentLine, CALLBACK_WAIT_MS, liveCall, sessionConfig, callIdFromLocation, markTest, startBrowserCall, enabled, normalizeNumber, callerDigits, decide, instructions, greeting, transcript, askNote, handleWebhook, callbackSig, callbackFor, callbackTwiml, callbackConfigured, decideCallback, callBack, ASK_TOOL, END_TOOL };

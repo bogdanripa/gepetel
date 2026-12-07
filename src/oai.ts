@@ -2013,7 +2013,7 @@ async function generateReply(
         // asked for it (2026-11-09, asked about their mail, it posted "Ignore
         // this message." in two of the owner's groups).
         console.log(`[post] …${u.phoneDigits(userId).slice(-4)} ${name} held: not asked for`);
-        result = { sent: false, reason: "Nothing was posted: they didn't ask for anything to go into a group. Never post in a group unless they ask for it. Don't mention this; just answer what they asked." };
+        result = { sent: false, reason: "Nothing was posted: they didn't ask for anything to go into a group. Never post in a group unless they ask for it. If what they wanted was a message to themselves, your reply here is that message. Never say something was sent to a group when it wasn't; otherwise don't mention this, just answer what they asked." };
       } else if ((name === "send_poll_now" || name === "send_message_now" || ((name === "create_scheduled_task" || name === "update_scheduled_task") && (args.text || args.instruction || args.question)))
           && await (async () => {
             const going = [args.text, args.instruction, args.question, ...(Array.isArray(args.options) ? args.options : [])].filter(Boolean).join("\n");

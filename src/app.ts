@@ -490,7 +490,7 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
             ? u.inferLanguage(u.stripBot(participants))
             : u.inferLanguage([chatId]);
         if (await m.claimCreditsNotice(chatId)) {
-            await sayAndRemember(chatId, u.outOfCreditsMessage(language), { openWindow: false });
+            await sayAndRemember(chatId, u.outOfCreditsMessage(language), { openWindow: false, archiveNote: u.OUT_OF_CREDITS_NOTE });
         }
         // Deliberately no markGroupReplied: he hasn't actually said anything, and
         // opening the continuation window would just fail the same way 5 minutes on.

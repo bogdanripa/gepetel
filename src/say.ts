@@ -25,7 +25,7 @@ import u from "./util.js";
 import { bubbles } from "./getToKnow.js";
 import turns from "./turn.js";
 
-export async function sayAndRemember(chatId: string, text: string, opts: { openWindow?: boolean } = {}): Promise<boolean> {
+export async function sayAndRemember(chatId: string, text: string, opts: { openWindow?: boolean; archiveNote?: string } = {}): Promise<boolean> {
     // What is remembered is what was sent: the gateway strips long dashes on
     // the way out (util.plainDashes), and if the archive kept them he would
     // read his own lines back full of the thing he is not to write.
@@ -56,7 +56,9 @@ export async function sayAndRemember(chatId: string, text: string, opts: { openW
         ? u.tagMembers(text, await m.getNamedMembers(chatId))
         : { sent: text, mentions: [] as string[], archived: text };
     const sentId = await wa.sendWhatsAppMessage(chatId, tagged.sent, tagged.mentions);
-    try { await m.archiveSent(chatId, sentId, tagged.archived); } catch (e) { /* non-critical */ }
+    // archiveNote: what he must know when he reads this line back later, kept
+    // out of what was sent (the out-of-credits line, app.ts).
+    try { await m.archiveSent(chatId, sentId, opts.archiveNote ? `${tagged.archived} ${opts.archiveNote}` : tagged.archived); } catch (e) { /* non-critical */ }
     if (sentId && isGroup && opts.openWindow !== false) {
         try { await m.recordGroupAnnouncement(chatId, tagged.archived); } catch (e) { /* non-critical */ }
     }

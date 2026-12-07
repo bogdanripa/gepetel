@@ -371,6 +371,27 @@ test("end_call is honoured only after a goodbye (he once hung up right after ask
   assert.equal(v.mayHangUp([]), false);
 });
 
+test("a goodbye said since they last spoke counts, and so does their asking to end the call (2026-12-07)", () => {
+  const call = [
+    { who: "them", text: "Just say hi on me on WhatsApp and end this call." },
+    { who: "gepetel", text: "Okay, I'll send that hello on WhatsApp and then wrap up this call." },
+    { who: "them", text: "Gepetel, come stai oggi?" },
+    { who: "gepetel", text: "Hi from you. Take care, and goodbye for now." },
+    { who: "gepetel", text: "Quick update on that WhatsApp message." },
+  ];
+  assert.equal(v.mayHangUp(call), true);
+  assert.equal(v.mayHangUp(call.slice(0, 3)), true, "they asked to end it, a line of noise after");
+  assert.equal(v.mayHangUp([{ who: "gepetel", text: "Take care!" }, { who: "them", text: "Wait, one more thing" }, { who: "gepetel", text: "Sure, go ahead." }]), false, "a goodbye before they spoke again is spent");
+  assert.equal(v.asksToEndCall("Poți să închizi acum"), true);
+  assert.equal(v.asksToEndCall("Can you end this call?"), true);
+  assert.equal(v.asksToEndCall("What did the call say?"), false);
+});
+
+test("the call-back greeting is said once, as the first words", () => {
+  assert.match(v.greeting("English", true, "Ana Pop"), /once/);
+  assert.match(v.greeting("English", true, "Ana Pop"), /never repeated/);
+});
+
 // "When I call him, I can hardly hear him" (2026-11-22). Nothing sets the
 // level of a call: the audio goes from the phone network to the voice model
 // and there is no volume setting on that side (only the voice, and on one

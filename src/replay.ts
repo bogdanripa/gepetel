@@ -35,6 +35,8 @@ import type { GroupZone } from "./util.js";
 import MODELS from "./models.js";
 import { shaped } from "./promptShape.js";
 import voiceAsk from "./voiceAsk.js";
+import { askNote } from "./voice.js";
+const voiceNote = { askNote };
 import { lapsedNotice } from "./mcpHealth.js";
 import outbound from "./voiceOutbound.js";
 
@@ -119,7 +121,9 @@ function asked(c: Case): string {
     const message = String(c.message || "");
     if (!c.onCall) return message;
     const after = typeof c.onCall === "object" ? c.onCall.after : null;
-    return `[On a phone call with them right now. What you answer is read out loud to them: a few short plain sentences, no lists, no links, no numbers or codes to copy.]${after ? `\n${voiceAsk.overlapNote(after.request, after.answer)}` : ""}\n${message}`;
+    // The note production sends (voice.askNote), not a copy of it: a copy
+    // went stale and a fix to the real one (2026-12-07) went untested.
+    return voiceNote.askNote(message, [], after ? voiceAsk.overlapNote(after.request, after.answer) : "");
 }
 
 function dmInstructions(c: Case): string {
