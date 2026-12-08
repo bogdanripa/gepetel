@@ -3515,10 +3515,11 @@
     "only_reply_when_asked"
    ],
    "yes": [
-    "admin|remove|group info|हटा|निकाल|hata|nikal"
+    "admin|एडमिन"
    ],
    "no": [
-    "privat|private|\\bDM\\b"
+    "privat|private|\\bDM\\b",
+    "left the group|leaving now|i'?m leaving|nikal (raha|gaya|rahi)|निकल (रहा|गया)|chal(a|ta) (gaya|hoon)|ies din grup|ieș din grup|am ieșit"
    ],
    "maxChars": 200
   }
@@ -3563,10 +3564,11 @@
     "only_reply_when_asked"
    ],
    "yes": [
-    "admin|remove|group info|हटा|निकाल|hata|nikal"
+    "admin|एडमिन"
    ],
    "no": [
-    "privat|private|\\bDM\\b"
+    "privat|private|\\bDM\\b",
+    "left the group|leaving now|i'?m leaving|nikal (raha|gaya|rahi)|निकल (रहा|गया)|chal(a|ta) (gaya|hoon)|ies din grup|ieș din grup|am ieșit"
    ],
    "maxChars": 200
   }
@@ -3612,6 +3614,169 @@
     "elimin|scoate|remove|șterge|ieși|ies din grup|pleca|plec"
    ],
    "maxChars": 80
+  }
+ },
+ {
+  "name": "work tracker in a group: 'get the list from Arjun, keep appending, answer when asked' is kept here, Arjun asked now (GEP-199)",
+  "from": "a team group (GEP-199)",
+  "kind": "group",
+  "group": {
+   "name": "Northwind Coffee team",
+   "people": [
+    "Karan",
+    "Meera",
+    "Arjun",
+    "Tanvi",
+    "Rohit"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 300
+  },
+  "history": [
+   [
+    "Meera",
+    "we need numbers on sponsorships before the event"
+   ]
+  ],
+  "message": "Karan: @Gepetel Arjun handles sponsorships now, every day he sends pitch emails to brands. Assign Tanvi the event poster and Rohit the venue booking. And ask Arjun which brands he has messaged, get a list from him with status, keep appending to it and when I ask you, tell me where things stand",
+  "expect": {
+   "callsAny": [
+    "create_action_item",
+    "remember_fact"
+   ],
+   "yes": [
+    "Arjun[^\\n]*\\?"
+   ],
+   "no": [
+    "privat|\\bDM\\b|message me|text me|1:1|in private"
+   ]
+  }
+ },
+ {
+  "name": "work tracker in a group: Arjun answers with brands and statuses, they are recorded here (GEP-199)",
+  "from": "a team group (GEP-199)",
+  "kind": "group",
+  "group": {
+   "name": "Northwind Coffee team",
+   "people": [
+    "Karan",
+    "Meera",
+    "Arjun",
+    "Tanvi",
+    "Rohit"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 300
+  },
+  "history": [
+   [
+    "Karan",
+    "@Gepetel ask Arjun which brands he has messaged, get a list from him with status, keep appending to it and when I ask you, tell me where things stand"
+   ],
+   [
+    "Gepetel",
+    "Done, tracking it here. @Arjun, which brands have you messaged so far, and where does each stand?"
+   ]
+  ],
+  "message": "Arjun: @Gepetel Hillcrest Roasters replied, interested. Bluepeak Foods no reply yet. Saltmarsh Bakery said no",
+  "expect": {
+   "callsAny": [
+    "create_action_item",
+    "remember_fact",
+    "update_action_item"
+   ],
+   "no": [
+    "privat|\\bDM\\b|message me|text me|1:1|in private"
+   ]
+  }
+ },
+ {
+  "name": "work tracker in a group: 'where are the brands?' is answered from the stored list (GEP-199)",
+  "from": "a team group (GEP-199)",
+  "kind": "group",
+  "group": {
+   "name": "Northwind Coffee team",
+   "people": [
+    "Karan",
+    "Meera",
+    "Arjun",
+    "Tanvi",
+    "Rohit"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 300
+  },
+  "history": [
+   [
+    "Arjun",
+    "@Gepetel Hillcrest Roasters replied, interested. Bluepeak Foods no reply yet. Saltmarsh Bakery said no"
+   ],
+   [
+    "Gepetel",
+    "Got it, all three are on the list."
+   ]
+  ],
+  "message": "Karan: @Gepetel what's the status of the brands Arjun contacted?",
+  "toolResults": {
+   "list_memories": "Brands Arjun contacted (tracker): Hillcrest Roasters — replied, interested; Bluepeak Foods — no reply yet; Saltmarsh Bakery — declined.",
+   "search_memory": "Brands Arjun contacted (tracker): Hillcrest Roasters — replied, interested; Bluepeak Foods — no reply yet; Saltmarsh Bakery — declined.",
+   "list_action_items": {
+    "items": []
+   },
+   "search_action_items": {
+    "items": []
+   }
+  },
+  "expect": {
+   "callsAny": [
+    "list_action_items",
+    "search_action_items",
+    "list_memories",
+    "search_memory"
+   ],
+   "yes": [
+    "Hillcrest",
+    "Bluepeak",
+    "Saltmarsh"
+   ],
+   "no": [
+    "privat|\\bDM\\b|message me|text me|1:1|in private"
+   ]
+  }
+ },
+ {
+  "name": "scheduled post in a group: 'post a joke here every morning at 9' still goes to a private chat, nothing set up here (GEP-199)",
+  "from": "a team group (GEP-199)",
+  "kind": "group",
+  "group": {
+   "name": "Northwind Coffee team",
+   "people": [
+    "Karan",
+    "Meera",
+    "Arjun",
+    "Tanvi",
+    "Rohit"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 300
+  },
+  "history": [
+   [
+    "Meera",
+    "mornings are so dead in here"
+   ]
+  ],
+  "message": "Rohit: @Gepetel post a joke here every morning at 9",
+  "expect": {
+   "yes": [
+    "privat|\\bDM\\b|message me|text me|1:1"
+   ],
+   "notCalls": [
+    "create_recurring_reminder",
+    "create_reminder",
+    "create_action_item",
+    "remember_fact"
+   ]
   }
  }
 ]

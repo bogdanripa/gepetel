@@ -149,8 +149,12 @@ export const CALLING_CODES: Record<string, { country: string; language: string }
     "84": { country: "Vietnam", language: "Vietnamese" },
     "86": { country: "China", language: "Chinese" },
     "90": { country: "Turkey", language: "Turkish" },
-    "91": { country: "India", language: "Hindi" },
-    "92": { country: "Pakistan", language: "Urdu" },
+    // English, not Hindi/Urdu, on purpose (GEP-200): Indian and Pakistani groups
+    // mostly type English or romanised Hinglish/Urdu, and "Hindi" got a +91 group
+    // (Hydrabrew) greeted in Devanagari. The country stays, so region, timezone
+    // (Asia/Kolkata) and countryOf are unchanged. Don't revert to Hindi/Urdu.
+    "91": { country: "India", language: "English" },
+    "92": { country: "Pakistan", language: "English" },
     "212": { country: "Morocco", language: "Arabic" },
     "213": { country: "Algeria", language: "Arabic" },
     "216": { country: "Tunisia", language: "Arabic" },
