@@ -85,3 +85,26 @@ test("wa-gateway provider: 200 left, 404 not a member, else a failure", async (t
   assert.equal((await wagateway.leaveGroup("40712345678@s.whatsapp.net")).ok, false);
   assert.equal(calls.length, before, "a non-group id never reaches the gateway");
 });
+
+// GEP-217: GET /groups/:id answers 404 "not a member of this group" for a group
+// he has left (wa-gateway GEP-216). Every other lookup failure is a 404 too, so
+// only that message reads as "not a member"; the rest stays null (inconclusive).
+test("wa-gateway getGroupInfo: 404 'not a member' is notMember; any other failure is null", async (t) => {
+  const real = axios.get;
+  t.after(() => { axios.get = real; });
+  const answer = (fn) => { axios.get = async () => fn(); };
+  const fail = (status, message) => () => { throw Object.assign(new Error("x"), { response: { status, data: { error: { message } } } }); };
+
+  answer(() => ({ data: { participants: [{ id: "40711111111@s.whatsapp.net" }], name: "G" } }));
+  assert.deepEqual(await wagateway.getGroupInfo(G), { participants: ["40711111111@s.whatsapp.net"], name: "G" });
+
+  answer(fail(404, "not a member of this group"));
+  assert.deepEqual(await wagateway.getGroupInfo(G), { participants: [], name: "", notMember: true });
+
+  for (const [status, message] of [[404, "group not found"], [404, undefined], [401, "not a member of this group"], [500, "x"], [502, "not a member of this group"]]) {
+    answer(fail(status, message));
+    assert.equal(await wagateway.getGroupInfo(G), null, `${status} ${message}`);
+  }
+  answer(() => { throw new Error("ECONNRESET"); });
+  assert.equal(await wagateway.getGroupInfo(G), null);
+});
