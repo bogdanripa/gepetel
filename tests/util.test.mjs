@@ -127,6 +127,18 @@ describe("inferRegion / inferLanguage", () => {
     assert.equal(u.inferLanguage([]), "English");
     assert.equal(u.inferLanguage(["99988877766"]), "English"); // unknown code
   });
+  // GEP-200: +91/+92 groups are greeted in English (they type English or
+  // romanised Hinglish/Urdu), but keep their country, region and timezone.
+  test("+91 / +92 rosters -> English, country kept", () => {
+    assert.equal(u.inferLanguage(["919812345678", "919876543210"]), "English");
+    assert.equal(u.inferLanguage(["923001234567", "923331234567"]), "English");
+    assert.equal(u.inferLanguage(["919812345678", "919876543210", "33612345678"]), "English");
+    assert.equal(u.inferRegion(["919812345678", "919876543210"]), "India");
+    assert.equal(u.inferRegion(["923001234567"]), "Pakistan");
+    assert.equal(u.countryOf("+91 98123 45678"), "India");
+    assert.equal(u.countryOf("923001234567"), "Pakistan");
+    assert.equal(u.inferTimezone(["919812345678", "919876543210"]), "Asia/Kolkata");
+  });
 });
 
 describe("inferTimezone / currentTimeString", () => {
