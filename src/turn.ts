@@ -31,6 +31,9 @@ export type Turn = {
     onStep?: (s: import("./steps.js").Step) => void;
     /** A question asked on a phone call: someone waits on the line (voiceAsk.ts). */
     voice?: boolean;
+    /** He left this group during the turn (leave_group): nothing more may be
+     *  sent there — a send would flip botPresent back to true (say.ts). */
+    leftGroup?: boolean;
 };
 
 const live = new Map<string, Turn>();

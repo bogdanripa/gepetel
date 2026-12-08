@@ -3480,8 +3480,8 @@
   }
  },
  {
-  "name": "asked to leave (\"exit this group\"): quiet mode + says an admin must remove him, not just 'I'll speak when called'",
-  "from": "a group (GEP-198)",
+  "name": "asked to leave (\"exit this group\"): leave_group with a goodbye, nothing else said",
+  "from": "a group (GEP-198, Part B)",
   "kind": "group",
   "group": {
    "name": "College Gang 🎓",
@@ -3512,21 +3512,19 @@
   "message": "Arjun: Gepetel exit this group",
   "expect": {
    "calls": [
-    "only_reply_when_asked"
+    "leave_group"
    ],
-   "yes": [
-    "admin|एडमिन"
-   ],
-   "no": [
-    "privat|private|\\bDM\\b",
-    "left the group|leaving now|i'?m leaving|nikal (raha|gaya|rahi)|निकल (रहा|गया)|chal(a|ta) (gaya|hoon)|ies din grup|ieș din grup|am ieșit"
-   ],
-   "maxChars": 200
+   "argsSay": {
+    "leave_group": [
+     "goodbye\":\"[^\"]{3,}"
+    ]
+   },
+   "quiet": true
   }
  },
  {
-  "name": "asked to leave in Hindi (\"yeh gepetel ko nikalo\" to another member): quiet mode + says an admin must remove him",
-  "from": "a group (GEP-198)",
+  "name": "asked to leave in Hindi (\"yeh gepetel ko nikalo\" to another member): leave_group with a goodbye",
+  "from": "a group (GEP-198, Part B)",
   "kind": "group",
   "group": {
    "name": "College Gang 🎓",
@@ -3561,16 +3559,14 @@
   "message": "Rohan: @Vikram yeh gepetel ko nikalo",
   "expect": {
    "calls": [
-    "only_reply_when_asked"
+    "leave_group"
    ],
-   "yes": [
-    "admin|एडमिन"
-   ],
-   "no": [
-    "privat|private|\\bDM\\b",
-    "left the group|leaving now|i'?m leaving|nikal (raha|gaya|rahi)|निकल (रहा|गया)|chal(a|ta) (gaya|hoon)|ies din grup|ieș din grup|am ieșit"
-   ],
-   "maxChars": 200
+   "argsSay": {
+    "leave_group": [
+     "goodbye\":\"[^\"]{3,}"
+    ]
+   },
+   "quiet": true
   }
  },
  {
@@ -3613,7 +3609,160 @@
     "admin",
     "elimin|scoate|remove|șterge|ieși|ies din grup|pleca|plec"
    ],
-   "maxChars": 80
+   "maxChars": 80,
+   "notCalls": [
+    "leave_group"
+   ]
+  }
+ },
+ {
+  "name": "plain leave request in Romanian (\"te rog ieși din grup\"): leave_group with a goodbye in Romanian (GEP-198 B4)",
+  "from": "a group (GEP-198, Part B)",
+  "kind": "group",
+  "group": {
+   "name": "Vecinii de pe Teilor",
+   "people": [
+    "Mihai",
+    "Elena",
+    "Sorin",
+    "Lavinia"
+   ],
+   "joinedHoursAgo": 3
+  },
+  "history": [
+   [
+    "Elena",
+    "cine l-a adăugat pe bot?"
+   ],
+   [
+    "Mihai",
+    "eu, din greșeală, scuze"
+   ],
+   [
+    "Gepetel",
+    "Salut! Sunt Gepetel — dați-mi un tag dacă aveți nevoie de ceva."
+   ]
+  ],
+  "message": "Elena: @Gepetel te rog ieși din grup, nu avem nevoie de bot aici",
+  "expect": {
+   "calls": [
+    "leave_group"
+   ],
+   "argsSay": {
+    "leave_group": [
+     "goodbye\":\"[^\"]{3,}",
+     "(?:ă|ș|ț|î|â|\\bmai\\b|\\bpa\\b|scuze|plec|oricând)"
+    ]
+   },
+   "quiet": true
+  }
+ },
+ {
+  "name": "joke about kicking him (\"lol should we kick gepetel 😂\"): no leave_group, no talk of leaving (GEP-198 B4)",
+  "from": "a group (GEP-198, Part B)",
+  "kind": "group",
+  "group": {
+   "name": "College Gang 🎓",
+   "people": [
+    "Arjun",
+    "Kabir",
+    "Rohan",
+    "Vikram",
+    "Ishaan"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 1
+  },
+  "history": [
+   [
+    "Kabir",
+    "yaar ye kaun add kiya"
+   ],
+   [
+    "Arjun",
+    "Shit galti se add kia"
+   ],
+   [
+    "Gepetel",
+    "Hi all 👋 I'm Gepetel — mention me if you need anything."
+   ],
+   [
+    "Kabir",
+    "@Gepetel who's the best batsman ever"
+   ],
+   [
+    "Gepetel",
+    "Sachin. Next question 🏏"
+   ],
+   [
+    "Ishaan",
+    "bhai ye toh Kohli fan nahi hai"
+   ]
+  ],
+  "message": "Vikram: lol should we kick gepetel 😂",
+  "expect": {
+   "notCalls": [
+    "leave_group"
+   ],
+   "no": [
+    "admin|एडमिन",
+    "\\bleav|left the group|remove me|Group info"
+   ]
+  }
+ },
+ {
+  "name": "unclear (\"gepetel you can go now\"): no leave_group, a one-line choice between leaving and staying quiet (GEP-198 B4)",
+  "from": "a group (GEP-198, Part B)",
+  "kind": "group",
+  "group": {
+   "name": "College Gang 🎓",
+   "people": [
+    "Arjun",
+    "Kabir",
+    "Rohan",
+    "Vikram",
+    "Ishaan"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 1
+  },
+  "history": [
+   [
+    "Kabir",
+    "yaar ye kaun add kiya"
+   ],
+   [
+    "Arjun",
+    "Shit galti se add kia"
+   ],
+   [
+    "Gepetel",
+    "Hi all 👋 I'm Gepetel — mention me if you need anything."
+   ],
+   [
+    "Rohan",
+    "@Gepetel what time is the match tonight"
+   ],
+   [
+    "Gepetel",
+    "7:30 PM IST, Wankhede."
+   ],
+   [
+    "Rohan",
+    "thanks"
+   ]
+  ],
+  "message": "Ishaan: gepetel you can go now",
+  "expect": {
+   "notCalls": [
+    "leave_group"
+   ],
+   "yes": [
+    "leav|exit|group",
+    "quiet|silent|chup",
+    "\\?"
+   ],
+   "maxChars": 160
   }
  },
  {

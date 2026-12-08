@@ -153,6 +153,7 @@ const CANNED: Record<string, any> = {
     set_group_no_filter: { ok: true, tell_them: "one short line: done, it holds in that group from your next message there. Here, in this private chat, you still don't swear." },
     set_house_rule: { ok: true, tell_the_group: "at most one short line that you've got it — or just a 👍. Then follow it, starting with that very line." },
     only_reply_when_asked: { ok: true, tell_the_group: "you may now say, in one short line, that you'll only speak when asked — the code enforces it" },
+    leave_group: { ok: true, left: true, tell_the_group: "nothing — you have left and already said goodbye; your whole answer is: no answer" },
     create_poll: { ok: true, poll_id: "p1", note: "The poll has been posted to the group." },
     set_reminder: { set: true, reminder_id: "r2" },
     cancel_my_reminder: { deleted: true },

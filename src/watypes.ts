@@ -99,6 +99,10 @@ export type WaProvider = {
     // A document someone sent, fetched on demand (wa-gateway keeps the bytes on
     // WhatsApp until asked). Absent: the provider can't.
     fetchDocument?(mediaId: string): Promise<{ data: Buffer; mimetype: string } | null>;
+    // Leave a group the number is in (GEP-198). `notMember`: WhatsApp says he
+    // is not in it (any more), which for a leave is as good as done. Absent:
+    // the provider can't, and the leave_group tool is not offered.
+    leaveGroup?(groupId: string): Promise<{ ok: true } | { ok: false; notMember: boolean; error: string }>;
 };
 
 export const EMPTY_EVENTS: WaEvents = { groups: [], contacts: [], polls: [], messages: [] };
