@@ -3497,15 +3497,11 @@
   },
   "history": [
    [
-    "Karan",
-    "Arjun is on sponsorships now, he sends pitch emails to brands every day"
-   ],
-   [
     "Meera",
-    "nice, we need numbers on that"
+    "we need numbers on sponsorships before the event"
    ]
   ],
-  "message": "Karan: @Gepetel assign Tanvi the event poster and Rohit the venue booking. And ask Arjun which brands he has messaged, get a list from him with status, keep appending to it and when I ask you, tell me where things stand",
+  "message": "Karan: @Gepetel Arjun handles sponsorships now, every day he sends pitch emails to brands. Assign Tanvi the event poster and Rohit the venue booking. And ask Arjun which brands he has messaged, get a list from him with status, keep appending to it and when I ask you, tell me where things stand",
   "expect": {
    "callsAny": [
     "create_action_item",
