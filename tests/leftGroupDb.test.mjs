@@ -168,6 +168,22 @@ test("update_reminder with a new time starts the hold afresh", { skip }, async (
   assert.equal(row.due_date.getTime(), when.getTime());
 });
 
+// GEP-217: the gateway saying plainly "not a member" is proof, not an
+// unreadable roster — the one-off is dropped at once, not held for a day.
+const notMember = async () => ({ participants: [], name: "", notMember: true });
+test("'not a member' from the gateway: a one-off is dropped, a recurring one moves on, nothing sent", { skip }, async () => {
+  await reminder(LEFT, "GONE-ONCE");
+  await reminder(LEFT, "GONE-WEEKLY", { recurrence: "weekly" });
+  const sent = [];
+  await m.fireDueReminders(async (to) => { sent.push(to); return true; }, undefined, notMember);
+  assert.deepEqual(sent, []);
+  assert.equal(await db.collection("reminders").findOne({ chat_id: LEFT, title: "GONE-ONCE" }), null, "dropped, not held");
+  const weekly = await db.collection("reminders").findOne({ chat_id: LEFT, title: "GONE-WEEKLY" });
+  assert.ok(weekly.due_date > new Date());
+  assert.equal(weekly.held_from ?? null, null);
+  assert.equal(await flag(LEFT), false);
+});
+
 test("without a roster check the flag stands: no reminder", { skip }, async () => {
   await reminder(LEFT, "NO-CHECK");
   const sent = [];
@@ -196,4 +212,25 @@ test("no scheduled post in a group he has left (the roster confirms it); the tas
   const now = await m.runScheduledTaskNow(t.task_id, deps, { admin: true });
   assert.equal(now.sent, false);
   assert.deepEqual(sent, []);
+});
+
+test("'not a member' from the gateway pauses the scheduled task (not skipped forever)", { skip }, async () => {
+  const t = await m.createScheduledTask({
+    chat_id: LEFT, kind: "poll", payload: { question: "Lunch?", options: ["Pizza", "Sushi"] },
+    hour_local: 9, days_of_week: "weekdays",
+  }, { admin: true });
+  await db.collection("scheduledtasks").updateOne({ task_id: t.task_id }, { $set: { createdAt: new Date("2020-01-01T00:00:00Z") } });
+  const sent = [];
+  const alerts = [];
+  const deps = {
+    sendMessage: async (to, msg) => { sent.push({ to, msg }); return "id"; },
+    sendPoll: async (to) => { sent.push({ to }); return "id"; },
+    checkGroup: notMember,
+    alertPaused: async (info) => { alerts.push(info); },
+  };
+  const r = await m.fireDueScheduledTasks(deps, new Date("2026-02-04T07:00:00Z"));
+  assert.equal(r.fired, 0);
+  assert.deepEqual(sent, []);
+  assert.equal((await db.collection("scheduledtasks").findOne({ task_id: t.task_id })).active, false);
+  assert.equal(alerts.length, 1);
 });

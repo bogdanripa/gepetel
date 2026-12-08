@@ -84,7 +84,10 @@ export type WaProvider = {
     // render as tags. When it can't, callers keep names as names — a body full of
     // `@40712345678` that never turns into a tag is worse than "George".
     supportsMentions(): boolean;
-    getGroupInfo(groupId: string): Promise<{ participants: string[]; name: string } | null>;
+    // A group's roster and name. null: it could not be read (inconclusive).
+    // `notMember: true` (empty roster): the provider says plainly the number is
+    // not in the group (GEP-217) — the one answer that proves absence by itself.
+    getGroupInfo(groupId: string): Promise<GroupInfo | null>;
     // Resolves to the sent message's id when the provider reports one, else true;
     // false on failure. Both success shapes are truthy, so callers that only check
     // for success are unaffected — the id lets a reply quoting Gepetel be resolved.
@@ -104,5 +107,7 @@ export type WaProvider = {
     // the provider can't, and the leave_group tool is not offered.
     leaveGroup?(groupId: string): Promise<{ ok: true } | { ok: false; notMember: boolean; error: string }>;
 };
+
+export type GroupInfo = { participants: string[]; name: string; notMember?: boolean };
 
 export const EMPTY_EVENTS: WaEvents = { groups: [], contacts: [], polls: [], messages: [] };

@@ -2454,9 +2454,10 @@ export type ScheduledTaskDeps = {
     // Off by default, so a test double or an older gateway never sees raw numbers.
     supportsMentions?: boolean;
     // Fresh roster for a group, or null when it can't be read (wa.getGroupInfo
-    // returns null on any gateway error, including a group that is gone — so
-    // null is deliberately inconclusive, never proof of absence).
-    checkGroup: (chatId: string) => Promise<{ participants: string[]; name?: string } | null>;
+    // returns null on any gateway error, so null is deliberately inconclusive,
+    // never proof of absence). `notMember: true` is the exception: the gateway
+    // said plainly he is not in the group (GEP-217), and that is proof.
+    checkGroup: (chatId: string) => Promise<{ participants: string[]; name?: string; notMember?: boolean } | null>;
     // Operator alert for an auto-pause. Must never throw; failures are swallowed here too.
     alertPaused?: (info: { task: any; group: any; reason: string }) => Promise<any>;
 };
@@ -2477,12 +2478,13 @@ async function deliverScheduledTask(t: any, deps: ScheduledTaskDeps, opts: { req
         // gateway hiccup once paused every task at once. Ask again before pausing.
         let info: any = null;
         try { info = await deps.checkGroup(t.chat_id); } catch (e) { info = null; }
-        if (!info || !Array.isArray(info.participants) || info.participants.length === 0) {
+        const notMember = info?.notMember === true;
+        if (!notMember && (!info || !Array.isArray(info.participants) || info.participants.length === 0)) {
             // Couldn't read the roster (error, timeout, empty): inconclusive. Leave
             // the task active and let the next tick retry.
             return { sent: false, reason: "group-check-failed" };
         }
-        const botIn = u.rosterHasBot(info.participants);
+        const botIn = !notMember && u.rosterHasBot(info.participants);
         if (botIn) {
             // Self-heal: we are in the group after all.
             await setBotPresent(t.chat_id, true);
@@ -3233,11 +3235,13 @@ function nextFutureOccurrence(from: Date, recurrence: string): Date {
 // (or there is no way to ask, and the flag stands). false: the roster has him,
 // and the flag is corrected. null: the roster could not be read — nothing is
 // sent, and the caller decides how long to keep asking. A null or empty roster is inconclusive, never proof of absence
-// (the same rule deliverScheduledTask follows).
-async function confirmedGone(chatId: string, checkGroup?: (chatId: string) => Promise<{ participants: string[] } | null>): Promise<boolean | null> {
+// (the same rule deliverScheduledTask follows) — unless the gateway said plainly
+// he is not a member (`notMember`, GEP-217), which is.
+async function confirmedGone(chatId: string, checkGroup?: (chatId: string) => Promise<{ participants: string[]; notMember?: boolean } | null>): Promise<boolean | null> {
     if (!checkGroup) return true;
     let info: any = null;
     try { info = await checkGroup(chatId); } catch { info = null; }
+    if (info?.notMember === true) return true;
     if (!info || !Array.isArray(info.participants) || info.participants.length === 0) return null;
     if (u.rosterHasBot(info.participants)) { await setBotPresent(chatId, true); return false; }
     return true;
@@ -3257,7 +3261,7 @@ async function fireDueReminders(
     // Fresh roster for a group, or null when it can't be read — the same
     // contract as ScheduledTaskDeps.checkGroup. Without it the cached
     // botPresent flag is taken at its word.
-    checkGroup?: (chatId: string) => Promise<{ participants: string[] } | null>,
+    checkGroup?: (chatId: string) => Promise<{ participants: string[]; notMember?: boolean } | null>,
 ) {
     const due = await Reminder.find({ due_date: { $lte: new Date() } }).sort({ due_date: 1 }).limit(100);
     let fired = 0;
