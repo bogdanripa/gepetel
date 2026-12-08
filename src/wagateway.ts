@@ -406,9 +406,25 @@ async function fetchDocument(mediaId: string): Promise<{ data: Buffer; mimetype:
     }
 }
 
+/** Leave a group (POST /groups/:id/leave, GEP-207). 404 is the gateway's
+ *  "not a member of this group": as good as left. Anything else is a failure
+ *  the caller must not report as a leave. */
+async function leaveGroup(groupId: string): Promise<{ ok: true } | { ok: false; notMember: boolean; error: string }> {
+    if (!/^[\d-]{10,31}@g\.us$/.test(groupId)) return { ok: false, notMember: false, error: `not a group id: ${groupId}` };
+    try {
+        const res = await axios.post(`${baseUrl()}/groups/${groupId}/leave`, {}, { headers: headers(), timeout: 30_000 });
+        if (res.data?.left === true) return { ok: true };
+        return { ok: false, notMember: false, error: `unexpected answer: ${JSON.stringify(res.data).slice(0, 200)}` };
+    } catch (e: any) {
+        const status = e?.response?.status;
+        return { ok: false, notMember: status === 404, error: `${status || ""} ${describeError(e)}`.trim() };
+    }
+}
+
 const provider: WaProvider = {
     name: "wa-gateway",
     fetchDocument,
+    leaveGroup,
     observesPollVotes: true,
     supportsMentions,
     getGroupInfo,

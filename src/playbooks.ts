@@ -36,7 +36,7 @@ const CHORES = new Set([
     "check_back_later", "track_plan", "follow_for_them", "set_check_ins", "stop_writing_to_them",
     "contact_creator", "connect_computer", "computer_status",
     // a group's bookkeeping
-    "remember_fact", "list_memories", "search_memory", "delete_memory", "set_member_name", "only_reply_when_asked",
+    "remember_fact", "list_memories", "search_memory", "delete_memory", "set_member_name", "only_reply_when_asked", "leave_group",
 ]);
 /** In a group, one real step is enough: how the group splits a bill, runs a
  *  poll or keeps its ledger is learned from a single tool call. */

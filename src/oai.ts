@@ -34,6 +34,7 @@ import voice from "./voice.js";
 import { setReminderList, listAsks, type SkippedNowItem } from "./reminderList.js";
 import vm from "./voiceMinutes.js";
 import { PLACE_ANSWER_RULE, cleanQuestion, withAnswerLine } from "./placeAnswer.js";
+import { leaveOnRequest } from "./leaveGroup.js";
 
 const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -1310,9 +1311,9 @@ function scheduledDeps() {
 // change under us. `get_poll_results` is the only conditional one so far: it is
 // offered only when the provider actually delivers votes, otherwise Gepetel would
 // report "0 votes" on a poll people had answered.
-function groupTools(): OpenAI.Responses.Tool[] {
+function groupTools(canLeave: boolean = wa.canLeaveGroups()): OpenAI.Responses.Tool[] {
   const base = wa.observesPollVotes() ? ALL_TOOLS : ALL_TOOLS.filter(t => (t as any).name !== "get_poll_results");
-  return [...base, GROUP_SCHEDULE_LIST_TOOL, ONLY_WHEN_ASKED_TOOL, HOUSE_RULE_TOOL, GROUP_LOCATION_TOOL, LOOK_TOOL, ...MCP_GROUP_TOOLS];
+  return [...base, GROUP_SCHEDULE_LIST_TOOL, ONLY_WHEN_ASKED_TOOL, ...(canLeave ? [LEAVE_GROUP_TOOL] : []), HOUSE_RULE_TOOL, GROUP_LOCATION_TOOL, LOOK_TOOL, ...MCP_GROUP_TOOLS];
 }
 
 // How a group tells him to behave, kept (mongo.setHouseRule). Being told the
@@ -1408,6 +1409,27 @@ const ONLY_WHEN_ASKED_TOOL: any = {
   name: "only_reply_when_asked",
   description: "Call this when you commit to speaking only when asked in THIS group — because the group pushed back on you, or a member told you to keep quiet unless addressed and you agree. From then on, for about a day, the code ignores everything except @-mentions of you and replies to your messages. Call it BEFORE you say you will stay quiet; never promise silence without calling it.",
   parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
+  strict: false
+};
+
+// Leaving THIS group when a member plainly asks him to (GEP-198). Like
+// only_reply_when_asked, the chat is the webhook's, never the model's; the
+// only argument is the goodbye, which the handler sends BEFORE leaving
+// (leaveGroup.ts has the order and why). Offered only when the WhatsApp
+// provider can leave (wa.canLeaveGroups) — otherwise the prompt's fallback
+// ("an admin can remove me") is the honest answer.
+const LEAVE_GROUP_TOOL: any = {
+  type: "function",
+  name: "leave_group",
+  description: "Leave THIS group for good. Call it only when a member plainly and seriously asks you to leave / exit / get out, or asks others to remove you. Not for jokes, hypotheticals, \"be quiet\" / \"stop\" (that is only_reply_when_asked), or grumbling. The code sends your goodbye line first, then leaves; after this you say nothing more here.",
+  parameters: {
+    type: "object",
+    properties: {
+      goodbye: { type: "string", description: "ONE short goodbye line in the group's language, e.g. \"Sorry for the noise — leaving now. Add me back any time.\" It is the last thing you say in this group." },
+    },
+    required: ["goodbye"],
+    additionalProperties: false,
+  },
   strict: false
 };
 
@@ -2950,7 +2972,10 @@ async function groupReplyBehindWall(
   // The live turn for this chat, if the caller opened one. Messages that arrive
   // while this runs are folded in through it (see turn.ts).
   turn: import("./turn.js").Turn | null = null
-): Promise<{ answer: string; responseId: string; consumedMessages: { from: string; text: string; timestamp?: Date }[]; }> {
+): Promise<{ answer: string; responseId: string; consumedMessages: { from: string; text: string; timestamp?: Date }[]; leftGroup?: boolean }> {
+  // Set once leave_group has taken him out: from then on nothing in this turn
+  // may reach the group (see leaveGroup.ts and the caller in app.ts).
+  let leftGroup = false;
   let consumedMessages: { from: string; text: string; timestamp?: Date }[] = [];
 
   // The services connected to THIS group, as hosted MCP tools. Resolved per
@@ -3057,7 +3082,20 @@ async function groupReplyBehindWall(
       args.chat_id = chatId;
       console.log(`Tool call: ${name} with args: ${JSON.stringify(args)}`);
       let result: any;
-      if (name === "set_member_name") {
+      if (leftGroup) {
+        // Gone already: a poll or a message now would fail, or worse succeed
+        // and flip botPresent back on.
+        result = { error: "You have left this group. Do nothing more here; your whole answer is: no answer" };
+      } else if (name === "leave_group") {
+        const r = await leaveOnRequest(chatId, String(args.goodbye || ""), {
+          setAskedOnly: (c) => m.setAskedOnly(c),
+          say: (c, t) => say.sayAndRemember(c, t),
+          leave: (c) => wa.leaveGroup(c),
+          setBotPresent: (c, v) => m.setBotPresent(c, v),
+        });
+        if (r.left) { leftGroup = true; if (turn) turn.leftGroup = true; }
+        result = r.result;
+      } else if (name === "set_member_name") {
         result = await m.setMemberName(chatId, args.member_label, args.name, !!args.self_declared);
       } else if (name === "remember_fact") {
         // This group's notes, scanned like any note (memory.ts).
@@ -3171,6 +3209,7 @@ async function groupReplyBehindWall(
       return result;
     },
   });
+  if (leftGroup) return { answer: "", responseId: done.responseId, consumedMessages, leftGroup: true };
   // How this group does things, looked back at once it's sent (playbooks.ts).
   void ways.afterTurn(r => client.responses.create(r), chatId, message, withoutCurrent(history, message, true), groupTracer, done.answer);
   return { answer: done.answer, responseId: done.responseId, consumedMessages };
@@ -3482,7 +3521,7 @@ export function replayKit(): { group: any[]; dm: any[]; dmGroups: any[] } {
   // SCHEDULE_TOOLS (send_message_now, create_scheduled_task, …) are offered in
   // every real 1:1 reply; without them a case about posting to a group could
   // only ever answer "I can't post from here" (GEP-169).
-  return { dmGroups: [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL], group: groupTools().filter((t: any) => t?.type === "function"), dm: [CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, LOOK_TOOL, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS, ...SCHEDULE_TOOLS].filter((t: any) => t?.type === "function") };
+  return { dmGroups: [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL], group: groupTools(true).filter((t: any) => t?.type === "function"), dm: [CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, LOOK_TOOL, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS, ...SCHEDULE_TOOLS].filter((t: any) => t?.type === "function") };
 }
 
 export default { readAttachedFile, replayKit, verifyBusinessPhone, generateCallLimitMessage, generateCallsExtendedConfirmation, completeMcpOAuth, startReconnect, failedAgain, generateNameDayNote, mcpContextForGroup, generateReply, goalCheck, decideFollowUp, answersFollowUp, generateCapabilityNudge, firstNameOf, dmHelperTools, generateGroupGreeting, generateGroupReply, getImageDescription, readDocument, shouldRespondToGroup, detectPushback, generateGossip, generateDailyLimitMessage, generateGrowthOpener, generateOutreachFollowUp, generateFollowUp, summariseOutreach, generatePaymentGroupMessage, generatePaymentDmConfirmation, transcribeVoice, generateScheduledContent };

@@ -398,7 +398,7 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
         : null;
     const timezone = groupZone ? groupZone.timezone : u.inferTimezone([chatId]);
 
-    let reply: {answer: string; responseId: string; waits?: string; consumedMessages?: {from: string; text: string; timestamp?: Date}[]};
+    let reply: {answer: string; responseId: string; waits?: string; leftGroup?: boolean; consumedMessages?: {from: string; text: string; timestamp?: Date}[]};
     const {numberOfParticipants} = await m.newMessage(chatId, author, text, wa.getGroupInfo, groupName);
     // If they are asking about something said out loud, it becomes words before
     // the history is read — otherwise this reply sees "a voice message" and
@@ -498,6 +498,16 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
         return;
     }
     stopWaiting();
+    // He left this group on request (leave_group, GEP-198): the goodbye has
+    // gone out and botPresent is false. Nothing more — no answer, no reaction,
+    // no reply count: any successful send here would flip botPresent back to
+    // true (say.ts confirmBotPresent) and undo the leave.
+    if (isGroupMessage && (reply.leftGroup || turn.leftGroup)) {
+        console.log(`Left ${chatId}: nothing more is sent there this turn.`);
+        await m.logInteraction({ chatId, groupName, isGroup: true, author, incoming, action: "left-group", reply: "" });
+        turns.delivered(chatId);
+        return;
+    }
     // In groups Gepetel may still decide there's nothing to add; in a 1:1 he always replies.
     if (isGroupMessage && reply.answer.toLowerCase().includes("no answer")) {
         console.log("No reply generated.");
