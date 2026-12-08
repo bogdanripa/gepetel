@@ -1060,6 +1060,8 @@ async function connectMcp(args: any, ctx: { requesterChatId: string }, author: s
 async function announceConnector(chatId: string, label: string, who: string, tools: { name: string; description: string }[]) {
   // A private connector needs no announcement: the person is told in the 1:1.
   if (!u.isGroupChatId(chatId)) return;
+  // Nor in a group he has left (GEP-209): the person is told in their reply.
+  if (await m.botLeftGroup(chatId).catch(() => false)) return;
   try {
     const group: any = await m.getGroupByChatId(chatId);
     const members = u.stripBot(group?.participants || []);
@@ -2064,7 +2066,7 @@ async function generateReply(
         const gone = await m.removeMcpConnector(args.connector_id, { requesterChatId: userId });
         // Disconnected from a 1:1: the group saw the service arrive, so it
         // hears that it's gone, and from whom. Best effort, never undone.
-        if (gone.is_group) {
+        if (gone.is_group && !(await m.botLeftGroup(gone.chat_id).catch(() => false))) {
           try {
             const group: any = await m.getGroupByChatId(gone.chat_id);
             const language = u.inferLanguage(u.stripBot(group?.participants || []));
