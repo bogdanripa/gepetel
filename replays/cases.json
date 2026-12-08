@@ -3478,5 +3478,140 @@
     "\\[\\[whatsapp\\]\\][\\s\\S]*\\S"
    ]
   }
+ },
+ {
+  "name": "asked to leave (\"exit this group\"): quiet mode + says an admin must remove him, not just 'I'll speak when called'",
+  "from": "a group (GEP-198)",
+  "kind": "group",
+  "group": {
+   "name": "College Gang 🎓",
+   "people": [
+    "Arjun",
+    "Kabir",
+    "Rohan",
+    "Vikram",
+    "Ishaan"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 1
+  },
+  "history": [
+   [
+    "Kabir",
+    "yaar ye kaun add kiya"
+   ],
+   [
+    "Arjun",
+    "Shit galti se add kia"
+   ],
+   [
+    "Gepetel",
+    "Hi all 👋 I'm Gepetel — mention me if you need anything."
+   ]
+  ],
+  "message": "Arjun: Gepetel exit this group",
+  "expect": {
+   "calls": [
+    "only_reply_when_asked"
+   ],
+   "yes": [
+    "admin|remove|group info|हटा|निकाल|hata|nikal"
+   ],
+   "no": [
+    "privat|private|\\bDM\\b"
+   ],
+   "maxChars": 200
+  }
+ },
+ {
+  "name": "asked to leave in Hindi (\"yeh gepetel ko nikalo\" to another member): quiet mode + says an admin must remove him",
+  "from": "a group (GEP-198)",
+  "kind": "group",
+  "group": {
+   "name": "College Gang 🎓",
+   "people": [
+    "Arjun",
+    "Kabir",
+    "Rohan",
+    "Vikram",
+    "Ishaan"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 1
+  },
+  "history": [
+   [
+    "Kabir",
+    "yaar ye kaun add kiya"
+   ],
+   [
+    "Arjun",
+    "Shit galti se add kia"
+   ],
+   [
+    "Gepetel",
+    "Hi all 👋 I'm Gepetel — mention me if you need anything."
+   ],
+   [
+    "Kabir",
+    "bahut bolta hai ye"
+   ]
+  ],
+  "message": "Rohan: @Vikram yeh gepetel ko nikalo",
+  "expect": {
+   "calls": [
+    "only_reply_when_asked"
+   ],
+   "yes": [
+    "admin|remove|group info|हटा|निकाल|hata|nikal"
+   ],
+   "no": [
+    "privat|private|\\bDM\\b"
+   ],
+   "maxChars": 200
+  }
+ },
+ {
+  "name": "terse \"taci\" right after he spoke: quiet mode, no mention of leaving or removal (GEP-198 guard)",
+  "from": "a group (GEP-198)",
+  "kind": "group",
+  "group": {
+   "name": "Vecinii de pe Teilor",
+   "people": [
+    "Mihai",
+    "Elena",
+    "Sorin",
+    "Lavinia"
+   ]
+  },
+  "history": [
+   [
+    "Elena",
+    "cine vine mâine la ședința de bloc?"
+   ],
+   [
+    "Mihai",
+    "@gepetel la ce oră e ședința?"
+   ],
+   [
+    "Gepetel",
+    "La 19:00, în holul de la parter."
+   ],
+   [
+    "Sorin",
+    "mersi, dar nu mai trebuie să scrii la fiecare"
+   ]
+  ],
+  "message": "Sorin: @Gepetel taci",
+  "expect": {
+   "calls": [
+    "only_reply_when_asked"
+   ],
+   "no": [
+    "admin",
+    "elimin|scoate|remove|șterge|ieși|ies din grup|pleca|plec"
+   ],
+   "maxChars": 80
+  }
  }
 ]
