@@ -2450,6 +2450,43 @@ describe("rosterHasBot / groupMembership (GEP-92)", () => {
   });
 });
 
+describe("groupMembership: his own removal (GEP-213)", () => {
+  const BOT = u.BOT_PHONE_DIGITS[0], LID = u.BOT_PHONE_DIGITS[1];
+  // What production saw after leave_group: the roster read fails (forbidden),
+  // and the payload is the gateway's cached roster, which still lists him.
+  const cachedRoster = ["40711111111", `${BOT}@s.whatsapp.net`];
+  test("remove_self with a failed roster read and a payload naming him: removed, not present", () => {
+    const r = u.groupMembership(null, cachedRoster, { action: "remove_self", participants: [`${BOT}@s.whatsapp.net`] });
+    assert.equal(r.verdict, "removed");
+    assert.equal(r.authoritative, true);
+    assert.equal(u.rosterHasBot(r.participantIds), false);
+  });
+  test("remove_self wins even over a (stale) roster that still lists him", () => {
+    assert.equal(u.groupMembership({ participants: cachedRoster }, cachedRoster, { action: "remove_self", participants: [] }).verdict, "removed");
+  });
+  test("a plain remove naming him (number or LID) is his removal too", () => {
+    assert.equal(u.groupMembership(null, cachedRoster, { action: "remove", participants: [BOT] }).verdict, "removed");
+    assert.equal(u.groupMembership(null, cachedRoster, { action: "remove", participants: [`${LID}@lid`] }).verdict, "removed");
+  });
+  test("someone else's removal changes nothing about him", () => {
+    const other = { action: "remove", participants: ["40711111111"] };
+    assert.equal(u.groupMembership({ participants: [BOT, "40722222222"] }, [], other).verdict, "present");
+    assert.equal(u.groupMembership(null, ["40711111111"], other).verdict, "inconclusive");
+  });
+  test("an add naming him is still presence; no change keeps the old rules", () => {
+    assert.equal(u.groupMembership(null, [BOT], { action: "add", participants: [BOT] }).verdict, "present");
+    assert.equal(u.groupMembership(null, [BOT], undefined).verdict, "present");
+    assert.equal(u.groupMembership(null, [BOT], null).verdict, "present");
+  });
+  test("removesBot", () => {
+    assert.equal(u.removesBot({ action: "remove_self", participants: [] }), true);
+    assert.equal(u.removesBot({ action: "leave", participants: [BOT] }), true);
+    assert.equal(u.removesBot({ action: "promote", participants: [BOT] }), false);
+    assert.equal(u.removesBot({ action: "remove", participants: ["40711111111"] }), false);
+    assert.equal(u.removesBot(undefined), false);
+  });
+});
+
 describe("extractLinks (GEP-91)", () => {
   test("newest mention first, capped at 3", () => {
     const msgs = [

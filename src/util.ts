@@ -1574,12 +1574,31 @@ export function rosterHasBot(ids: unknown[] | null | undefined): boolean {
 // can't be read we fall back to the event payload's ids — which list only the
 // members the event is about, so a payload without him is NOT proof he left:
 // "inconclusive", and the botPresent flag is left as it was (GEP-92).
-export function groupMembership(info: { participants?: unknown[] } | null | undefined, payload: unknown[]):
+//
+// The event's own `change` outranks both (GEP-213). A removal that names him —
+// wa-gateway's "remove_self", or a "remove"/"leave" listing his number — is the
+// removal itself, and authoritative. It has to be checked first: after a
+// removal the roster can no longer be read, and the payload then falls back to
+// the roster the gateway had cached a moment before, which still lists him, so
+// the payload test below read his own removal as "present".
+export function groupMembership(info: { participants?: unknown[] } | null | undefined, payload: unknown[],
+    change?: { action?: string; participants?: unknown[] } | null):
     { participantIds: string[]; authoritative: boolean; verdict: "present" | "removed" | "inconclusive" } {
+    if (removesBot(change)) {
+        const roster = info && Array.isArray(info.participants) && info.participants.length > 0 ? info.participants : [];
+        return { participantIds: stripBot(roster.map(id => String(id))), authoritative: true, verdict: "removed" };
+    }
     const authoritative = !!info && Array.isArray(info.participants) && info.participants.length > 0;
     const participantIds = (authoritative ? info!.participants! : (Array.isArray(payload) ? payload : [])).map(id => String(id));
     const verdict = rosterHasBot(participantIds) ? "present" : (authoritative ? "removed" : "inconclusive");
     return { participantIds, authoritative, verdict };
+}
+// Is this group change his own removal? "remove_self" is wa-gateway's name for
+// exactly that; a plain "remove" (or "leave") counts when it lists his number.
+export function removesBot(change?: { action?: string; participants?: unknown[] } | null): boolean {
+    const action = String(change?.action || "");
+    if (action === "remove_self") return true;
+    return (action === "remove" || action === "leave") && rosterHasBot(change?.participants);
 }
 // The dialable WhatsApp number people add to a group to invite Gepetel.
 export const BOT_PHONE_DISPLAY = "+40750271099";
@@ -2380,7 +2399,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     activeHoursFromHistogram, pickSendHourUTC, computeNextUnpromptedAt,
     UNPROMPTED_COOLDOWN_MS, UNPROMPTED_WINDOW_MS, foldName, addressedNames, unknownAddressedName, withinWindow, UNPROMPTED_WATCH_MESSAGES, UNPROMPTED_WATCH_MS, inUnpromptedCooldown, unpromptedWatchOpen, unpromptedWatchExhausted, parsePushbackVerdict,
     CONTINUATION_WINDOW_MS, replyGateDecision, answersHisQuestion, reactionOnly, looksReadOnlyTool, ASKED_ONLY_MS, askedOnlyUntil, isAskedOnly,
-    BOT_PHONE_DIGITS, BOT_PHONE_DISPLAY, rosterHasBot, groupMembership, stripBot, phoneDigits, isParticipant, firstName, shouldGreetGroup, REJOIN_SILENCE_MS,
+    BOT_PHONE_DIGITS, BOT_PHONE_DISPLAY, rosterHasBot, groupMembership, removesBot, stripBot, phoneDigits, isParticipant, firstName, shouldGreetGroup, REJOIN_SILENCE_MS,
     CREATOR_NAME, isOutOfCredits, outOfCreditsMessage, OUT_OF_CREDITS_NOTE, dmLimitMessage, dmUnlimited, memoryArgsBrief,
     splitBill, nextOccurrence, htmlToText, parseSince, timeAgo, formatQuotedContext, formatReaction,
     splitEvenly, computeBalances, settleUp, formatAmount, currencyForRegion, convertBook,
