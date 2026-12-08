@@ -641,14 +641,15 @@ async function handleGroupEvents(groups: WaGroupEvent[]): Promise<boolean> {
         // Authoritative roster + name + whether Gepetel is currently a member.
         let info: any = null;
         try { info = await wa.getGroupInfo(chatId); } catch (e) { console.error("getGroupInfo failed:", e); }
-        const ms = u.groupMembership(info, (group.participants || []).map((p: any) => p.id));
+        const ms = u.groupMembership(info, (group.participants || []).map((p: any) => p.id), group.change);
         const participantIds = ms.participantIds;
         const resolvedName = (info && info.name) || group.name || existing?.name || "";
 
         switch (ms.verdict) {
             case "removed":
-                // An authoritative roster without him: he was removed — remember
-                // it so the next add greets again.
+                // His own removal (remove_self, GEP-213), or an authoritative
+                // roster without him: remember it so the next add greets again
+                // and nothing scheduled is posted there.
                 if (existing) await m.setBotPresent(chatId, false);
                 console.log(`Gepetel is no longer a member of ${chatId}.`);
                 continue;
