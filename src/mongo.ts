@@ -217,6 +217,10 @@ const RemindersSchema = new mongoose.Schema({
     // Taken by one run while it is being delivered (fireDueReminders), so two
     // runs a moment apart can't both send it — or both ring the phone.
     claimed_at: { type: Date, default: null },
+    // A one-off reminder in a group he is marked as having left, whose roster
+    // could not be read: the time it was first due. It is put back an hour at
+    // a time and dropped once this is more than a day ago (GEP-209).
+    held_from: { type: Date, default: null },
 });
 
 const ActionItemSchema = new mongoose.Schema({
@@ -520,7 +524,9 @@ toolFunctions.update_reminder = async ({chat_id, reminder_id, title, due_date, i
     const reminder = await Reminder.findOne({chat_id, reminder_id});
     if (!reminder) throw new Error(`Reminder id ${reminder_id} not found`);
     if (title) reminder.title = title;
-    if (due_date) reminder.due_date = due_date;
+    // A new time starts afresh: a day's grace held on an unreadable roster
+    // (GEP-209) counts from this time, not the old one.
+    if (due_date) { reminder.due_date = due_date; (reminder as any).held_from = null; }
     if (is_individual !== undefined) reminder.is_individual = is_individual;     // can now be set to false
     if (phone_number !== undefined) reminder.phone_number = phone_number;        // only touch when provided
     if (reminder.is_individual === false) reminder.phone_number = null;          // group reminder needs no number
@@ -3212,13 +3218,21 @@ async function alertMissedTasks(candidates: any[], now: Date): Promise<number> {
 // A reminder is only deleted once it has been delivered successfully, so a
 // failed send is retried on the next run instead of being silently dropped.
 const REMINDER_CLAIM_MS = 2 * 60_000;
-// The group's name for a reminder's log entry; "" when it is not a group or the
-// lookup fails. Never throws: a throw in fireDueReminders' success branch would
-// skip the delete/re-arm and the reminder would go out again a minute later.
+// A one-off group reminder held on an unreadable roster (GEP-209): asked about
+// again this often, and given up on this long after it was first due.
+const REMINDER_HOLD_RETRY_MS = 60 * 60_000;
+const REMINDER_HOLD_MAX_MS = 24 * 60 * 60_000;
+// A recurring reminder's next occurrence after now.
+function nextFutureOccurrence(from: Date, recurrence: string): Date {
+    let next = u.nextOccurrence(from, recurrence as any);
+    const now = new Date();
+    while (next <= now) next = u.nextOccurrence(next, recurrence as any);
+    return next;
+}
 // Is he really out of a group the flag says he left? true: the roster says so
 // (or there is no way to ask, and the flag stands). false: the roster has him,
-// and the flag is corrected. null: the roster could not be read — decide
-// nothing. A null or empty roster is inconclusive, never proof of absence
+// and the flag is corrected. null: the roster could not be read — nothing is
+// sent, and the caller decides how long to keep asking. A null or empty roster is inconclusive, never proof of absence
 // (the same rule deliverScheduledTask follows).
 async function confirmedGone(chatId: string, checkGroup?: (chatId: string) => Promise<{ participants: string[] } | null>): Promise<boolean | null> {
     if (!checkGroup) return true;
@@ -3229,6 +3243,9 @@ async function confirmedGone(chatId: string, checkGroup?: (chatId: string) => Pr
     return true;
 }
 
+// The group's name for a reminder's log entry; "" when it is not a group or the
+// lookup fails. Never throws: a throw in fireDueReminders' success branch would
+// skip the delete/re-arm and the reminder would go out again a minute later.
 async function reminderGroupName(chatId: string): Promise<string> {
     if (!u.isGroupChatId(chatId)) return "";
     try { return (await Group.findOne({ chatId }, { name: 1 }).lean() as any)?.name || ""; }
@@ -3267,17 +3284,36 @@ async function fireDueReminders(
         if (to === reminder.chat_id && await botLeftGroup(to)) {
             const gone = await confirmedGone(to, checkGroup);
             if (gone === null) {
-                // Inconclusive: the claim lapses and it is tried again.
-                console.log(`Reminder ${reminder._id}: ${to} is marked as left and the roster could not be read — held, not sent.`);
+                // Inconclusive — and after a real leave that is the usual
+                // answer: wa-gateway drops a group's cached roster when he is
+                // removed, so the lookup fails from then on. Nothing is sent,
+                // and the row never stays due: left due, it would come back
+                // every time its claim lapsed and sit at the head of the
+                // capped queue, where enough of them starve every other
+                // reminder, private ones included.
+                if (reminder.recurrence) {
+                    // The next firing asks again.
+                    const next = nextFutureOccurrence(reminder.due_date, reminder.recurrence);
+                    await Reminder.updateOne({ _id: reminder._id }, { $set: { due_date: next, claimed_at: null } });
+                    console.log(`Reminder ${reminder._id}: ${to} is marked as left and the roster could not be read — not sent, moved to its next time.`);
+                } else {
+                    const original = (reminder as any).held_from || reminder.due_date;
+                    if (Date.now() - original.getTime() > REMINDER_HOLD_MAX_MS) {
+                        await reminder.deleteOne();
+                        console.log(`Reminder ${reminder._id}: ${to} is marked as left and the roster has not been readable for a day — dropped.`);
+                    } else {
+                        await Reminder.updateOne({ _id: reminder._id },
+                            { $set: { due_date: new Date(Date.now() + REMINDER_HOLD_RETRY_MS), held_from: original, claimed_at: null } });
+                        console.log(`Reminder ${reminder._id}: ${to} is marked as left and the roster could not be read — not sent, asked again in an hour.`);
+                    }
+                }
                 continue;
             }
             if (gone) {
                 // Not kept for a re-add: by then it is stale. A recurring one
                 // moves on to its next time, so it carries on if he is added back.
                 if (reminder.recurrence) {
-                    let next = u.nextOccurrence(reminder.due_date, reminder.recurrence as any);
-                    const now = new Date();
-                    while (next <= now) next = u.nextOccurrence(next, reminder.recurrence as any);
+                    const next = nextFutureOccurrence(reminder.due_date, reminder.recurrence);
                     await Reminder.updateOne({ _id: reminder._id }, { $set: { due_date: next, claimed_at: null } });
                 } else {
                     await reminder.deleteOne();

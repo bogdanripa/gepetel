@@ -96,16 +96,76 @@ test("a stale flag: the roster has him, so the reminder goes and the flag is put
   assert.equal(await flag(LEFT), true);
 });
 
-test("an unreadable roster decides nothing: not sent, not dropped", { skip }, async () => {
-  await reminder(LEFT, "HELD");
+// After a real leave an unreadable roster is the usual answer, not an edge
+// case: wa-gateway drops the group's cached roster when he is removed, so the
+// lookup fails from then on. Nothing goes out, and the row never stays due.
+const unreadable = [async () => null, async () => { throw new Error("gateway down"); }, async () => ({ participants: [] })];
+const isDue = async (chat_id, title) => (await db.collection("reminders").findOne({ chat_id, title })).due_date <= new Date();
+
+test("an unreadable roster: nothing is sent, and a one-off is asked about again in an hour", { skip }, async () => {
   const sent = [];
-  for (const check of [async () => null, async () => { throw new Error("gateway down"); }, async () => ({ participants: [] })]) {
-    await db.collection("reminders").updateOne({ chat_id: LEFT, title: "HELD" }, { $set: { claimed_at: null } });
+  for (const check of unreadable) {
+    await db.collection("reminders").deleteMany({ chat_id: LEFT });
+    await reminder(LEFT, "HELD");
     await m.fireDueReminders(async (to) => { sent.push(to); return true; }, undefined, check);
+    const row = await db.collection("reminders").findOne({ chat_id: LEFT, title: "HELD" });
+    assert.ok(row, "kept for now");
+    assert.ok(row.due_date > new Date(Date.now() + 55 * 60_000), "out of the due queue for about an hour");
+    assert.equal(row.held_from.getTime(), past.getTime(), "remembers when it was first due");
+    assert.equal(row.claimed_at, null);
+    // Asked again later, the original time is kept, not the pushed-back one.
+    await db.collection("reminders").updateOne({ _id: row._id }, { $set: { due_date: past } });
+    await m.fireDueReminders(async (to) => { sent.push(to); return true; }, undefined, check);
+    assert.equal((await db.collection("reminders").findOne({ _id: row._id })).held_from.getTime(), past.getTime());
   }
   assert.deepEqual(sent, []);
-  assert.ok(await db.collection("reminders").findOne({ chat_id: LEFT, title: "HELD" }));
   assert.equal(await flag(LEFT), false);
+});
+
+test("an unreadable roster: a one-off first due over a day ago is dropped", { skip }, async () => {
+  const dayAgo = new Date(Date.now() - 25 * 3600_000);
+  await reminder(LEFT, "STALE-HELD", { held_from: dayAgo });
+  await reminder(LEFT, "OLD-NEVER-HELD", { due_date: dayAgo });
+  const sent = [];
+  await m.fireDueReminders(async (to) => { sent.push(to); return true; }, undefined, async () => null);
+  assert.deepEqual(sent, []);
+  assert.equal(await db.collection("reminders").countDocuments({ chat_id: LEFT }), 0);
+});
+
+test("an unreadable roster: a recurring one moves to its next time", { skip }, async () => {
+  await reminder(LEFT, "DAILY", { recurrence: "daily" });
+  const sent = [];
+  await m.fireDueReminders(async (to) => { sent.push(to); return true; }, undefined, async () => null);
+  assert.deepEqual(sent, []);
+  assert.equal(await isDue(LEFT, "DAILY"), false);
+  assert.equal((await db.collection("reminders").findOne({ chat_id: LEFT, title: "DAILY" })).claimed_at, null);
+});
+
+test("held reminders cannot crowd out others: past 100 of them, a private one still fires", { skip }, async () => {
+  // 120 group reminders in the left group, all due before the private one, so
+  // the first tick (capped at 100) is all of them; none may still be due after.
+  const rows = Array.from({ length: 120 }, (_, i) => ({
+    chat_id: LEFT, title: `HELD-${i}`, due_date: new Date(past.getTime() - (120 - i) * 1000),
+    is_individual: false, claimed_at: null, recurrence: i % 2 ? "weekly" : null,
+  }));
+  await db.collection("reminders").insertMany(rows);
+  await reminder(IN, "PRIVATE-ELSEWHERE", { is_individual: true, phone_number: `+${MEMBER}` });
+  const sent = [];
+  const send = async (to, msg) => { sent.push({ to, msg }); return true; };
+  await m.fireDueReminders(send, undefined, async () => null);
+  await m.fireDueReminders(send, undefined, async () => null);
+  assert.deepEqual(sent, [{ to: MEMBER, msg: "⏰ Reminder: PRIVATE-ELSEWHERE" }]);
+  assert.equal(await db.collection("reminders").countDocuments({ chat_id: LEFT, due_date: { $lte: new Date() } }), 0);
+  assert.equal(await db.collection("reminders").countDocuments({ chat_id: LEFT }), 120, "held, not dropped");
+});
+
+test("update_reminder with a new time starts the hold afresh", { skip }, async () => {
+  await reminder(LEFT, "MOVED", { reminder_id: "r-moved", held_from: new Date(Date.now() - 23 * 3600_000) });
+  const when = new Date(Date.now() + 3600_000);
+  await m.toolFunctions.update_reminder({ chat_id: LEFT, reminder_id: "r-moved", due_date: when });
+  const row = await db.collection("reminders").findOne({ chat_id: LEFT, reminder_id: "r-moved" });
+  assert.equal(row.held_from, null);
+  assert.equal(row.due_date.getTime(), when.getTime());
 });
 
 test("without a roster check the flag stands: no reminder", { skip }, async () => {
