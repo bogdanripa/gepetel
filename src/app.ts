@@ -1565,10 +1565,15 @@ const applyPaymentExtension: express.RequestHandler = async (req, res) => {
         const memberName = (await m.getPersonName(userId)) || "Someone";
 
         // Announce in the group (don't reset messagesSinceLastSend — not a reactive reply).
-        const groupMsg = await oai.generatePaymentGroupMessage(memberName, newLimit, language, timezone);
-        await sayAndRemember(groupId, groupMsg.answer);
-        await m.recordGroupAnnouncement(groupId, groupMsg.answer);
-        await m.logInteraction({ chatId: groupId, groupName, isGroup: true, author: "", incoming: "(payment callback)", action: "replied", reply: groupMsg.answer });
+        // Not in a group he has left (GEP-209): the payer still hears it below.
+        if (await m.botLeftGroup(groupId)) {
+            console.log(`Payment for ${groupId}: he is no longer in the group — no announcement there.`);
+        } else {
+            const groupMsg = await oai.generatePaymentGroupMessage(memberName, newLimit, language, timezone);
+            await sayAndRemember(groupId, groupMsg.answer);
+            await m.recordGroupAnnouncement(groupId, groupMsg.answer);
+            await m.logInteraction({ chatId: groupId, groupName, isGroup: true, author: "", incoming: "(payment callback)", action: "replied", reply: groupMsg.answer });
+        }
 
         // Confirm to the paying user via DM, continuing their conversation thread.
         const dmGroup: any = await m.getGroupByChatId(userId);
@@ -1655,6 +1660,12 @@ app.post('/api/send', async (req, res) => {
     const group: any = await m.getGroupByChatId(groupId);
     if (!group) {
         res.status(404).json({ error: 'group_not_found' });
+        return;
+    }
+    // Nor one he has left (GEP-209): the send would fail at the gateway, or
+    // land after a re-add before anyone was greeted.
+    if (group.botPresent === false) {
+        res.status(409).json({ error: 'not_in_group' });
         return;
     }
 

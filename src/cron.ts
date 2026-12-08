@@ -231,7 +231,10 @@ export async function fireReminders(): Promise<{ due: number; fired: number }> {
     firingReminders = true;
     try {
         return await m.fireDueReminders(sayAndRemember,
-            (chatId, what) => voice.callThem(chatId, what, { remaining: c => vm.remaining(c) }));
+            (chatId, what) => voice.callThem(chatId, what, { remaining: c => vm.remaining(c) }),
+            // A group he has left gets no reminder (GEP-209); the roster is
+            // asked before one is dropped on the strength of the flag alone.
+            chatId => wa.getGroupInfo(chatId));
     } finally { firingReminders = false; }
 }
 
