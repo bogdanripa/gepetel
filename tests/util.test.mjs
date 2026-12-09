@@ -47,6 +47,23 @@ describe("normalizeMentions / isMentioned", () => {
     assert.equal(u.isMentioned("telegepetelish"), false);          // word-boundary, not substring
     assert.equal(u.isMentioned(""), false);
   });
+
+  // GEP-219: elongated and vocative calls wake him; the name glued to other letters does not.
+  test("isMentioned wakes on elongated and vocative forms", () => {
+    for (const t of ["Gepeteeeeeel ajută mă", "Gepetele, ce faci?", "Gepetelule, ajută-mă", "GEPETEL!",
+                     "gepetelll?", "Geeepetel help", "Gepeteleee", "Gepetelulee", "GEPETELE!!", "GEPETEEEL!",
+                     "Gepettel", "@Gepeteeel salut"]) {
+      assert.equal(u.isMentioned(t), true, t);
+    }
+    for (const t of ["telegepetelish", "gepetelescu", "Gepetelistan", "gepetelx", "agepetel",
+                     "no mention here", "", "Gepetelului", "Gepetelul"]) {
+      assert.equal(u.isMentioned(t), false, t);
+    }
+  });
+
+  test("addressedToSomeoneElse is false when he is named in the vocative", () => {
+    assert.equal(u.addressedToSomeoneElse("@Dan Gepetele, zi-i și lui"), false);
+  });
 });
 
 describe("cleanWhatsAppText", () => {

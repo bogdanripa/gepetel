@@ -28,8 +28,17 @@ export function normalizeMentions(text: string): string {
 }
 
 // Treat any mention of his name as a wake word — with or without the "@".
+//
+// People call him the way they call a person: drawn out ("Gepeteeeeel ajută
+// mă", Genezio TEAM 2026-12-08, missed and left silent) and in the Romanian
+// vocative ("Gepetele", "Gepetelule"). Runs of a repeated letter are collapsed
+// first, case-insensitively — "Gepetel" has no double letters, so the plain
+// name is unchanged — then the name, optionally with a vocative ending, must
+// still stand as a whole word: "gepetelescu" or "telegepetelish" are not him.
+// Third-person forms ("Gepetelului") talk about him, not to him, and stay out.
 export function isMentioned(text: string): boolean {
-    return /\bgepetel\b/i.test(normalizeMentions(text || ""));
+    const collapsed = normalizeMentions(text || "").replace(/(\p{L})\1+/giu, "$1");
+    return /\bgepetel(?:e|ule)?\b/i.test(collapsed);
 }
 
 // --- Outbound text cleanup (WhatsApp has no markdown links, uses *bold*) ---
