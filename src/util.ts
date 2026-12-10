@@ -1758,7 +1758,10 @@ export function dmUnlimited(chatId: string, env: Record<string, string | undefin
 
 // A group member Gepetel knows by name: the digits of their number and the name
 // as it was learned (a WhatsApp profile name, so often a full name).
-export type NamedMember = { phone: string; name: string };
+// `aliases` are other labels the model may have used for the same person —
+// their Member-xxx handle, once they have a real name (GEP-224): a reminder
+// written while they were nameless still names them by the handle.
+export type NamedMember = { phone: string; name: string; aliases?: string[] };
 
 // One outbound group message in its two forms.
 //   sent     — what goes to WhatsApp: every named member becomes `@<digits>`,
@@ -1790,10 +1793,18 @@ export type TaggedText = { sent: string; mentions: string[]; archived: string };
 //     "Anastasia", and nothing is touched inside an email address.
 //   • A tag already written as `@<digits>` is kept, and declared, if it's a
 //     member's number.
+//   • An alias (a Member-xxx handle) counts as a whole, with or without `@`,
+//     and only with its exact capitalisation — it is never an ordinary word.
+//     It is not split into tokens. It tags the member, so `archived` shows
+//     their real name, not the handle.
 export function tagMembers(text: string, members: NamedMember[]): TaggedText {
     const body = String(text || "");
     const clean = (members || [])
-        .map(m => ({ phone: phoneDigits(m.phone), name: String(m.name || "").trim().replace(/\s+/g, " ") }))
+        .map(m => ({
+            phone: phoneDigits(m.phone),
+            name: String(m.name || "").trim().replace(/\s+/g, " "),
+            aliases: (m.aliases || []).map(a => String(a || "").trim()).filter(Boolean),
+        }))
         .filter(m => m.phone && m.name);
     if (!body || !clean.length) return { sent: body, mentions: [], archived: body };
 
@@ -1809,10 +1820,11 @@ export function tagMembers(text: string, members: NamedMember[]): TaggedText {
         }
     }
 
-    type Candidate = { needle: string; member: typeof clean[number] };
+    type Candidate = { needle: string; member: typeof clean[number]; exact?: boolean };
     const candidates: Candidate[] = [];
     for (const m of clean) {
         if (hasLetter(m.name)) candidates.push({ needle: m.name, member: m });
+        for (const a of new Set(m.aliases)) if (a !== m.name) candidates.push({ needle: a, member: m, exact: true });
         for (const tok of new Set(m.name.split(" "))) {
             if (!hasLetter(tok) || tok === m.name) continue;
             if (tokenOwners.get(tok.toLowerCase())!.size !== 1) continue;   // ambiguous
@@ -1844,6 +1856,7 @@ export function tagMembers(text: string, members: NamedMember[]): TaggedText {
         const re = new RegExp(`(?<![\\p{L}\\p{N}_@])(@?)${esc(c.needle)}(?![\\p{L}\\p{N}_@])`, "giu");
         out = out.replace(re, (whole, at) => {
             const written = whole.slice(at.length);
+            if (c.exact) return written === c.needle ? slot(c.member) : whole;
             if (!at) {
                 // Bare: exact capitalisation, and long enough to be a name, not a word.
                 if (written !== c.needle || c.needle.length < 3) return whole;
@@ -1866,6 +1879,58 @@ export function tagMembers(text: string, members: NamedMember[]): TaggedText {
         mentions,
         archived: expand(s => `@${s.name}`),
     };
+}
+
+// The last line of defence on the way out of a group (GEP-224): a Member-xxx
+// handle is an internal pseudonym and means nothing to the people reading.
+// Whatever tagMembers could not turn into a real tag is removed — a missing
+// word is better than a pseudonym — and what was removed is returned so the
+// caller can log it (the handle only; never a number, never the text).
+// A dangling "and" is left as it is, on purpose: the warning is what gets the
+// cause fixed, not a prettier sentence.
+//
+// `only`, when given, limits the scrub to those handles: the archived copy
+// legitimately reads "@Member-xxx" for a nameless member who WAS tagged.
+export function scrubHandles(text: string, only?: string[]): { text: string; removed: string[] } {
+    const body = String(text || "");
+    if (only && !only.length) return { text: body, removed: [] };
+    const re = /(?<![\p{L}\p{N}_@-])@?Member-[0-9a-z]{3}(?![\p{L}\p{N}_-])/gu;
+    const removed: string[] = [];
+    // Only the lines a handle was removed from are tidied; everything else,
+    // including indentation, is left exactly as it was written.
+    const lines = body.split("\n").map(line => {
+        let hit = false;
+        const stripped = line.replace(re, whole => {
+            const h = whole.replace(/^@/, "");
+            if (only && !only.includes(h)) return whole;
+            hit = true;
+            if (!removed.includes(h)) removed.push(h);
+            return "";
+        });
+        if (!hit) return line;
+        const indent = (line.match(/^[ \t]*/) || [""])[0];
+        const rest = stripped.slice(indent.length)
+            .replace(/[ \t]{2,}/g, " ")
+            .replace(/[ \t]+([,.;:!?])/g, "$1")
+            .trim();
+        return rest ? indent + rest : "";
+    });
+    if (!removed.length) return { text: body, removed };
+    const tidy = lines.join("\n");
+    return { text: tidy, removed };
+}
+
+// scrubHandles over an outgoing group message, logging what had to be removed
+// — chat id and handles only. Whatever is left in `sent` was not tagged; the
+// same handles go from `archived`, so the model reads back what the group got.
+// Private chats never carry handles to scrub, and are returned untouched.
+export function scrubTagged(chatId: string, tagged: TaggedText): TaggedText {
+    if (!isGroupChatId(chatId)) return tagged;
+    const sent = scrubHandles(tagged.sent);
+    if (!sent.removed.length) return tagged;
+    const archived = scrubHandles(tagged.archived, sent.removed);
+    console.warn(`[handles] ${chatId} left untagged: ${sent.removed.join(", ")}`);
+    return { sent: sent.text, mentions: tagged.mentions, archived: archived.text };
 }
 
 // --- MCP connector helpers (pure) ---
@@ -2438,7 +2503,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     splitBill, nextOccurrence, htmlToText, parseSince, timeAgo, formatQuotedContext, formatReaction,
     splitEvenly, computeBalances, settleUp, formatAmount, currencyForRegion, convertBook,
     localParts, isTaskDue, isTaskMissed, CATCHUP_HOURS, normalizeDaysOfWeek, normalizeDaysOfMonth, describeSchedule, weeksBetween, WORKDAYS,
-    TASK_KINDS, MAX_POLL_OPTIONS, validateTaskPayload, attributeToScheduler, postKey, DUPLICATE_POST_WINDOW_MS, isValidLocalDate, tagMembers,
+    TASK_KINDS, MAX_POLL_OPTIONS, validateTaskPayload, attributeToScheduler, postKey, DUPLICATE_POST_WINDOW_MS, isValidLocalDate, tagMembers, scrubHandles, scrubTagged,
     parseJsonRpcResponse, mcpServerLabel, hostOf, normalizeHeaders, redactSecrets,
     resourceMetadataUrlFrom, protectedResourceMetadataUrls, authServerMetadataUrls, preRegisteredClient,
     connectorSetupMessage, connectorConnectedMessage, connectorFailedMessage, connectorRemovedMessage,

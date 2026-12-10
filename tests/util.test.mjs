@@ -1191,6 +1191,96 @@ describe("gapMarker / humanGap", () => {
   });
 });
 
+describe("Member-xxx handles on the way out (GEP-224)", () => {
+  // Fictitious numbers; the handles are whatever anonymousHandle makes of them.
+  const NINE = "40700001783", RYAN = "40700009805", W90 = "40700001477";
+  const h = (p) => u.anonymousHandle(p);
+  // As getNamedMembers now offers them: a real name plus the handle as an
+  // alias; a nameless or placeholder-named member under the handle alone.
+  const members = [
+    { phone: NINE, name: h(NINE) },
+    { phone: RYAN, name: "Ryan", aliases: [h(RYAN)] },
+    { phone: W90, name: h(W90) },
+  ];
+
+  test("a named member is still tagged by the handle a reminder was written with; archive shows the name", () => {
+    const r = u.tagMembers(`Decoration led by ${h(RYAN)} today`, members);
+    assert.equal(r.sent, `Decoration led by @${RYAN} today`);
+    assert.deepEqual(r.mentions, [RYAN]);
+    assert.equal(r.archived, "Decoration led by @Ryan today");
+    assert.equal(u.tagMembers(`led by @${h(RYAN)}`, members).archived, "led by @Ryan");
+  });
+
+  test("the real case, bare and with @: both handles become tags", () => {
+    for (const at of ["", "@"]) {
+      const r = u.tagMembers(`Internal decoration led by ${at}${h(NINE)} and ${at}${h(W90)}`, members);
+      assert.equal(r.sent, `Internal decoration led by @${NINE} and @${W90}`);
+      assert.deepEqual(r.mentions, [NINE, W90]);
+      assert.equal(u.scrubHandles(r.sent).removed.length, 0);
+    }
+  });
+
+  test("a handle is matched case-sensitively and as a whole word only", () => {
+    const r1 = u.tagMembers(`led by ${h(RYAN).replace("Member", "member")}`, members);
+    assert.deepEqual(r1.mentions, []);
+    const r2 = u.tagMembers(`led by ${h(RYAN)}z`, members);
+    assert.deepEqual(r2.mentions, []);
+    // ...and scrubHandles leaves those look-alikes alone too.
+    assert.deepEqual(u.scrubHandles(`led by ${h(RYAN).replace("Member", "member")}`).removed, []);
+    assert.deepEqual(u.scrubHandles(`led by ${h(RYAN)}z`).removed, []);
+  });
+
+  test("a handle that matches nobody is scrubbed: a missing word, not a pseudonym", () => {
+    const only = [{ phone: W90, name: h(W90) }];
+    const t = u.tagMembers(`Internal decoration led by ${h(NINE)} and @${h(W90)}`, only);
+    const s = u.scrubHandles(t.sent);
+    assert.equal(s.text, `Internal decoration led by and @${W90}`);
+    assert.deepEqual(s.removed, [h(NINE)]);
+    // The archive keeps the tagged member's label; only the untaggable handle goes.
+    const a = u.scrubHandles(t.archived, s.removed);
+    assert.equal(a.text, `Internal decoration led by and @${h(W90)}`);
+    assert.deepEqual(a.removed, [h(NINE)]);
+  });
+
+  test("scrubbing tidies spacing and punctuation, only on the lines it touched", () => {
+    const s = u.scrubHandles(`Thanks @Member-abc, see you.\n  indented  line\nMember-abc will lead.`);
+    assert.equal(s.text, "Thanks, see you.\n  indented  line\nwill lead.");
+    assert.deepEqual(s.removed, ["Member-abc"]);
+    assert.deepEqual(u.scrubHandles("no handles here  at all").removed, []);
+    assert.equal(u.scrubHandles("no handles here  at all").text, "no handles here  at all");
+  });
+
+  test("scrubTagged scrubs groups and logs handles only; private chats untouched", () => {
+    const tagged = { sent: "hi Member-abc", mentions: [], archived: "hi Member-abc" };
+    const warn = console.warn; const lines = [];
+    console.warn = (...a) => lines.push(a.join(" "));
+    try {
+      const g = u.scrubTagged("120363000000000001@g.us", tagged);
+      assert.equal(g.sent, "hi");
+      assert.equal(g.archived, "hi");
+      assert.deepEqual(lines, ["[handles] 120363000000000001@g.us left untagged: Member-abc"]);
+      assert.equal(u.scrubTagged("40700000000@s.whatsapp.net", tagged), tagged);
+    } finally { console.warn = warn; }
+  });
+
+  test("scrubTagged keeps a tagged nameless member's handle in the archive", () => {
+    const only = [{ phone: W90, name: h(W90) }];
+    const warn = console.warn; console.warn = () => {};
+    try {
+      const g = u.scrubTagged("120363000000000001@g.us", u.tagMembers(`led by ${h(NINE)} and ${h(W90)}`, only));
+      assert.equal(g.sent, `led by and @${W90}`);
+      assert.deepEqual(g.mentions, [W90]);
+      assert.equal(g.archived, `led by and @${h(W90)}`);
+    } finally { console.warn = warn; }
+  });
+
+  test("text with no handles is unchanged by tagMembers + scrub", () => {
+    const r = u.tagMembers("Nothing to see here.", members);
+    assert.equal(r.sent, "Nothing to see here.");
+    assert.equal(u.scrubHandles(r.sent).text, "Nothing to see here.");
+  });
+});
+
 describe("tagMembers (names → real WhatsApp tags on the way out)", () => {
   const GEORGE = { phone: "40711111111", name: "C  A  George" };   // as WhatsApp stores it: odd spacing
   const ANA = { phone: "40722222222", name: "Ana Popescu" };

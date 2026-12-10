@@ -673,7 +673,9 @@ toolFunctions.get_poll_results = async ({chat_id, poll_id}: {chat_id: string; po
     const members = u.stripBot(group?.participants || []).map((p: any) => u.phoneDigits(p)).filter(Boolean);
     const people = await Person.find({}).lean();
     const nameOf = new Map<string, string>();
-    for (const p of people) nameOf.set(u.phoneDigits(p.phoneNumber), p.name);
+    // A placeholder "name" is often the person's own number (GEP-224): it must
+    // not reach the model, so it counts as no name.
+    for (const p of people) if (p.name && !u.isPlaceholderName(p.name)) nameOf.set(u.phoneDigits(p.phoneNumber), p.name);
 
     // One person can pick several options in a multi-select, so count distinct
     // voters rather than summing the per-option counts.
@@ -1029,21 +1031,31 @@ async function setMemberName(chatId: string, label: string, name: string, selfDe
 }
 
 // Group members by number AND name — the two halves tagMembers needs to turn a
-// name in an outgoing message into a real tag. Only people known by name, and
+// name in an outgoing message into a real tag. Every member of the group,
 // never Gepetel himself.
+//
+// A member is reachable by their real name AND by their Member-xxx handle
+// (GEP-224): a reminder written while they were nameless names them by the
+// handle, and fires days after they got a name. A placeholder "name" (a phone
+// number, a lone letter) counts as no name — it would put a number in front of
+// the model, and tagMembers could not tag it anyway.
 async function getNamedMembers(chatId: string): Promise<NamedMember[]> {
     const group: any = await Group.findOne({ chatId }).lean();
     if (!group || !Array.isArray(group.participants)) return [];
     const wanted = new Set(u.stripBot(group.participants).map((p: any) => u.phoneDigits(p)));
     const people = await Person.find({}).lean();
-    const out: NamedMember[] = [];
-    const named = new Set<string>();
+    const nameOf = new Map<string, string>();
     for (const p of people) {
         const phone = u.phoneDigits(p.phoneNumber);
-        if (wanted.has(phone) && p.name) { out.push({ phone, name: p.name }); named.add(phone); }
+        if (wanted.has(phone) && p.name && !u.isPlaceholderName(p.name)) nameOf.set(phone, p.name);
     }
-    // The nameless are addressable too, by the handle their messages carry.
-    for (const phone of wanted) if (!named.has(phone)) out.push({ phone, name: u.anonymousHandle(phone) });
+    const out: NamedMember[] = [];
+    for (const phone of wanted) {
+        if (!phone) continue;
+        const handle = u.anonymousHandle(phone);
+        const name = nameOf.get(phone);
+        out.push(name ? { phone, name, aliases: [handle] } : { phone, name: handle });
+    }
     return out;
 }
 
@@ -2080,7 +2092,9 @@ async function resolveMentionNames(text: string): Promise<string> {
     if (!tags.length) return body;
     const people = await Person.find({}).lean();
     const nameOf = new Map<string, string>();
-    for (const p of people) nameOf.set(u.phoneDigits(p.phoneNumber), p.name);
+    // A placeholder "name" is often the person's own number (GEP-224): it must
+    // not reach the model, so it counts as no name.
+    for (const p of people) if (p.name && !u.isPlaceholderName(p.name)) nameOf.set(u.phoneDigits(p.phoneNumber), p.name);
     let out = body;
     for (const tag of tags) {
         const name = nameOf.get(u.phoneDigits(tag));
@@ -2569,9 +2583,10 @@ async function deliverScheduledTask(t: any, deps: ScheduledTaskDeps, opts: { req
         const body = u.attributeToScheduler(t.kind, text, creditByNumber ? viaPhone : via);
         // Anyone named in the text becomes a real tag where the gateway renders
         // them; the archived copy keeps full names.
-        const tagged = deps.supportsMentions
+        // Then no Member-xxx handle left over reaches the group (GEP-224).
+        const tagged = u.scrubTagged(t.chat_id, deps.supportsMentions
             ? u.tagMembers(body, members)
-            : { sent: body, mentions: [], archived: body };
+            : { sent: body, mentions: [], archived: body });
         try {
             sentId = await deps.sendMessage(t.chat_id, tagged.sent, tagged.mentions);
             if (!sentId) throw new Error("send failed");

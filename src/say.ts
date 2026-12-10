@@ -52,9 +52,11 @@ export async function sayAndRemember(chatId: string, text: string, opts: { openW
         }
     }
     const isGroup = u.isGroupChatId(chatId);
-    const tagged = (isGroup && wa.supportsMentions())
+    // Then no Member-xxx handle left over reaches the group (GEP-224) — this is
+    // also the reminders path (cron.ts → fireDueReminders).
+    const tagged = u.scrubTagged(chatId, (isGroup && wa.supportsMentions())
         ? u.tagMembers(text, await m.getNamedMembers(chatId))
-        : { sent: text, mentions: [] as string[], archived: text };
+        : { sent: text, mentions: [] as string[], archived: text });
     const sentId = await wa.sendWhatsAppMessage(chatId, tagged.sent, tagged.mentions);
     // archiveNote: what he must know when he reads this line back later, kept
     // out of what was sent (the out-of-credits line, app.ts).
