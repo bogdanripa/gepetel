@@ -902,8 +902,11 @@ async function handleIncomingMessage(message: WaIncomingMessage) {
     // a name learned from the conversation (setMemberName); failing that, a
     // stable handle rather than nothing — an empty label makes a person
     // impossible to refer to, and a number must never reach the model.
-    const author = message.fromName
-        || (await m.getPersonName(message.from).catch(() => null))
+    // A placeholder "name" — often the person's own number (GEP-224) — counts
+    // as none.
+    const realName = (n: string | null | undefined) => (n && !u.isPlaceholderName(n)) ? n : "";
+    const author = realName(message.fromName)
+        || realName(await m.getPersonName(message.from).catch(() => null))
         || u.anonymousHandle(message.from);
 
     // Normalise before anything stores or reads this: the bot's own tag becomes

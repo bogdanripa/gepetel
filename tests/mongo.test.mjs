@@ -1702,6 +1702,42 @@ describe("mention names", { skip }, () => {
   });
 });
 
+// GEP-224: a stored "name" that is just a number must not reach the model, and
+// a member stays taggable by the handle a reminder was written with after they
+// get a real name.
+describe("placeholder names and handles (GEP-224)", { skip }, () => {
+  const NUM = "40799778801", NAMED = "40799778802", BARE = "40799778803";
+  before(async () => {
+    if (skip) return;
+    await db.collection("people").insertMany([
+      { phoneNumber: NUM, name: NUM },
+      { phoneNumber: NAMED, name: "Ryan" },
+    ]);
+  });
+  after(async () => {
+    if (skip) return;
+    await db.collection("people").deleteMany({ phoneNumber: { $in: [NUM, NAMED, BARE] } });
+  });
+
+  test("resolveMentionNames gives the handle, not a number stored as a name", async () => {
+    const out = await m.resolveMentionNames(`@${NUM} vii?`);
+    assert.equal(out, `@${u.anonymousHandle(NUM)} vii?`);
+    assert.doesNotMatch(out, /\d{7,}/);
+  });
+
+  test("getNamedMembers: real name with the handle as alias; placeholder and nameless by handle", async () => {
+    await m.setParticipants(GID, [NUM, NAMED, BARE]);
+    const got = await m.getNamedMembers(GID);
+    const by = Object.fromEntries(got.map(x => [x.phone, x]));
+    assert.deepEqual(by[NAMED], { phone: NAMED, name: "Ryan", aliases: [u.anonymousHandle(NAMED)] });
+    assert.deepEqual(by[NUM], { phone: NUM, name: u.anonymousHandle(NUM) });
+    assert.deepEqual(by[BARE], { phone: BARE, name: u.anonymousHandle(BARE) });
+    const r = u.tagMembers(`led by ${u.anonymousHandle(NUM)} and ${u.anonymousHandle(NAMED)}`, got);
+    assert.equal(r.sent, `led by @${NUM} and @${NAMED}`);
+    assert.equal(r.archived, `led by @${u.anonymousHandle(NUM)} and @Ryan`);
+  });
+});
+
 describe("shared expenses (the group tab)", { skip }, () => {
   const G = "120363000000000031@g.us";
   beforeEach(async () => { if (!skip) await db.collection("expenses").deleteMany({ chat_id: G }); });
