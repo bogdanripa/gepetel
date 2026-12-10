@@ -61,6 +61,21 @@ describe("normalizeMentions / isMentioned", () => {
     }
   });
 
+  // GEP-223: one letter substituted (g/j start) wakes him; dropped, inserted, two off or glued does not.
+  test("isMentioned wakes on one-letter near-misses of his name", () => {
+    for (const t of ["Gepetal find shops nearby that sell this stuff at lower cost in pune",
+                     "gepetal?", "GEPETIL!", "Jepetel help", "jepetel", "Gepatel salut", "Gepetaaal",
+                     "Gepettal", "Gepetale, ajută-mă", "@Gepetal salut", "gepetek", "Gepetalule"]) {
+      assert.equal(u.isMentioned(t), true, t);
+    }
+    for (const t of ["Gepeto", "Geppetto", "Gepetl", "Ghepetel", "Repetel", "Gepetalescu", "agepetal",
+                     "gepetalx", "Gepetalului", "Gepatal", "repeat", "petele", "pepetel", "gepetal2",
+                     "telegepetelish", "gepetelescu", "Gepetelistan", "gepetelx", "agepetel",
+                     "no mention here", "", "Gepetelului", "Gepetelul"]) {
+      assert.equal(u.isMentioned(t), false, t);
+    }
+  });
+
   test("addressedToSomeoneElse is false when he is named in the vocative", () => {
     assert.equal(u.addressedToSomeoneElse("@Dan Gepetele, zi-i și lui"), false);
   });
