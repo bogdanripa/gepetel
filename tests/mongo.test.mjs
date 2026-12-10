@@ -1738,6 +1738,69 @@ describe("placeholder names and handles (GEP-224)", { skip }, () => {
   });
 });
 
+// GEP-224 B: a handle the stored roster can't place gets one fresh roster read
+// before it is scrubbed — it may be someone who joined after the roster was stored.
+describe("roster refresh before the scrub (GEP-224 B)", { skip }, () => {
+  const G = "120363000000000224@g.us";
+  const BOT = "40750271099", OLD = "40799224001", NEW = "40799224002";
+  const h = (p) => u.anonymousHandle(p);
+  const text = (p) => `Decoration led by ${h(p)}`;
+  beforeEach(async () => { if (!skip) await m.setParticipants(G, [BOT, OLD]); });
+  after(async () => { if (!skip) await db.collection("groups").deleteMany({ chatId: G }); });
+  const quiet = async (fn) => { const w = console.warn; console.warn = () => {}; try { return await fn(); } finally { console.warn = w; } };
+
+  test("a newcomer's handle: roster re-read once, stored, and the handle becomes a tag", async () => {
+    let reads = 0;
+    const refresh = async () => { reads++; return { participants: [BOT, OLD, NEW], name: "g" }; };
+    const r = await m.tagForGroup(G, text(NEW), await m.getNamedMembers(G), refresh);
+    assert.equal(reads, 1);
+    assert.equal(r.sent, `Decoration led by @${NEW}`);
+    assert.deepEqual(r.mentions, [NEW]);
+    assert.deepEqual((await db.collection("groups").findOne({ chatId: G })).participants, [BOT, OLD, NEW]);
+  });
+
+  test("a handle the stored roster already places: no read at all", async () => {
+    let reads = 0;
+    const r = await m.tagForGroup(G, text(OLD), await m.getNamedMembers(G), async () => { reads++; return null; });
+    assert.equal(reads, 0);
+    assert.equal(r.sent, `Decoration led by @${OLD}`);
+  });
+
+  test("still nobody's after the re-read: read once, then scrubbed", async () => {
+    let reads = 0;
+    const r = await quiet(() => m.tagForGroup(G, `${text(NEW)} and ${h("40799224009")}`, [], async () => { reads++; return { participants: [BOT, OLD], name: "g" }; }));
+    assert.equal(reads, 1);
+    assert.equal(r.sent, "Decoration led by and");
+  });
+
+  test("a failed, throwing or doubtful read goes on to the scrub and leaves the roster alone", async () => {
+    for (const refresh of [async () => null, async () => { throw new Error("boom"); },
+                           async () => ({ participants: [], notMember: true }), async () => ({ participants: [OLD, NEW] })]) {
+      const e = console.error; console.error = () => {};
+      let r; try { r = await quiet(() => m.tagForGroup(G, text(NEW), [], refresh)); } finally { console.error = e; }
+      assert.equal(r.sent, "Decoration led by");
+      assert.deepEqual((await db.collection("groups").findOne({ chatId: G })).participants, [BOT, OLD]);
+    }
+  });
+
+  test("the scheduled-task path refreshes through deps.checkGroup", async () => {
+    const t = await m.createScheduledTask({ chat_id: G, kind: "text", payload: { text: text(NEW) },
+      hour_local: 9, days_of_week: "weekdays" }, { admin: true });
+    const sent = [];
+    const d = {
+      supportsMentions: true,
+      sendMessage: async (to, message, mentions) => { sent.push({ message, mentions }); return "wamid.GEP224"; },
+      sendPoll: async () => true,
+      checkGroup: async () => ({ participants: [BOT, OLD, NEW], name: "g" }),
+    };
+    await m.runScheduledTaskNow(t.task_id, d, { admin: true });
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].message, new RegExp(`led by @${NEW}`));
+    assert.deepEqual(sent[0].mentions, [NEW]);
+    await db.collection("scheduledtasks").deleteMany({ chat_id: G });
+  });
+});
+
 describe("shared expenses (the group tab)", { skip }, () => {
   const G = "120363000000000031@g.us";
   beforeEach(async () => { if (!skip) await db.collection("expenses").deleteMany({ chat_id: G }); });

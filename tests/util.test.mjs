@@ -1263,6 +1263,22 @@ describe("Member-xxx handles on the way out (GEP-224)", () => {
     } finally { console.warn = warn; }
   });
 
+  test("untaggedHandles: what still needs a roster refresh after tagging (GEP-224 B)", () => {
+    assert.deepEqual(u.untaggedHandles(`led by @${NINE} and ${h(W90)}`), [h(W90)]);
+    assert.deepEqual(u.untaggedHandles(`led by @${NINE}`), []);
+    assert.deepEqual(u.untaggedHandles(`led by ${h(W90).replace("Member", "member")}`), []);
+  });
+
+  test("refreshedRoster: only a readable roster with Gepetel in it is used", () => {
+    const BOT = "40750271099@s.whatsapp.net";
+    assert.deepEqual(u.refreshedRoster({ participants: [BOT, `${NINE}@s.whatsapp.net`] }), [BOT, `${NINE}@s.whatsapp.net`]);
+    assert.equal(u.refreshedRoster(null), null);                                   // read failed
+    assert.equal(u.refreshedRoster(undefined), null);
+    assert.equal(u.refreshedRoster({ participants: [] }), null);                   // empty: inconclusive
+    assert.equal(u.refreshedRoster({ participants: [], notMember: true }), null);  // he is not in it
+    assert.equal(u.refreshedRoster({ participants: [`${NINE}@s.whatsapp.net`] }), null);  // a roster without him
+  });
+
   test("scrubTagged keeps a tagged nameless member's handle in the archive", () => {
     const only = [{ phone: W90, name: h(W90) }];
     const warn = console.warn; console.warn = () => {};

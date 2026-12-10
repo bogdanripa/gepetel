@@ -1933,6 +1933,24 @@ export function scrubTagged(chatId: string, tagged: TaggedText): TaggedText {
     return { sent: sent.text, mentions: tagged.mentions, archived: archived.text };
 }
 
+// GEP-224 B: the roster refresh before the scrub, its pure half.
+// Does an outgoing group text still carry a Member-xxx handle after tagging?
+// Same pattern as scrubHandles, so the two never disagree about what a handle is.
+export function untaggedHandles(text: string): string[] {
+    return scrubHandles(text).removed;
+}
+
+// What a fresh roster read (wa.getGroupInfo) is good for before a send: the
+// participant ids to store, or null when the answer is not a usable roster —
+// a failed read (null), "not a member", an empty list, or a roster without
+// Gepetel in it. Those are left to the paths that own the presence flag; here a
+// doubtful answer just means "don't re-tag, go on to the scrub".
+export function refreshedRoster(info: { participants?: unknown[]; notMember?: boolean } | null | undefined): string[] | null {
+    if (!info || info.notMember) return null;
+    const ms = groupMembership(info, []);
+    return ms.authoritative && ms.verdict === "present" ? ms.participantIds : null;
+}
+
 // --- MCP connector helpers (pure) ---
 
 // Parse the body of a JSON-RPC exchange over MCP's Streamable HTTP transport.
@@ -2503,7 +2521,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     splitBill, nextOccurrence, htmlToText, parseSince, timeAgo, formatQuotedContext, formatReaction,
     splitEvenly, computeBalances, settleUp, formatAmount, currencyForRegion, convertBook,
     localParts, isTaskDue, isTaskMissed, CATCHUP_HOURS, normalizeDaysOfWeek, normalizeDaysOfMonth, describeSchedule, weeksBetween, WORKDAYS,
-    TASK_KINDS, MAX_POLL_OPTIONS, validateTaskPayload, attributeToScheduler, postKey, DUPLICATE_POST_WINDOW_MS, isValidLocalDate, tagMembers, scrubHandles, scrubTagged,
+    TASK_KINDS, MAX_POLL_OPTIONS, validateTaskPayload, attributeToScheduler, postKey, DUPLICATE_POST_WINDOW_MS, isValidLocalDate, tagMembers, scrubHandles, scrubTagged, untaggedHandles, refreshedRoster,
     parseJsonRpcResponse, mcpServerLabel, hostOf, normalizeHeaders, redactSecrets,
     resourceMetadataUrlFrom, protectedResourceMetadataUrls, authServerMetadataUrls, preRegisteredClient,
     connectorSetupMessage, connectorConnectedMessage, connectorFailedMessage, connectorRemovedMessage,
