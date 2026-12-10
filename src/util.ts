@@ -36,9 +36,34 @@ export function normalizeMentions(text: string): string {
 // name is unchanged — then the name, optionally with a vocative ending, must
 // still stand as a whole word: "gepetelescu" or "telegepetelish" are not him.
 // Third-person forms ("Gepetelului") talk about him, not to him, and stay out.
+//
+// GEP-223: one letter wrong wakes him too. "Gepetal find shops nearby…"
+// (Hydrabrew, 2026-12-09) went silent until the sender answered himself with
+// "@gepetel" — people type his name by ear on a phone keyboard. The rule is
+// deliberately narrow so ordinary words stay out: a whole word whose 7-letter
+// stem differs from "gepetel" in at most one position (substitution only, no
+// inserted or dropped letters), starting with g or j (so "Jepetel" counts and
+// "Repetel" does not), optionally with the same vocative "e"/"ule". "Gepeto" /
+// "Geppetto" — the carpenter in Pinocchio — is a dropped letter and stays out
+// on purpose, as do "Gepetalescu", "Gepetalului" and two letters off.
+const HIS_NAME = "gepetel";
+function nearName(stem: string): boolean {
+    if (stem.length !== HIS_NAME.length || !/^[gj]/.test(stem)) return false;
+    let diff = 0;
+    for (let i = 0; i < HIS_NAME.length; i++) if (stem[i] !== HIS_NAME[i] && ++diff > 1) return false;
+    return true;
+}
 export function isMentioned(text: string): boolean {
     const collapsed = normalizeMentions(text || "").replace(/(\p{L})\1+/giu, "$1");
-    return /\bgepetel(?:e|ule)?\b/i.test(collapsed);
+    if (/\bgepetel(?:e|ule)?\b/i.test(collapsed)) return true;
+    // Whole words only: letters, digits and "_" all join a word, as \b treats
+    // them, so "gepetal2" is not a call any more than "gepetel2" is.
+    for (const word of collapsed.toLowerCase().match(/[\p{L}\p{N}_]+/gu) || []) {
+        if (!/^\p{L}+$/u.test(word)) continue;
+        if (nearName(word) || (word.endsWith("e") && nearName(word.slice(0, -1)))
+            || (word.endsWith("ule") && nearName(word.slice(0, -3)))) return true;
+    }
+    return false;
 }
 
 // --- Outbound text cleanup (WhatsApp has no markdown links, uses *bold*) ---
