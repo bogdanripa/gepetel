@@ -2,7 +2,7 @@ import crypto from "crypto";
 import mongoose from "mongoose";
 import wall from "./wall.js";
 import u from "./util.js";
-import type { NamedMember, GroupZone } from "./util.js";
+import type { NamedMember, TaggedText, GroupZone } from "./util.js";
 import fx from "./fx.js";
 import dedup from "./db/dedup.js";
 import secrets from "./secrets.js";
@@ -2476,6 +2476,37 @@ export type ScheduledTaskDeps = {
     alertPaused?: (info: { task: any; group: any; reason: string }) => Promise<any>;
 };
 
+// An outgoing group text, tagged and scrubbed (GEP-224). `members` null means
+// the gateway can't render tags: nothing is tagged, only the scrub applies.
+//
+// When a Member-xxx handle survives tagging, the roster is read once more
+// (`refresh`, i.e. wa.getGroupInfo) and the text re-tagged: the handle may
+// belong to someone who joined after the roster was last stored. At most once
+// per send; a failed or doubtful read goes straight on to the scrub, so a send
+// is never held up or refused over it.
+async function tagForGroup(
+    chatId: string,
+    text: string,
+    members: NamedMember[] | null,
+    refresh?: (chatId: string) => Promise<{ participants?: unknown[]; name?: string; notMember?: boolean } | null>,
+): Promise<TaggedText> {
+    if (!members) return u.scrubTagged(chatId, { sent: text, mentions: [], archived: text });
+    let tagged = u.tagMembers(text, members);
+    if (refresh && u.isGroupChatId(chatId) && u.untaggedHandles(tagged.sent).length) {
+        try {
+            const info = await refresh(chatId);
+            const roster = u.refreshedRoster(info);
+            if (roster) {
+                await setParticipants(chatId, roster, info?.name || undefined);
+                tagged = u.tagMembers(text, await getNamedMembers(chatId));
+            }
+        } catch (e) {
+            console.error(`[handles] ${chatId} roster refresh failed:`, (e as any)?.message || e);
+        }
+    }
+    return u.scrubTagged(chatId, tagged);
+}
+
 // Post one scheduled task into its group. Shared by the cron and the "run it
 // now" admin action, so both behave identically — including the silence rules
 // described on fireDueScheduledTasks below.
@@ -2584,9 +2615,9 @@ async function deliverScheduledTask(t: any, deps: ScheduledTaskDeps, opts: { req
         // Anyone named in the text becomes a real tag where the gateway renders
         // them; the archived copy keeps full names.
         // Then no Member-xxx handle left over reaches the group (GEP-224).
-        const tagged = u.scrubTagged(t.chat_id, deps.supportsMentions
-            ? u.tagMembers(body, members)
-            : { sent: body, mentions: [], archived: body });
+        // A handle nobody in the stored roster owns gets one fresh roster read
+        // before it is scrubbed (tagForGroup).
+        const tagged = await tagForGroup(t.chat_id, body, deps.supportsMentions ? members : null, deps.checkGroup);
         try {
             sentId = await deps.sendMessage(t.chat_id, tagged.sent, tagged.mentions);
             if (!sentId) throw new Error("send failed");
@@ -3829,6 +3860,7 @@ export default {
     getCachedMessages,
     getKnownMembers,
     getNamedMembers,
+    tagForGroup,
     setMemberName,
     setBotPresent,
     confirmBotPresent,

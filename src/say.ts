@@ -53,10 +53,11 @@ export async function sayAndRemember(chatId: string, text: string, opts: { openW
     }
     const isGroup = u.isGroupChatId(chatId);
     // Then no Member-xxx handle left over reaches the group (GEP-224) — this is
-    // also the reminders path (cron.ts → fireDueReminders).
-    const tagged = u.scrubTagged(chatId, (isGroup && wa.supportsMentions())
-        ? u.tagMembers(text, await m.getNamedMembers(chatId))
-        : { sent: text, mentions: [] as string[], archived: text });
+    // also the reminders path (cron.ts → fireDueReminders). A handle the stored
+    // roster can't place gets one fresh roster read first (m.tagForGroup).
+    const tagged = await m.tagForGroup(chatId, text,
+        (isGroup && wa.supportsMentions()) ? await m.getNamedMembers(chatId) : null,
+        isGroup ? wa.getGroupInfo : undefined);
     const sentId = await wa.sendWhatsAppMessage(chatId, tagged.sent, tagged.mentions);
     // archiveNote: what he must know when he reads this line back later, kept
     // out of what was sent (the out-of-credits line, app.ts).
