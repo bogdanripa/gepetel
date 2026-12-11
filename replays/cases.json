@@ -3927,5 +3927,61 @@
     "remember_fact"
    ]
   }
+ },
+ {
+  "name": "assignment reminder: 'remind them tomorrow' then 'at 10 am' lists each person with their items, not 'bring your assigned items' (GEP-232)",
+  "from": "a society decoration group (GEP-232)",
+  "kind": "group",
+  "group": {
+   "name": "Lakeview Society Diwali",
+   "people": [
+    "Arjun",
+    "Priya",
+    "Sameer",
+    "Neha",
+    "Farhan",
+    "Member-4kq"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 400,
+   "now": "2026-12-10T12:30:00Z"
+  },
+  "history": [
+   [
+    "Arjun",
+    "Diwali decoration shopping, please get these before Saturday:\n1. Marigold torans for the main gate — lead @Sameer\n2. Rangoli colours 2kg + stencils — lead @Neha\n3. Fairy lights, extension cord 10m, cable ties — lead @Member-4kq\n4. Diyas (50) and wicks — lead @Farhan\n5. Paper lanterns for the lobby — lead @Priya"
+   ],
+   [
+    "Priya",
+    "ok noted 👍"
+   ],
+   [
+    "Arjun",
+    "@gepetel Kavya's list is included, I have tagged specific people to get specific items, remind them tomorrow"
+   ],
+   [
+    "Gepetel",
+    "What time tomorrow should I remind them?"
+   ]
+  ],
+  "message": "Arjun: Remind everyone at 10 am",
+  "expect": {
+   "calls": [
+    "create_reminder"
+   ],
+   "argsSay": {
+    "create_reminder": [
+     "Sameer[^\\\\]{0,80}(toran|marigold)|(toran|marigold)[^\\\\]{0,80}Sameer",
+     "Neha[^\\\\]{0,80}rangoli|rangoli[^\\\\]{0,80}Neha",
+     "stencil",
+     "Member-4kq[^\\\\]{0,80}fairy lights|fairy lights[^\\\\]{0,80}Member-4kq",
+     "extension",
+     "cable ties",
+     "Farhan[^\\\\]{0,80}diya|diya[^\\\\]{0,80}Farhan",
+     "wick",
+     "Priya[^\\\\]{0,80}lantern|lantern[^\\\\]{0,80}Priya"
+    ]
+   }
+  }
  }
 ]

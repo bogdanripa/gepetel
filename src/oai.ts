@@ -2716,11 +2716,14 @@ const ALL_TOOLS: OpenAI.Responses.Tool[] = [
   {
     type: "function",
     name: "create_reminder",
-    description: "Add a reminder for the group. Example: @gepetel, remind us to join the meeting tomorrow at 8pm",
+    // GEP-232: the title is all that fires, verbatim. Undescribed, the model
+    // summarised "remind them what each has to bring" into "bring your
+    // assigned items", which tagged nobody and named nothing.
+    description: "Add a reminder for the group. Example: @gepetel, remind us to join the meeting tomorrow at 8pm. The title is exactly what the group will see when it fires, and nothing else is sent with it.",
     parameters: {
       type: "object",
       properties: {
-        title: { type: "string" },
+        title: { type: "string", description: "The whole reminder as it will be posted. If it is about who brings or does what, list EVERY person by name with their own items, one per line (\"Ana: blanket, cups\\nRadu: grill\"), taken from the allocations in the chat or remembered facts — never a summary like \"bring your assigned items\". If you don't know who has what, ask for the list instead of calling this; if it is more than ~20 people, ask whether to send it as one or split it." },
         due_date: { type: "string", format: "date-time" },
         is_individual: { type: "boolean", description: "True if the reminder is just for a user, false if it's for the entire group" },
         phone_number: { type: "string", description: "The phone number of the user to whom the reminder is addressed, in international format (e.g. +40750271099). To be used only if is_individual is true." }
