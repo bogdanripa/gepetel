@@ -768,10 +768,13 @@ async function logInteraction(entry: { chatId: string; groupName?: string; isGro
 // `sinceMs` narrows to the last N milliseconds; omit it for everything retained.
 // Note the Interaction TTL (14 days) is the real ceiling — there is nothing older
 // to find, whatever window is asked for.
+// Ties on createdAt break on _id (GEP-238): two entries logged in the same
+// millisecond otherwise come back in either order. Interaction.create mints the
+// _id in this process, and an ObjectId's counter increases in creation order.
 async function getInteractions(chatId: string, limit = 200, sinceMs?: number | null) {
     const query: any = { chatId };
     if (sinceMs) query.createdAt = { $gte: new Date(Date.now() - sinceMs) };
-    return await Interaction.find(query).sort({ createdAt: -1 }).limit(limit).lean();
+    return await Interaction.find(query).sort({ createdAt: -1, _id: -1 }).limit(limit).lean();
 }
 
 async function setParticipants(chatId: string, participants: string[], name?: string) {

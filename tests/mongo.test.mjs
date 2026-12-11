@@ -399,6 +399,16 @@ describe("interaction review log", { skip }, () => {
     assert.equal(got[0].action, "silent:gate-no"); // newest first
     assert.ok(got[0].createdAt);
   });
+  test("entries logged in the same millisecond still read back newest-first (GEP-238)", async () => {
+    // Pin the tie the fast CI runner produced by chance: same createdAt, ids minted
+    // a0 < a1 < a2. They are stored oldest-id first, so storage/index order alone
+    // reads them back wrong; only the _id tie-break gives newest-first.
+    const at = new Date();
+    const docs = [0, 1, 2].map(i => ({ _id: new mongoose.Types.ObjectId(), chatId: GID, action: `a${i}`, createdAt: at }));
+    for (const d of docs) await db.collection("interactions").insertOne(d);
+    const got = await m.getInteractions(GID, 50);
+    assert.deepEqual(got.map(g => g.action), ["a2", "a1", "a0"]);
+  });
   test("has a TTL index for ~2-week auto-expiry", async () => {
     const idx = await db.collection("interactions").indexes();
     assert.ok(idx.some(i => i.expireAfterSeconds));
