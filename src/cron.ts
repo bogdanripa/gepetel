@@ -12,7 +12,7 @@ import m from "./mongo.js";
 import u from "./util.js";
 import links from "./links.js";
 import tg from "./telegram.js";
-import { sayAndRemember } from "./say.js";
+import { sayAndRemember, sayAndArchive } from "./say.js";
 import nameDays, { type NameDayDeps, type NameDayGroup } from "./nameDays.js";
 
 const router = express.Router();
@@ -230,7 +230,9 @@ export async function fireReminders(): Promise<{ due: number; fired: number }> {
     if (firingReminders) return { due: 0, fired: 0 };
     firingReminders = true;
     try {
-        return await m.fireDueReminders(sayAndRemember,
+        // sayAndArchive, so the interaction log carries the tagged/scrubbed
+        // text that was sent rather than the raw title (GEP-233).
+        return await m.fireDueReminders(sayAndArchive,
             (chatId, what) => voice.callThem(chatId, what, { remaining: c => vm.remaining(c) }),
             // A group he has left gets no reminder (GEP-209); the roster is
             // asked before one is dropped on the strength of the flag alone.
@@ -439,12 +441,13 @@ const nameDayDeps: NameDayDeps = {
     },
     stranger: (text, members) => u.unknownAddressedName(text, members),
     send: async (chatId, text) => {
-        const sent = await sayAndRemember(chatId, text);
+        const { ok: sent, archived } = await sayAndArchive(chatId, text);
         if (sent) {
             await m.markGroupReplied(chatId, text);
             // Read the room afterwards, like any post nobody asked for.
             await m.openUnpromptedWatch(chatId, text);
-            await m.logInteraction({ chatId, groupName: "", isGroup: true, author: "", incoming: "(name day)", action: "name-day", reply: text });
+            // What went out, tagged/scrubbed (GEP-233), not the draft.
+            await m.logInteraction({ chatId, groupName: "", isGroup: true, author: "", incoming: "(name day)", action: "name-day", reply: archived });
         } else {
             // A group he was removed from still reads as his until something
             // notices (one did, 2026-11-30: WhatsApp answered "forbidden" to
@@ -539,10 +542,11 @@ router.post('/cron/unprompted', async (req, res) => {
                     console.log(`Unprompted skip ${g.chatId}: unknown name "${stranger}".`);
                 } else if (gossip.answer && !gossip.answer.toLowerCase().includes("no answer")) {
                     console.log(`Unprompted -> ${g.chatId} (${region}/${language}): ${gossip.answer}`);
-                    await sayAndRemember(g.chatId, gossip.answer);
+                    const { archived } = await sayAndArchive(g.chatId, gossip.answer);
                     await m.markGroupReplied(g.chatId, gossip.answer);
                     await m.openUnpromptedWatch(g.chatId, gossip.answer);
-                    await m.logInteraction({ chatId: g.chatId, groupName: "", isGroup: true, author: "", incoming: "(unprompted)", action: "unprompted", reply: gossip.answer });
+                    // What went out, tagged/scrubbed (GEP-233), not the draft.
+                    await m.logInteraction({ chatId: g.chatId, groupName: "", isGroup: true, author: "", incoming: "(unprompted)", action: "unprompted", reply: archived });
                     sent++;
                 }
             } catch (error) {

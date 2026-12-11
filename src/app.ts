@@ -8,7 +8,7 @@ import m from "./mongo.js";
 import u from "./util.js";
 import tg from "./telegram.js";
 import mcp from "./mcp.js";
-import { sayAndRemember, tellCreator } from "./say.js";
+import { sayAndRemember, sayAndArchive, tellCreator } from "./say.js";
 import turns from "./turn.js";
 import reauth from "./reauth.js";
 import getToKnow from "./getToKnow.js";
@@ -1684,7 +1684,7 @@ app.post('/api/send', async (req, res) => {
     }
 
     try {
-        const ok = await sayAndRemember(groupId, text);
+        const { ok, archived } = await sayAndArchive(groupId, text);
         if (!ok) {
             res.status(502).json({ error: 'send_failed' });
             return;
@@ -1693,7 +1693,7 @@ app.post('/api/send', async (req, res) => {
         // knows Gepetel just spoke) without resetting the gossip counter or the
         // OpenAI thread — this isn't a model-generated reactive reply.
         await m.recordGroupAnnouncement(groupId, text);
-        await m.logInteraction({ chatId: groupId, groupName: group.name || "", isGroup: true, author: "(api)", incoming: "(api send)", action: "replied", reply: text });
+        await m.logInteraction({ chatId: groupId, groupName: group.name || "", isGroup: true, author: "(api)", incoming: "(api send)", action: "replied", reply: archived });
         console.log(`API send -> ${groupId}: ${text}`);
         res.json({ status: 'ok' });
     } catch (error) {

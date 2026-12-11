@@ -3302,6 +3302,8 @@ async function reminderGroupName(chatId: string): Promise<string> {
     catch { return ""; }
 }
 async function fireDueReminders(
+    // Returns whether it went out — or { ok, archived } (say.sayAndArchive),
+    // and then `archived` is what the interaction log records (GEP-233).
     sendFn: (to: string, message: string) => Promise<any>,
     callFn?: (chatId: string, what: string) => Promise<any>,
     // Fresh roster for a group, or null when it can't be read — the same
@@ -3373,9 +3375,15 @@ async function fireDueReminders(
             }
             // He is in it after all: the flag was stale, and is now put right.
         }
-        // Built once, so the interaction log records exactly what went out.
         const text = `⏰ Reminder: ${reminder.title}`;
-        const ok = await sendFn(to, text);
+        const res = await sendFn(to, text);
+        const ok = res && typeof res === "object" ? !!res.ok : !!res;
+        // The log records what went out, not `text`: tagging and scrubbing
+        // happen inside the send (say.sayAndArchive → tagForGroup), so a title
+        // written with a Member-xxx handle is logged as @<Real Name>, or with
+        // the handle gone — never as the handle, which would read the same
+        // whether it leaked or not (GEP-233).
+        const sentText = res && typeof res === "object" && typeof res.archived === "string" ? res.archived : text;
         if (ok) {
             // Into the interaction log like any other message he sent (GEP-136).
             // First, before the call, so a slow call cannot delay the entry; the
@@ -3392,7 +3400,7 @@ async function fireDueReminders(
                 incoming: (reminder.is_individual && reminder.phone_number ? "(reminder, sent privately)" : "(reminder)")
                     + (reminder.by_call && callFn ? " + call" : ""),
                 action: "reminder",
-                reply: text,
+                reply: sentText,
             });
             // One they asked to be phoned for. After the written one, so it is
             // there whether or not the phone is picked up; and only on its way
