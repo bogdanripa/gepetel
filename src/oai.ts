@@ -1079,8 +1079,9 @@ async function announceConnector(chatId: string, label: string, who: string, too
     });
     const text = cleanUpAnswer(res.output_text || "");
     if (!text) return;
-    await say.sayAndRemember(chatId, text);
-    await m.logInteraction({ chatId, groupName: group?.name || "", isGroup: true, author: "(connector)", incoming: `(connected ${label})`, action: "connector", reply: text });
+    // Logged as it went out, tagged/scrubbed (GEP-233).
+    const { archived } = await say.sayAndArchive(chatId, text);
+    await m.logInteraction({ chatId, groupName: group?.name || "", isGroup: true, author: "(connector)", incoming: `(connected ${label})`, action: "connector", reply: archived });
   } catch (e: any) {
     console.error(`connector announcement for ${label} in ${chatId} failed:`, e?.message || e);
   }
@@ -2071,8 +2072,8 @@ async function generateReply(
             const group: any = await m.getGroupByChatId(gone.chat_id);
             const language = u.inferLanguage(u.stripBot(group?.participants || []));
             const text = u.connectorRemovedMessage(language, { label: gone.label, who: author });
-            await say.sayAndRemember(gone.chat_id, text);
-            await m.logInteraction({ chatId: gone.chat_id, groupName: group?.name || "", isGroup: true, author: "(connector)", incoming: `(disconnected ${gone.label})`, action: "connector", reply: text });
+            const { archived } = await say.sayAndArchive(gone.chat_id, text);
+            await m.logInteraction({ chatId: gone.chat_id, groupName: group?.name || "", isGroup: true, author: "(connector)", incoming: `(disconnected ${gone.label})`, action: "connector", reply: archived });
           } catch (e: any) { console.error("connector removal notice failed:", e?.message || e); }
         }
         result = { ...gone, note: gone.is_group ? "The group has been told it's disconnected. Confirm here in one line." : "Confirm in one line." };
