@@ -33,6 +33,9 @@ test("in Romanian for someone who writes Romanian — with Apple's labels in the
   assert.match(html, /<html lang="ro">/);
   assert.match(html, /Conectează-ți calendarul Apple/);
   assert.match(html, /Parole specifice aplicațiilor/);
+  assert.match(html, /dă-i copy/);
+  assert.match(html, /Dă-i paste aici/);
+  assert.match(html, /id="paste" hidden>Paste</, "copy and paste stay in English: that is what people say, and what the phone shows");
   assert.match(html, /data-en="Sign-In and Security → App-Specific Passwords → \+"/, "Apple's site follows the phone, not the chat: the page swaps to the labels they will actually see");
   assert.match(html, /navigator\.language/);
 });
