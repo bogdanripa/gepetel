@@ -6,6 +6,8 @@ import type { NamedMember, TaggedText, GroupZone } from "./util.js";
 import fx from "./fx.js";
 import dedup from "./db/dedup.js";
 import secrets from "./secrets.js";
+import appleStore from "./appleStore.js";
+import { isAppleCalendarUrl } from "./appleCal.js";
 import tg from "./telegram.js";
 import { DB_GRACE_MS, assessDb, backoffDelay, nextDownSince, redactDbError } from "./dbHealth.js";
 
@@ -2824,7 +2826,7 @@ async function addMcpConnector(
     await assertConnectorChatAccess(chatId, ctx);
     // Signed in again from a reconnect link: the old one goes, whatever state
     // it is in, and this one takes its name — never a second "Gmail (2)".
-    if (input.replaces) await McpConnector.deleteOne({ chat_id: chatId, connector_id: String(input.replaces) });
+    if (input.replaces) await dropConnector({ chat_id: chatId, connector_id: String(input.replaces) });
     const label = String(input.label || "").trim().slice(0, 80);
     if (!label) throw new Error("the connector needs a name — what do people call this service?");
     const server_url = String(input.server_url || "").trim();
@@ -2844,7 +2846,7 @@ async function addMcpConnector(
     let name = label;
     const clash: any = await McpConnector.findOne({ chat_id: chatId, active: true, server_label }).lean();
     if (clash && (!u.isPrivateChatId(chatId) || clash.needs_reconnect)) {
-        await McpConnector.deleteOne({ _id: clash._id });
+        await dropConnector({ _id: clash._id });
     } else if (clash) {
         const taken = new Set((await McpConnector.find({ chat_id: chatId, active: true }).lean()).map((c: any) => c.server_label));
         for (let n = 2; taken.has(server_label); n++) { name = `${label} (${n})`; server_label = u.mcpServerLabel(name); }
@@ -2951,11 +2953,29 @@ async function listMcpConnectors(chatId: string, ctx: TaskContext) {
 
 // Anyone in the group can disconnect a service — the same people who could add
 // it. A non-member gets the same "not found" as a missing id.
+/**
+ * Delete one connector row. An Apple calendar keeps its login somewhere else
+ * (appleStore.ts), found only by the token this row holds: it goes with the
+ * row, so a connection someone removed leaves no password behind.
+ */
+async function dropConnector(filter: Record<string, any>): Promise<void> {
+    const c: any = await McpConnector.findOneAndDelete(filter).lean();
+    if (!c || c.auth_kind === "oauth" || c.auth_kind === "device") return;
+    try {
+        const url = c.server_url || String(secrets.open(c.server_url_sealed) || "");
+        if (!isAppleCalendarUrl(url)) return;
+        const auth = String(((secrets.open(c.headers_sealed) || {}) as any).Authorization || "");
+        await appleStore.forgetLogin(auth.replace(/^Bearer\s+/i, "").trim());
+    } catch (e: any) {
+        console.error(`forgetting the login of ${c.label}: ${e?.message || e}`);
+    }
+}
+
 async function removeMcpConnector(connectorId: string, ctx: TaskContext) {
     const c: any = await McpConnector.findOne({ connector_id: String(connectorId || "").trim() }).lean();
     if (!c) throw new Error("no connected service with that id");
     await assertConnectorChatAccess(c.chat_id, ctx).catch(() => { throw new Error("no connected service with that id"); });
-    await McpConnector.deleteOne({ _id: c._id });
+    await dropConnector({ _id: c._id });
     // A computer is not just a row in this table: it also holds a token that
     // still opens a socket. Disconnecting here has to revoke that too, or the
     // person has unpaired something that is still connected.
@@ -3849,6 +3869,7 @@ export default {
     getMcpConnectorsForGroup,
     updateMcpOAuthTokens,
     setMcpNeedsReconnect,
+    assertConnectorChatAccess,
     setGroupNoFilter,
     groupsHeIsIn, groupZoneOf, setGroupLocation, claimNameDay, releaseNameDay,
     mcpConnectorForReauth, claimReauthAsk, releaseReauthAsk, mcpReconnectToken, mcpConnectorByReconnectToken,

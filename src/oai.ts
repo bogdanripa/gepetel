@@ -6,6 +6,9 @@ import m from "./mongo.js";
 import wa from "./wa.js";
 import gmailFiles from "./gmailFiles.js";
 import googleRest from "./googleRest.js";
+import appleCal from "./appleCal.js";
+import appleDav, { type AppleLogin } from "./appleDav.js";
+import appleStore from "./appleStore.js";
 import memory from "./memory.js";
 import contacts from "./contacts.js";
 import wall from "./wall.js";
@@ -959,6 +962,19 @@ async function connectMcp(args: any, ctx: { requesterChatId: string }, author: s
   // addresses services conventionally use on their own domain — each checked
   // live before anything is sent to it. The person is only asked when every
   // rung of that ladder came up empty (see mcpDiscovery.ts).
+  // The calendar on an iPhone has no server to discover and no login to
+  // redirect to: it is signed in on a page of ours, with an app-specific
+  // password that never passes through the chat (appleCal.ts).
+  if (appleCal.isAppleCalendar(`${args.label || ""} ${args.service_domain || ""}`) || appleCal.isAppleCalendarUrl(args.server_url)) {
+    await m.assertConnectorChatAccess(args.group_chat_id, ctx);
+    const state = await appleStore.startPending({ chatId: args.group_chat_id, requester: ctx.requesterChatId, requesterName: author, language: await chatLanguage(ctx.requesterChatId) });
+    return {
+      needs_authorization: true,
+      authorize_url: `${u.publicBaseUrl()}/apple/${state}`,
+      tell_the_user: "Apple's calendar is connected with an app-specific password, which they type on the page above — never in this chat. Send them the link BARE, on its own line, and say in a line or two: the page shows how to make that password at account.apple.com (two minutes, and they can revoke it there whenever they like), and you'll message them here the moment it's connected. If they paste a password into the chat anyway, don't use it: tell them to put it on the page and to revoke that one. The link works for a day.",
+    };
+  }
+
   const known = registry.findKnownMcpServer(args.label);
   const domain = String(args.service_domain || "").trim();
   if (!String(args.server_url || "").trim()) {
@@ -1115,6 +1131,11 @@ const mcpHealthDeps: HealthDeps = {
 
 // A connection whose login stopped working: its person is told, once, with a
 // link that signs it in again (reauth.ts).
+/** The language someone has been writing in, for a page or a note outside a reply. */
+async function chatLanguage(chat: string): Promise<string> {
+  const recent = await m.getRecentMessages(chat, 6).catch(() => [] as any[]);
+  return u.replyLanguage({ text: recent.filter((x: any) => x.from !== "Gepetel").map((x: any) => x.text).join("\n"), chatId: chat });
+}
 const reauthDeps: ReauthDeps = {
   connector: (chatId, label) => m.mcpConnectorForReauth(chatId, label),
   probe: c => mcp.loginHolds(c.server_url, c.headers),
@@ -1126,7 +1147,18 @@ const reauthDeps: ReauthDeps = {
   groupName: async chatId => String((await m.getGroupByChatId(chatId) as any)?.name || ""),
   claim: (id, everyMs) => m.claimReauthAsk(id, everyMs),
   release: id => m.releaseReauthAsk(id),
-  link: async c => { const token = await m.mcpReconnectToken(c.connector_id, reauth.LINK_TTL_MS); return token ? `${u.publicBaseUrl()}/r/${token}` : ""; },
+  link: async c => {
+    // An Apple calendar is signed in on a page of ours: a fresh one, which
+    // puts the new login in this connection's place (appleCal.ts).
+    if (appleCal.isAppleCalendarUrl(c.server_url)) {
+      const chat = reauth.whoToTell(c);
+      const state = await appleStore.startPending({ chatId: c.chat_id, requester: chat, language: await chatLanguage(chat), replaces: c.connector_id, ttlMs: appleStore.REPLACE_TTL_MS });
+      return `${u.publicBaseUrl()}/apple/${state}`;
+    }
+    if (c.auth_kind !== "oauth") return "";
+    const token = await m.mcpReconnectToken(c.connector_id, reauth.LINK_TTL_MS);
+    return token ? `${u.publicBaseUrl()}/r/${token}` : "";
+  },
   say: async (chat, text) => {
     const sent = await say.sayAndRemember(chat, text);
     // A broken connection is theirs to know about, never held back; it still
@@ -1283,6 +1315,38 @@ export async function completeMcpOAuth(state: string, code: string): Promise<{
     await announceConnector(pending.chat_id, label, pending.requester_name, probe.tools);
     return { ok: true, ...base, label, tools: probe.tools.map(t => t.name) };
   } catch (e: any) {
+    return { ok: false, ...base, reason: String(e?.message || e) };
+  }
+}
+
+/**
+ * The page was filled in: check the login with Apple, keep it, and make the
+ * connection. Throws AppleError(401) when Apple refuses the login — the page
+ * says so and lets them try again; any other failure comes back as `ok: false`.
+ */
+export async function completeAppleCalendar(state: string, login: AppleLogin): Promise<{
+  ok: boolean; requester: string; label: string; chatId: string; groupName: string; tools: string[]; reason?: string;
+}> {
+  const pending = await appleStore.getPending(state);
+  if (!pending) throw new Error("expired");
+  const group: any = u.isGroupChatId(pending.chat_id) ? await m.getGroupByChatId(pending.chat_id) : null;
+  const label = `Apple Calendar (${login.appleId.toLowerCase()})`;
+  const base = { requester: pending.requester, label, chatId: pending.chat_id, groupName: group?.name || "", tools: [] as string[] };
+  const calendars = await appleDav.signIn(login);          // AppleError(401) goes up to the page
+  let token = "";
+  try {
+    token = await appleStore.saveLogin(login, pending.chat_id);
+    const added = await m.addMcpConnector(pending.chat_id, {
+      label, server_url: `${u.publicBaseUrl()}${appleCal.PATH}`, headers: { Authorization: `Bearer ${token}` },
+      description: `their Apple (iCloud) calendars: ${calendars.slice(0, 8).join(", ") || "none yet"}`,
+      server_name: appleCal.SERVER_NAME, tool_names: appleCal.TOOLS.map((x: any) => x.name), replaces: pending.replaces || undefined,
+    }, { admin: true }, pending.requester_name, pending.requester);
+    await appleStore.finishPending(state);
+    await announceConnector(pending.chat_id, added.label, pending.requester_name, appleCal.TOOLS.map((x: any) => ({ name: x.name, description: x.description })));
+    return { ok: true, ...base, label: added.label, tools: appleCal.TOOLS.map((x: any) => x.name) };
+  } catch (e: any) {
+    // A login kept for a connection that was never made is a password with no owner.
+    if (token) await appleStore.forgetLogin(token).catch(() => {});
     return { ok: false, ...base, reason: String(e?.message || e) };
   }
 }
@@ -3528,4 +3592,4 @@ export function replayKit(): { group: any[]; dm: any[]; dmGroups: any[] } {
   return { dmGroups: [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL], group: groupTools(true).filter((t: any) => t?.type === "function"), dm: [CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, LOOK_TOOL, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS, ...SCHEDULE_TOOLS].filter((t: any) => t?.type === "function") };
 }
 
-export default { readAttachedFile, replayKit, verifyBusinessPhone, generateCallLimitMessage, generateCallsExtendedConfirmation, completeMcpOAuth, startReconnect, failedAgain, generateNameDayNote, mcpContextForGroup, generateReply, goalCheck, decideFollowUp, answersFollowUp, generateCapabilityNudge, firstNameOf, dmHelperTools, generateGroupGreeting, generateGroupReply, getImageDescription, readDocument, shouldRespondToGroup, detectPushback, generateGossip, generateDailyLimitMessage, generateGrowthOpener, generateOutreachFollowUp, generateFollowUp, summariseOutreach, generatePaymentGroupMessage, generatePaymentDmConfirmation, transcribeVoice, generateScheduledContent };
+export default { readAttachedFile, replayKit, verifyBusinessPhone, generateCallLimitMessage, generateCallsExtendedConfirmation, completeMcpOAuth, completeAppleCalendar, startReconnect, failedAgain, generateNameDayNote, mcpContextForGroup, generateReply, goalCheck, decideFollowUp, answersFollowUp, generateCapabilityNudge, firstNameOf, dmHelperTools, generateGroupGreeting, generateGroupReply, getImageDescription, readDocument, shouldRespondToGroup, detectPushback, generateGossip, generateDailyLimitMessage, generateGrowthOpener, generateOutreachFollowUp, generateFollowUp, summariseOutreach, generatePaymentGroupMessage, generatePaymentDmConfirmation, transcribeVoice, generateScheduledContent };

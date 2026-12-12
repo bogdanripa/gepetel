@@ -33,6 +33,10 @@ import callSummary from "./callSummary.js";
 import OpenAI from "openai";
 import cron, { sendGrowthOpener } from "./cron.js";
 import googleRest from "./googleRest.js";
+import appleCal, { AppleError } from "./appleCal.js";
+import appleDav from "./appleDav.js";
+import appleStore from "./appleStore.js";
+import applePage from "./applePage.js";
 import type { WaGroupEvent, WaIncomingMessage } from "./watypes.js";
 
 // app
@@ -1080,6 +1084,18 @@ app.get("/c/:state", async (req, res) => {
     res.redirect(302, target);
 });
 
+// A service was just connected. The conversation goes on: what they asked
+// that needed it gets its answer now (the owner, 2026-10-16: "you connect and
+// then you stop. you should continue"). The fixed note only if that fails.
+async function carryOnAfterConnect(done: { requester: string; label: string; chatId: string; groupName: string; tools: string[] }, lang: string): Promise<void> {
+    const chat = `${done.requester}@s.whatsapp.net`;
+    const here = !done.groupName || done.chatId === chat;
+    const note = `[${done.label} is now connected${here ? " here" : ` to the group "${done.groupName}"`}. Say so in one short line, in the language of this conversation. If they asked something it was needed for, answer that now, using it — don't wait to be asked again. Look back through the whole conversation for what they wanted it FOR, even if that was days ago ("send me my calendar every morning at 8"): that request is still open, and connecting was only the first half of it — do the rest now, or say in one line what you are setting up. If nothing was pending, say in one plain sentence what it lets you do for them (e.g. "see and add to your calendar") — never tool names.]`;
+    let said = "";
+    try { said = await followUpTurn(chat, note, "after-connect"); } catch (e: any) { console.error(`after connecting ${done.label}:`, e?.message || e); }
+    if (!said) await sayAndRemember(chat, u.connectorConnectedMessage(lang, { group: done.groupName, label: done.label, tools: done.tools }));
+}
+
 // The reconnect link (reauth.ts): sent when a connection's login stopped
 // working, opened whenever they get to it. Unlike /c/, nothing is pending
 // until it is opened: the login starts here, and takes the old one's place.
@@ -1150,15 +1166,7 @@ app.get("/oauth/callback", async (req, res) => {
         // A private connection has no group name; it once read: Connected to "".
         const where = done.groupName ? `to the group "${done.groupName}"` : "to your private chat with Gepetel";
         res.send(oauthPage(true, `${done.label} is connected`, `Connected ${where}. You can close this page and go back to WhatsApp — Gepetel carries on there.`));
-        // Then the conversation goes on: what they asked that needed it gets
-        // its answer now (the owner, 2026-10-16: "you connect and then you
-        // stop. you should continue"). The fixed note only if that fails.
-        const chat = `${done.requester}@s.whatsapp.net`;
-        const here = !done.groupName || done.chatId === chat;
-        const note = `[${done.label} is now connected${here ? " here" : ` to the group "${done.groupName}"`}. Say so in one short line, in the language of this conversation. If they asked something it was needed for, answer that now, using it — don't wait to be asked again. Look back through the whole conversation for what they wanted it FOR, even if that was days ago ("send me my calendar every morning at 8"): that request is still open, and connecting was only the first half of it — do the rest now, or say in one line what you are setting up. If nothing was pending, say in one plain sentence what it lets you do for them (e.g. "see and add to your calendar") — never tool names.]`;
-        let said = "";
-        try { said = await followUpTurn(chat, note, "after-connect"); } catch (e: any) { console.error(`after connecting ${done.label}:`, e?.message || e); }
-        if (!said) await sayAndRemember(chat, u.connectorConnectedMessage(lang, { group: done.groupName, label: done.label, tools: done.tools }));
+        await carryOnAfterConnect(done, lang);
         return;
     } else {
         // A person-facing page, so 200 even on failure: Cloudflare replaces any
@@ -1723,6 +1731,59 @@ app.post("/google-mcp/:service", async (req, res) => {
     if (body === null) res.status(status).end(); else res.status(status).json(body);
 });
 app.get("/google-mcp/:service", (_req, res) => { res.status(405).set("Allow", "POST").end(); });
+
+// An Apple (iCloud) calendar, as an MCP server of our own (appleCal.ts). The
+// bearer is a token of ours; the Apple login it stands for never leaves here.
+app.post(appleCal.PATH, async (req, res) => {
+    const [status, body] = await appleCal.handle(String(req.get("authorization") || ""), req.body || {}, async token => {
+        const login = await appleStore.loginFor(token);
+        return login ? appleDav.icloudDav(login) : null;
+    });
+    if (body === null) res.status(status).end(); else res.status(status).json(body);
+});
+app.get(appleCal.PATH, (_req, res) => { res.status(405).set("Allow", "POST").end(); });
+
+// Where that calendar is signed in: Apple ID and an app-specific password,
+// typed on this page and nowhere else. Never cached, never logged.
+const applePageHeaders = (res: express.Response) => res.set({ "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" }).type("html");
+app.get("/apple/:state", async (req, res) => {
+    const pending = await appleStore.getPending(String(req.params.state || "")).catch(() => null);
+    if (!pending) { const w = applePage.words("English"); applePageHeaders(res).status(404).send(applePage.messagePage("English", false, w.expiredTitle, w.expired)); return; }
+    applePageHeaders(res).send(applePage.formPage(pending.language, `/apple/${pending.state}`, pending.attempts >= appleStore.MAX_ATTEMPTS ? "tooMany" : ""));
+});
+app.post("/apple/:state", express.urlencoded({ extended: false, limit: "4kb" }), async (req, res) => {
+    const state = String(req.params.state || "");
+    const pending = await appleStore.getPending(state).catch(() => null);
+    if (!pending) { const w = applePage.words("English"); applePageHeaders(res).status(404).send(applePage.messagePage("English", false, w.expiredTitle, w.expired)); return; }
+    const w = applePage.words(pending.language), action = `/apple/${pending.state}`;
+    const appleId = String(req.body?.apple_id || "").trim().slice(0, 200), raw = String(req.body?.app_password || "").slice(0, 200);
+    const again = (problem: Parameters<typeof applePage.formPage>[2]) => applePageHeaders(res).send(applePage.formPage(pending.language, action, problem, appleId));
+    if (!appleId || !raw.trim()) { again("missing"); return; }
+    // Counted before Apple is asked: this page must not be a way to try passwords.
+    if (await appleStore.countAttempt(state) > appleStore.MAX_ATTEMPTS) { again("tooMany"); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(appleId)) { again("refused"); return; }
+    if (!appleDav.looksLikeAppPassword(raw)) { again("notAppPassword"); return; }
+    let done;
+    try {
+        done = await oai.completeAppleCalendar(state, { appleId, appPassword: appleDav.normalizePassword(raw) });
+    } catch (e: any) {
+        if (e instanceof AppleError && e.status === 401) { again("refused"); return; }
+        if (String(e?.message) === "expired") { applePageHeaders(res).status(404).send(applePage.messagePage(pending.language, false, w.expiredTitle, w.expired)); return; }
+        console.error(`apple calendar sign-in for …${pending.chat_id.split("@")[0].slice(-4)}: ${String(e?.message || e).slice(0, 200)}`);
+        again("tryLater");
+        return;
+    }
+    const lang = pending.language;
+    if (!done.ok) {
+        console.error(`apple calendar: connecting for ${done.chatId} failed — ${done.reason}`);
+        await m.logInteraction({ chatId: done.chatId, groupName: done.groupName, isGroup: u.isGroupChatId(done.chatId), author: "(apple)", incoming: `(connect ${done.label} failed)`, action: "connector-failed", reply: done.reason || "" });
+        applePageHeaders(res).send(applePage.messagePage(lang, false, w.failedTitle, w.failed(done.reason || "unknown error")));
+        return;
+    }
+    await m.logInteraction({ chatId: done.chatId, groupName: done.groupName, isGroup: !!done.groupName, author: "(apple)", incoming: `(connected ${done.label})`, action: "connector", reply: "" });
+    applePageHeaders(res).send(applePage.messagePage(lang, true, w.doneTitle(done.label), w.done));
+    await carryOnAfterConnect(done, lang);
+});
 
 // Register the Express app as a Google Cloud Function (gen2) entry point.
 http("app", app);

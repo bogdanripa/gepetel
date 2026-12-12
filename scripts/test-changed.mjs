@@ -44,6 +44,7 @@ const MAP = [
     // from dist/. Before the general src/tests lines: first match wins.
     [/^src\/(mongo|util|say|whapi|goals|reminderList|pulse)\.ts$/, ["server", "db"]],
     [/^src\/usermcp\/store\.ts$/, ["server", "db"]],
+    [/^src\/appleStore\.ts$/, ["server", "db"]],
     [/^src\/device\/signin\.ts$/, ["server", "devicejobs", "device", "db"]],
     [/^tests\/(testDb\.test|helpers\/testDb)\.mjs$/, ["server", "db"]],   // the guard: unit-tested, and in every DB suite
     [/^tests\/(mongo|\w+Db)\.test\.mjs$/, ["db"]],

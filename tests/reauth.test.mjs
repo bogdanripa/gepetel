@@ -9,6 +9,7 @@ const ME = "40700000001@s.whatsapp.net";
 const GROUP = "40700000001-1234567890@g.us";
 const conn = (over = {}) => ({ connector_id: "c1", chat_id: ME, label: "Gmail (ana@example.com)", server_url: "https://mail.example/mcp", auth_kind: "oauth", added_by: "40700000001", headers: { Authorization: "Bearer T" }, ...over });
 
+const linkFor = (c) => c.auth_kind === "oauth" ? "https://gepetel.example/r/TOKEN" : /\/icloud-mcp\//.test(c.server_url) ? "https://gepetel.example/apple/STATE" : "";
 function setup(over = {}) {
   const x = { said: [], probes: 0, claims: 0, released: 0, hour: 11, probe: "refused", language: "English", claimed: false, sends: true, row: conn(), ...over };
   const deps = {
@@ -19,7 +20,9 @@ function setup(over = {}) {
     groupName: async () => "Trip to Vama",
     claim: async () => { x.claims++; if (x.claimed) return false; x.claimed = true; return true; },
     release: async () => { x.released++; x.claimed = false; },
-    link: async () => "https://gepetel.example/r/TOKEN",
+    // What the store does: a login gets its link, a connection signed in on a
+    // page of ours gets that page, a plain key gets none.
+    link: async (c) => { if (x.failLink) throw new Error("no link today"); return linkFor(c); },
     say: async (chat, text) => { x.said.push([chat, text]); return x.sends; },
     log: () => {},
   };
@@ -110,6 +113,20 @@ describe("what they're told", () => {
     assert.equal(await ask(), "asked");
     assert.doesNotMatch(x.said[0][1], /https?:\/\//);
     assert.match(x.said[0][1], /Send me a new key here/);
+  });
+
+  test("an Apple calendar is signed in on a page: they get that page, not a request for a key", async () => {
+    const { x, ask } = setup({ row: conn({ auth_kind: "headers", label: "Apple Calendar (ana@example.com)", server_url: "https://gepetel.example/icloud-mcp/calendar" }) });
+    assert.equal(await ask(), "asked");
+    assert.match(x.said[0][1], /Your Apple Calendar \(ana@example\.com\) connection has stopped working/);
+    assert.match(x.said[0][1], /\nhttps:\/\/gepetel\.example\/apple\/STATE$/);
+    assert.doesNotMatch(x.said[0][1], /new key/);
+  });
+
+  test("a link that can't be made is not what stops them being told", async () => {
+    const { x, ask } = setup({ row: conn({ auth_kind: "oauth" }) });
+    x.failLink = true;
+    assert.equal(await ask(), "asked");
   });
 
   test("in their language", () => {

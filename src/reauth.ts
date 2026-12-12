@@ -97,7 +97,9 @@ export async function askToReconnect(chatId: string, serverLabel: string, why: "
         if (!await deps.claim(c.connector_id, REASK_MS)) return "asked already";
         let sent = false;
         try {
-            const link = c.auth_kind === "oauth" ? await deps.link(c) : "";
+            // A login gets a link; so does a connection of ours that is signed in on a
+            // page (an Apple calendar). A plain key gets none: "" from the store.
+            const link = await deps.link(c).catch(() => "");
             const group = chat === c.chat_id ? "" : await deps.groupName(c.chat_id).catch(() => "");
             sent = await deps.say(chat, reauthMessage(await deps.language(chat), { label: c.label, link, group, why }));
         } finally {

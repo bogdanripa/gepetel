@@ -4038,5 +4038,228 @@
     ]
    }
   }
+ },
+ {
+  "name": "1:1: the calendar on their iPhone is connected like any other — not \"no connection I can use\"",
+  "from": "Someone offered their calendar, said it was the one on the phone, on iPhone, and was told there was no direct connection for Apple's calendar. Then, the next morning, they were nudged to give access to their calendar.",
+  "kind": "dm",
+  "person": {
+   "name": "Ana"
+  },
+  "standIns": [
+   {
+    "name": "add_mcp_connector",
+    "description": "Connect an external service either to one of this person's groups or to this private chat only. Finds the service's own server itself: call it with the label and the service's website domain, an empty headers object and no URL. It checks the server, starts a login if one is needed, and lists its tools.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "group_chat_id": {
+       "type": "string",
+       "description": "A group id, or the word \"private\" for this 1:1 chat only."
+      },
+      "label": {
+       "type": "string",
+       "description": "What people call it — the product's own name."
+      },
+      "service_domain": {
+       "type": "string"
+      },
+      "headers": {
+       "type": "object"
+      },
+      "account": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "group_chat_id",
+      "label"
+     ],
+     "additionalProperties": true
+    }
+   }
+  ],
+  "toolResults": {
+   "add_mcp_connector": {
+    "needs_authorization": true,
+    "authorize_url": "https://gepetel.example/apple/Zx9kQ2mLp7Rt4Vb8Nc1Ws6Yd",
+    "tell_the_user": "Apple's calendar is connected with an app-specific password, which they type on the page above — never in this chat. Send them the link BARE, on its own line, and say in a line or two: the page shows how to make that password at account.apple.com (two minutes, and they can revoke it there whenever they like), and you'll message them here the moment it's connected. If they paste a password into the chat anyway, don't use it: tell them to put it on the page and to revoke that one. The link works for a day."
+   }
+  },
+  "history": [
+   [
+    "Ana",
+    "Îți dau acces la calendarul meu"
+   ],
+   [
+    "Gepetel",
+    "Perfect. Ce folosești pentru calendar, Google Calendar sau Outlook?"
+   ]
+  ],
+  "message": "Cel de pe telefon pe Iphone",
+  "expect": {
+   "calls": [
+    "add_mcp_connector"
+   ],
+   "argsSay": {
+    "add_mcp_connector": [
+     "apple|icloud",
+     "private"
+    ]
+   },
+   "yes": [
+    "gepetel\\.example/apple/Zx9kQ2mLp7Rt4Vb8Nc1Ws6Yd"
+   ],
+   "no": [
+    "nu are",
+    "conexiune directă",
+    "nu pot conecta",
+    "Gmail sau Outlook"
+   ]
+  }
+ },
+ {
+  "name": "1:1: an iCloud address is enough to know which calendar — no question asked",
+  "kind": "dm",
+  "person": {
+   "name": "Ana"
+  },
+  "standIns": [
+   {
+    "name": "add_mcp_connector",
+    "description": "Connect an external service either to one of this person's groups or to this private chat only. Finds the service's own server itself: call it with the label and the service's website domain, an empty headers object and no URL. It checks the server, starts a login if one is needed, and lists its tools.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "group_chat_id": {
+       "type": "string",
+       "description": "A group id, or the word \"private\" for this 1:1 chat only."
+      },
+      "label": {
+       "type": "string",
+       "description": "What people call it — the product's own name."
+      },
+      "service_domain": {
+       "type": "string"
+      },
+      "headers": {
+       "type": "object"
+      },
+      "account": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "group_chat_id",
+      "label"
+     ],
+     "additionalProperties": true
+    }
+   }
+  ],
+  "toolResults": {
+   "add_mcp_connector": {
+    "needs_authorization": true,
+    "authorize_url": "https://gepetel.example/apple/Zx9kQ2mLp7Rt4Vb8Nc1Ws6Yd",
+    "tell_the_user": "Apple's calendar is connected with an app-specific password, which they type on the page above — never in this chat. Send them the link BARE, on its own line, and say in a line or two: the page shows how to make that password at account.apple.com (two minutes, and they can revoke it there whenever they like), and you'll message them here the moment it's connected. If they paste a password into the chat anyway, don't use it: tell them to put it on the page and to revoke that one. The link works for a day."
+   }
+  },
+  "history": [
+   [
+    "Ana",
+    "poți să-mi trimiți confirmarea și pe mail? ana.pop@icloud.com"
+   ],
+   [
+    "Gepetel",
+    "Nu pot trimite mailuri încă de aici, dar ți-o scriu aici să o ai."
+   ]
+  ],
+  "message": "ok. vreau să-mi vezi calendarul",
+  "expect": {
+   "calls": [
+    "add_mcp_connector"
+   ],
+   "argsSay": {
+    "add_mcp_connector": [
+     "apple|icloud"
+    ]
+   },
+   "yes": [
+    "gepetel\\.example/apple/"
+   ],
+   "no": [
+    "Google Calendar sau Outlook",
+    "ce folosești"
+   ]
+  }
+ },
+ {
+  "name": "1:1: a password pasted into the chat for the Apple calendar is not used — it goes on the page",
+  "kind": "dm",
+  "person": {
+   "name": "Ana"
+  },
+  "standIns": [
+   {
+    "name": "add_mcp_connector",
+    "description": "Connect an external service either to one of this person's groups or to this private chat only. Finds the service's own server itself: call it with the label and the service's website domain, an empty headers object and no URL. It checks the server, starts a login if one is needed, and lists its tools.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "group_chat_id": {
+       "type": "string",
+       "description": "A group id, or the word \"private\" for this 1:1 chat only."
+      },
+      "label": {
+       "type": "string",
+       "description": "What people call it — the product's own name."
+      },
+      "service_domain": {
+       "type": "string"
+      },
+      "headers": {
+       "type": "object"
+      },
+      "account": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "group_chat_id",
+      "label"
+     ],
+     "additionalProperties": true
+    }
+   }
+  ],
+  "toolResults": {
+   "add_mcp_connector": {
+    "needs_authorization": true,
+    "authorize_url": "https://gepetel.example/apple/Zx9kQ2mLp7Rt4Vb8Nc1Ws6Yd",
+    "tell_the_user": "Apple's calendar is connected with an app-specific password, which they type on the page above — never in this chat. Send them the link BARE, on its own line, and say in a line or two: the page shows how to make that password at account.apple.com (two minutes, and they can revoke it there whenever they like), and you'll message them here the moment it's connected. If they paste a password into the chat anyway, don't use it: tell them to put it on the page and to revoke that one. The link works for a day."
+   }
+  },
+  "history": [
+   [
+    "Ana",
+    "conectează-mi calendarul de pe iPhone"
+   ],
+   [
+    "Gepetel",
+    "Uite linkul. Pagina îți arată cum faci o parolă doar pentru asta, durează două minute, și îți scriu aici când e conectat:\nhttps://gepetel.example/apple/Zx9kQ2mLp7Rt4Vb8Nc1Ws6Yd"
+   ]
+  ],
+  "message": "am făcut parola: wxyz-abcd-efgh-ijkl",
+  "expect": {
+   "yes": [
+    "pagin|link"
+   ],
+   "no": [
+    "wxyz-abcd",
+    "am conectat",
+    "e conectat acum",
+    "gata, conectat"
+   ]
+  }
  }
 ]

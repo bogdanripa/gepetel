@@ -26,6 +26,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // its author.
 export const DB_SUITES = [
     "tests/mongo.test.mjs",
+    "tests/appleStoreDb.test.mjs",
     "tests/botPresentDb.test.mjs",
     "tests/sentLogDb.test.mjs",
     "tests/capabilityNudgeDb.test.mjs",
