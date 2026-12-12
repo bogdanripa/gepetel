@@ -7,11 +7,15 @@ test("the form: Apple's own steps, two fields, posted back to the same link", ()
   const html = page.formPage("English", "/apple/STATE123");
   assert.match(html, /<form method="post" action="\/apple\/STATE123"/);
   assert.match(html, /name="apple_id" type="email"/);
-  assert.match(html, /name="app_password" type="password"/);
+  assert.match(html, /name="app_password" type="text" autocomplete="off"/);
+  assert.doesNotMatch(html, /type="password"/, "a password field makes a phone offer whatever it has saved for this site — which is never the one wanted here");
+  assert.match(html, /new password, made by Apple just for Gepetel/, "what password? — answered before the steps");
+  assert.match(html, /If your phone offers to fill in a saved password, decline/);
+  assert.match(html, /two-factor authentication/);
   assert.match(html, /account\.apple\.com/);
   assert.match(html, /Sign-In and Security/);
   assert.match(html, /App-Specific Passwords/);
-  assert.match(html, /Your real Apple password is never asked for/);
+  assert.match(html, /your real Apple password is never asked for/);
   assert.match(html, /kept encrypted/);
   assert.doesNotMatch(html, /class="err"/);
 });
@@ -21,6 +25,8 @@ test("in Romanian for someone who writes Romanian", () => {
   assert.match(html, /<html lang="ro">/);
   assert.match(html, /Conectează-ți calendarul Apple/);
   assert.match(html, /Parole specifice aplicațiilor/);
+  assert.match(html, /parolă nouă, făcută de Apple special pentru Gepetel/);
+  assert.match(html, /Dacă telefonul îți propune să completeze o parolă salvată, refuză/);
   assert.match(html, /Sign-In and Security/, "Apple's own English labels are kept beside the Romanian: the site may show either");
 });
 
