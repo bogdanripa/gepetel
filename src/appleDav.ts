@@ -15,7 +15,7 @@ const CLIENT_TTL_MS = 10 * 60_000;
 export type AppleLogin = { appleId: string; appPassword: string };
 
 type Client = Awaited<ReturnType<typeof createDAVClient>>;
-const clients = new Map<string, { at: number; client: Promise<Client>; calendars?: { at: number; list: any[] } }>();
+const clients = new Map<string, { at: number; client: Promise<Client>; calendars?: { at: number; list: any[]; defaultPath: string } }>();
 /** The list of calendars is asked for by nearly every call, and before every reply: kept this long. */
 const CALENDARS_TTL_MS = 2 * 60_000;
 const keyOf = (login: AppleLogin, serverUrl: string) => crypto.createHash("sha256").update(`${serverUrl}\n${login.appleId}\n${login.appPassword}`).digest("hex");
@@ -27,6 +27,27 @@ export function normalizePassword(raw: string): string {
     return /^[a-z]{16}$/i.test(bare) ? bare.toLowerCase().replace(/(.{4})(?=.)/g, "$1-") : s;
 }
 export function looksLikeAppPassword(raw: string): boolean { return /^[a-z]{4}(-[a-z]{4}){3}$/.test(normalizePassword(raw)); }
+
+const pathOf = (url: string) => { try { return new URL(url).pathname.replace(/\/?$/, "/"); } catch { return ""; } };
+/**
+ * The calendar their own devices put a new event in (RFC 6638): the account's
+ * principal names its scheduling inbox, and the inbox names the default
+ * calendar. Its path, or "" where the server does not say — never a failure.
+ */
+async function defaultCalendarPath(c: Client, serverUrl: string): Promise<string> {
+    const ask = async (url: string, prop: string, ...names: string[]): Promise<string> => {
+        const props = (await c.propfind({ url, depth: "0", props: { [prop]: {} } }))?.[0]?.props || {};
+        const v = names.map(n => props[n]).find(Boolean);
+        const href = typeof v === "string" ? v : typeof v?.href === "string" ? v.href : "";
+        return href ? new URL(href, url).href : "";
+    };
+    try {
+        const me = await ask(serverUrl, "d:current-user-principal", "currentUserPrincipal");
+        const inbox = me && await ask(me, "c:schedule-inbox-URL", "scheduleInboxURL", "scheduleInboxUrl");
+        const own = inbox && await ask(inbox, "c:schedule-default-calendar-URL", "scheduleDefaultCalendarURL", "scheduleDefaultCalendarUrl");
+        return own ? pathOf(own) : "";
+    } catch { return ""; }
+}
 
 /** A refusal of the login, told apart from everything else that can go wrong. */
 function asAppleError(e: any): Error {
@@ -56,15 +77,18 @@ export function icloudDav(login: AppleLogin, serverUrl: string = ICLOUD_CALDAV, 
     return {
         calendars: () => run(async c => {
             const entry = clients.get(key);
-            const kept = entry?.calendars && now() - entry.calendars.at < CALENDARS_TTL_MS ? entry.calendars.list : null;
-            const list = kept || await c.fetchCalendars();
-            if (!kept && entry) entry.calendars = { at: now(), list };
+            const kept = entry?.calendars && now() - entry.calendars.at < CALENDARS_TTL_MS ? entry.calendars : null;
+            const [list, defaultPath] = kept ? [kept.list, kept.defaultPath] : await Promise.all([c.fetchCalendars(), defaultCalendarPath(c, serverUrl)]);
+            if (!kept && entry) entry.calendars = { at: now(), list, defaultPath };
             raw.clear();
             for (const x of list) raw.set(x.url, x);
             return list.map((x: any): DavCalendar => ({
                 url: x.url, name: typeof x.displayName === "string" && x.displayName.trim() ? x.displayName.trim() : "Calendar", components: x.components,
                 // The server keeps a calendar's zone as a whole VTIMEZONE; its name is what is wanted.
                 timeZone: (/^TZID:(.+)$/m.exec(typeof x.timezone === "string" ? x.timezone : "")?.[1] || "").trim() || undefined,
+                // The default is named on another host than the calendars are served from: the path is what they share.
+                ...(defaultPath && pathOf(x.url) === defaultPath ? { isDefault: true } : {}),
+                ...(/shared/i.test(JSON.stringify(x.resourcetype ?? "")) ? { shared: true } : {}),
             }));
         }),
         objects: (calendar, range) => run(async c => (await c.fetchCalendarObjects({ calendar: raw.get(calendar.url) || { url: calendar.url }, timeRange: range }))

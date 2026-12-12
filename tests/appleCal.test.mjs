@@ -106,13 +106,13 @@ describe("a zone, described in the file", () => {
 });
 
 describe("reading", () => {
-  test("there are several calendars and no primary one: all are read, and lists that aren't event calendars are left out", async () => {
+  test("there are several calendars: all are read, and lists that aren't event calendars are left out", async () => {
     const { x, call } = memoryDav([
       { url: "https://dav.example/1/calendars/home/", name: "Home", components: ["VEVENT"] },
       { url: "https://dav.example/1/calendars/work/", name: "Work", components: ["VEVENT"] },
       { url: "https://dav.example/1/calendars/tasks/", name: "Reminders", components: ["VTODO"] },
     ]);
-    assert.deepEqual((await call("list_calendars")).calendars, [{ id: "home", summary: "Home" }, { id: "work", summary: "Work" }]);
+    assert.deepEqual((await call("list_calendars")).calendars, [{ id: "home", summary: "Home", primary: true }, { id: "work", summary: "Work" }]);
     put(x, "a.ics", cal.buildEvent({ summary: "Dentist", start: { ms: Date.parse("2026-12-15T10:00:00Z") }, end: { ms: Date.parse("2026-12-15T11:00:00Z") } }, NOW, "A").ics);
     put(x, "b.ics", cal.buildEvent({ summary: "Standup", start: { ms: Date.parse("2026-12-14T08:00:00Z") }, end: { ms: Date.parse("2026-12-14T08:15:00Z") } }, NOW, "B").ics, x.calendars[1]);
     const all = await call("list_events", { timeZone: TZ });
@@ -196,6 +196,27 @@ describe("reading", () => {
 });
 
 describe("writing", () => {
+  test("with no calendar named, a new event goes where their phone would put it — not into the family's shared one because it is listed first", async () => {
+    const family = { url: "https://dav.example/1/calendars/fam/", name: "Family", components: ["VEVENT"], shared: true };
+    const home = { url: "https://dav.example/1/calendars/home/", name: "Home", components: ["VEVENT"] };
+    const work = { url: "https://dav.example/1/calendars/work/", name: "Work", components: ["VEVENT"], isDefault: true };
+    const at = { summary: "Dentist", startTime: "2026-12-15T12:00:00+02:00", endTime: "2026-12-15T13:00:00+02:00" };
+    // The account says which is the default: that one, wherever it is in the list.
+    let m = memoryDav([family, home, work]);
+    assert.match((await m.call("create_event", at)).note, /in the "Work" calendar\./);
+    assert.deepEqual((await m.call("list_calendars")).calendars, [{ id: "fam", summary: "Family", shared: true }, { id: "home", summary: "Home" }, { id: "work", summary: "Work", primary: true }]);
+    assert.match((await m.call("list_calendars")).note, /goes into "Work" unless another is named/);
+    // The account does not say: the first that is theirs alone.
+    m = memoryDav([family, home, { ...work, isDefault: false }]);
+    assert.match((await m.call("create_event", at)).note, /in the "Home" calendar\./);
+    assert.equal((await m.call("list_calendars")).calendars[1].primary, true);
+    // Asked for by name, the shared one is used — and the answer says who else sees it.
+    assert.match((await m.call("create_event", { ...at, calendarId: "Family" })).note, /in the "Family" calendar, which other people see too\./);
+    // Only a shared one exists: there it goes, said the same way.
+    m = memoryDav([family]);
+    assert.match((await m.call("create_event", at)).note, /"Family" calendar, which other people see too/);
+  });
+
   test("a new event goes into the first calendar unless one is named, and the answer says which", async () => {
     const { x, call } = memoryDav([{ url: "https://dav.example/1/calendars/home/", name: "Home", components: ["VEVENT"] }, { url: "https://dav.example/1/calendars/work/", name: "Work", components: ["VEVENT"] }]);
     const made = await call("create_event", { summary: "Dentist, la 12; et. 2", startTime: "2026-12-15T12:00:00+02:00", endTime: "2026-12-15T13:00:00+02:00", location: "Str. Exemplu 1", description: "Adu radiografia,\nnu uita", timeZone: TZ });
@@ -432,7 +453,7 @@ describe("the connection (MCP)", () => {
     assert.equal((await go("tools/list"))[1].result.tools.length, 7);
     const [s, b] = await go("tools/call", { name: "list_calendars", arguments: {} });
     assert.equal(s, 200);
-    assert.deepEqual(JSON.parse(b.result.content[0].text).calendars, [{ id: "home", summary: "Home" }]);
+    assert.deepEqual(JSON.parse(b.result.content[0].text).calendars, [{ id: "home", summary: "Home", primary: true }]);
     assert.equal((await go("nonsense"))[1].error.code, -32601);
   });
   test("a password Apple no longer takes fails the CONNECTION (401), at the list and at a call — that is what gets them asked to connect again", async () => {

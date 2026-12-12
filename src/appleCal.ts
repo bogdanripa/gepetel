@@ -31,8 +31,12 @@
 import ICAL from "ical.js";
 import crypto from "crypto";
 
-/** `timeZone`: the zone the calendar itself is kept in, when the server says. */
-export type DavCalendar = { url: string; name: string; components?: string[]; timeZone?: string };
+/**
+ * `timeZone`: the zone the calendar itself is kept in, when the server says.
+ * `isDefault`: the one their own phone puts a new event in. `shared`: one other
+ * people see too (a family calendar).
+ */
+export type DavCalendar = { url: string; name: string; components?: string[]; timeZone?: string; isDefault?: boolean; shared?: boolean };
 export type DavObject = { url: string; etag?: string; data: string };
 export type DavResult = { ok: boolean; status: number };
 /** What a calendar server has to do for the tools below. */
@@ -569,14 +573,14 @@ const tool = (name: string, description: string, properties: Record<string, any>
     ({ name, description, inputSchema: { type: "object", properties, required }, annotations: { readOnlyHint: readOnly, destructiveHint: false, title: description.split(".")[0] } });
 
 export const TOOLS: any[] = [
-    tool("list_calendars", "Returns this person's Apple (iCloud) calendars: Home, Work, Family and so on. There is no primary one.", {}, [], true),
+    tool("list_calendars", "Returns this person's Apple (iCloud) calendars: Home, Work, Family and so on. `primary` marks the one new events go into; `shared` marks one other people see too (a family calendar).", {}, [], true),
     tool("list_events", "Returns events from their Apple calendars, soonest first — all calendars unless one is named. Times are RFC 3339 (2026-12-15T09:00:00+02:00). With no startTime, from now; with no endTime, the next 30 days. Each occurrence of a repeating event is listed where it falls.",
         { calendarId: str("One calendar's id; leave out for all of them"), startTime: str("From (RFC 3339)"), endTime: str("Until (RFC 3339)"), fullText: str("Only events whose title, place or notes contain this text"), pageSize: int("How many, 1-100 (default 25)"), timeZone: str("IANA zone for the times returned, like Europe/Bucharest") }, [], true),
     tool("get_event", "Returns one event.", { eventId: str("Event id, as list_events or search_events gave it") }, ["eventId"], true),
     tool("search_events", "Finds events in any of their Apple calendars whose title, place or notes match the query, from six months back to a year ahead.",
         { query: str("Words to look for"), pageSize: int("How many (default 25)"), timeZone: str("IANA zone for the times returned") }, ["query"], true),
-    tool("create_event", "Creates an event in an Apple calendar. Times are RFC 3339 with an offset, or local times with timeZone; with allDay, only the dates count (endTime is the day after the last day). For one that repeats, add recurrenceData and timeZone. It goes into the first calendar unless calendarId names one, and the answer says which. No guests or invitations: this calendar sends none.",
-        { calendarId: str("Calendar id; default the first calendar"), summary: str("Title"), startTime: str("Start (of the first occurrence, when it repeats)"), endTime: str("End"), allDay: { type: "boolean" }, timeZone: str("IANA zone, like Europe/Bucharest: for times with no offset, and always for an event that repeats"), description: str("Notes"), location: str("Where"), recurrenceData: { type: "array", items: { type: "string" }, description: "One RRULE line when it repeats: RRULE:FREQ=WEEKLY;BYDAY=TU,TH or RRULE:FREQ=MONTHLY;COUNT=6" } }, ["summary", "startTime", "endTime"], false),
+    tool("create_event", "Creates an event in an Apple calendar. Times are RFC 3339 with an offset, or local times with timeZone; with allDay, only the dates count (endTime is the day after the last day). For one that repeats, add recurrenceData and timeZone. It goes into their own default calendar unless calendarId names one, and the answer says which; a shared one (Family) only when they ask for it. No guests or invitations: this calendar sends none.",
+        { calendarId: str("Calendar id; leave out for their default calendar"), summary: str("Title"), startTime: str("Start (of the first occurrence, when it repeats)"), endTime: str("End"), allDay: { type: "boolean" }, timeZone: str("IANA zone, like Europe/Bucharest: for times with no offset, and always for an event that repeats"), description: str("Notes"), location: str("Where"), recurrenceData: { type: "array", items: { type: "string" }, description: "One RRULE line when it repeats: RRULE:FREQ=WEEKLY;BYDAY=TU,TH or RRULE:FREQ=MONTHLY;COUNT=6" } }, ["summary", "startTime", "endTime"], false),
     tool("update_event", "Updates an event: only the fields given change. For a repeating event, the id of one occurrence (as list_events gave it) changes THAT occurrence only — move this week's class, rename one of them; pass wholeSeries to change every occurrence instead (a new startTime then moves them all by the same amount, the one named going to that time).",
         { eventId: str("Event id"), summary: str("Title"), startTime: str("Start"), endTime: str("End"), allDay: { type: "boolean" }, timeZone: str("IANA zone, when the times carry no offset"), description: str("Notes"), location: str("Where"), wholeSeries: { type: "boolean", description: "Change every occurrence of a repeating event, not just the one named" } }, ["eventId"], false),
     tool("delete_event", "Deletes an event. With the id of one occurrence of a repeating event (as list_events gave it), only that occurrence is cancelled; to delete the whole series pass wholeSeries.",
@@ -584,6 +588,15 @@ export const TOOLS: any[] = [
 ];
 
 const clamp = (v: any, lo: number, hi: number, dflt: number) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt; };
+/**
+ * Where a new event goes when no calendar is named: where their own phone
+ * would put it. The first real account connected had a shared family calendar
+ * first in the list, and a private note landed in front of the whole family.
+ * So: the account's default; failing that, one that is theirs alone.
+ */
+export function defaultOf(all: DavCalendar[]): DavCalendar | undefined {
+    return all.find(c => c.isDefault) || all.find(c => !c.shared) || all[0];
+}
 const strip = ({ startMs, endMs, own, ...rest }: Occurrence): EventView => rest;
 const isEventCalendar = (c: DavCalendar) => !c.components?.length || c.components.map(x => x.toUpperCase()).includes("VEVENT");
 const MAX_RANGE_MS = 400 * DAY;
@@ -635,8 +648,13 @@ export async function callTool(name: string, a: any, dav: Dav, now: Date = new D
     };
 
     switch (name) {
-        case "list_calendars":
-            return { calendars: (await calendars()).map(c => ({ id: calendarIdOf(c.url), summary: c.name })), note: "There is no primary calendar: reading covers all of them, and a new event goes into the first unless one is named." };
+        case "list_calendars": {
+            const all = await calendars(), own = defaultOf(all);
+            return {
+                calendars: all.map(c => ({ id: calendarIdOf(c.url), summary: c.name, ...(c === own ? { primary: true } : {}), ...(c.shared ? { shared: true } : {}) })),
+                note: `Reading covers all of them. A new event goes into "${own?.name || "the first"}" unless another is named.`,
+            };
+        }
         case "list_events": {
             const fromMs = a?.startTime ? msOf(a.startTime) : now.getTime();
             let toMs = a?.endTime ? msOf(a.endTime) : fromMs + 30 * DAY;
@@ -666,7 +684,7 @@ export async function callTool(name: string, a: any, dav: Dav, now: Date = new D
         case "create_event": {
             const allDay = !!a?.allDay;
             const start = parseWhen(need("startTime"), allDay, zone), end = parseWhen(need("endTime"), allDay, zone);
-            const cal = a?.calendarId ? await pick(a.calendarId) : (await calendars())[0];
+            const cal = a?.calendarId ? await pick(a.calendarId) : defaultOf(await calendars());
             if (!cal) throw new AppleError(404, "this account has no calendar to put an event in");
             const recurrence = Array.isArray(a?.recurrenceData) ? a.recurrenceData.map(String) : a?.recurrenceData ? [String(a.recurrenceData)] : [];
             const { uid, ics } = buildEvent({ summary: need("summary"), start, end, zone, recurrence, description: a?.description ? String(a.description) : undefined, location: a?.location ? String(a.location) : undefined }, now);
@@ -676,7 +694,7 @@ export async function callTool(name: string, a: any, dav: Dav, now: Date = new D
             // What was made, as it will be listed: for a series, its first occurrence.
             const from = "ms" in start ? start.ms : Date.parse(`${start.date}T00:00:00Z`);
             const made = occurrencesIn({ url, data: ics }, cal, from - DAY, from + 2 * DAY, zone)[0];
-            return { created: true, ...(made ? strip(made) : { id: eventId(cal.url, url) }), note: `It is in the "${cal.name}" calendar.${recurrence.length ? " It repeats; this is its first occurrence." : ""}` };
+            return { created: true, ...(made ? strip(made) : { id: eventId(cal.url, url) }), note: `It is in the "${cal.name}" calendar${cal.shared ? ", which other people see too" : ""}.${recurrence.length ? " It repeats; this is its first occurrence." : ""}` };
         }
         case "update_event": {
             const { ref, cal, object } = await find(need("eventId"));
@@ -776,4 +794,4 @@ export async function handle(authorization: string, body: any, davFor: (token: s
     return [200, { jsonrpc: "2.0", id, error: { code: -32601, message: `unknown method: ${method}` } }];
 }
 
-export default { TOOLS, PATH, SERVER_NAME, callTool, handle, isAppleCalendar, isAppleCalendarUrl, occurrencesIn, buildEvent, changeEvent, cancelOccurrence, parseRecurrence, vtimezone, transitions, offsetAt, parseWhen, rfc3339, wallToUtc, utcToWall, validZone, eventId, parseEventId, calendarIdOf, AppleError };
+export default { TOOLS, PATH, SERVER_NAME, defaultOf, callTool, handle, isAppleCalendar, isAppleCalendarUrl, occurrencesIn, buildEvent, changeEvent, cancelOccurrence, parseRecurrence, vtimezone, transitions, offsetAt, parseWhen, rfc3339, wallToUtc, utcToWall, validZone, eventId, parseEventId, calendarIdOf, AppleError };
