@@ -3,31 +3,38 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import page from "../dist/applePage.js";
 
-test("the form: Apple's own steps, two fields, posted back to the same link", () => {
+test("the form: two steps, a button to Apple, two fields, posted back to the same link", () => {
   const html = page.formPage("English", "/apple/STATE123");
   assert.match(html, /<form method="post" action="\/apple\/STATE123"/);
   assert.match(html, /name="apple_id" type="email"/);
   assert.match(html, /name="app_password" type="text" autocomplete="off"/);
   assert.doesNotMatch(html, /type="password"/, "a password field makes a phone offer whatever it has saved for this site — which is never the one wanted here");
-  assert.match(html, /new password, made by Apple just for Gepetel/, "what password? — answered before the steps");
-  assert.match(html, /If your phone offers to fill in a saved password, decline/);
-  assert.match(html, /two-factor authentication/);
-  assert.match(html, /account\.apple\.com/);
-  assert.match(html, /Sign-In and Security/);
-  assert.match(html, /App-Specific Passwords/);
-  assert.match(html, /your real Apple password is never asked for/);
-  assert.match(html, /kept encrypted/);
+  assert.match(html, /<a class="open" href="https:\/\/account\.apple\.com\/[^"]*" target="_blank" rel="noopener">Open account\.apple\.com<\/a>/);
+  assert.match(html, /Sign-In and Security → App-Specific Passwords → \+/);
+  assert.match(html, /id="paste" hidden>Paste</, "a Paste button, shown only where the browser can paste");
+  assert.match(html, /\[hidden\]\{display:none!important\}/, "and really hidden until then: a button's own display rule would otherwise show it");
   assert.doesNotMatch(html, /class="err"/);
 });
 
-test("in Romanian for someone who writes Romanian", () => {
+test("short: what must be read before the form fits in a few lines; the why is folded away", () => {
+  for (const lang of ["English", "Romanian"]) {
+    const html = page.formPage(lang, "/apple/S");
+    const visible = html.slice(html.indexOf("<h1>"), html.indexOf("<details>")).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    assert.ok(visible.split(" ").length <= 60, `${lang}: ${visible.split(" ").length} words before the fold — ${visible}`);
+    const folded = html.slice(html.indexOf("<details>"), html.indexOf("</details>"));
+    assert.match(folded, /real Apple password is never asked for|reală de Apple nu ți se cere niciodată/);
+    assert.match(folded, /kept encrypted|ținută criptat/);
+    assert.match(folded, /two-factor authentication|autentificarea în doi pași/);
+  }
+});
+
+test("in Romanian for someone who writes Romanian — with Apple's labels in the PHONE's language", () => {
   const html = page.formPage("Romanian", "/apple/S");
   assert.match(html, /<html lang="ro">/);
   assert.match(html, /Conectează-ți calendarul Apple/);
   assert.match(html, /Parole specifice aplicațiilor/);
-  assert.match(html, /parolă nouă, făcută de Apple special pentru Gepetel/);
-  assert.match(html, /Dacă telefonul îți propune să completeze o parolă salvată, refuză/);
-  assert.match(html, /Sign-In and Security/, "Apple's own English labels are kept beside the Romanian: the site may show either");
+  assert.match(html, /data-en="Sign-In and Security → App-Specific Passwords → \+"/, "Apple's site follows the phone, not the chat: the page swaps to the labels they will actually see");
+  assert.match(html, /navigator\.language/);
 });
 
 test("a failed try says why, keeps the Apple ID, and never echoes a password", () => {
@@ -35,7 +42,7 @@ test("a failed try says why, keeps the Apple ID, and never echoes a password", (
   assert.match(html, /role="alert">Apple did not accept that/);
   assert.match(html, /value="ana@example\.com"/);
   assert.doesNotMatch(html, /name="app_password"[^>]*value=/);
-  assert.match(page.formPage("English", "/apple/S", "notAppPassword"), /does not look like an app-specific password/);
+  assert.match(page.formPage("English", "/apple/S", "notAppPassword"), /not the password Apple makes for an app/);
   assert.match(page.formPage("Romanian", "/apple/S", "tryLater"), /Nu s-a salvat nimic/);
 });
 
