@@ -70,6 +70,41 @@ describe("times", () => {
   });
 });
 
+describe("a zone, described in the file", () => {
+  // Read back by the calendar library alone, with nothing but the file to go on.
+  const viaFile = async (zone, local) => {
+    const ICAL = (await import("ical.js")).default;
+    const [d, h] = local.split("T");
+    const ms = cal.wallToUtc({ year: +d.slice(0, 4), month: +d.slice(5, 7), day: +d.slice(8, 10), hour: +h.slice(0, 2), minute: +h.slice(3, 5), second: 0 }, zone);
+    const { ics } = cal.buildEvent({ summary: "X", start: { ms }, end: { ms: ms + 3600e3 }, zone, recurrence: ["FREQ=WEEKLY"] }, NOW, "Z");
+    const root = new ICAL.Component(ICAL.parse(ics));
+    const tz = new ICAL.Timezone(root.getFirstSubcomponent("vtimezone"));
+    const out = [];
+    const ev = new ICAL.Event(root.getFirstSubcomponent("vevent"));
+    const it = ev.iterator();
+    for (let i = 0, n = it.next(); i < 60 && n; i++, n = it.next()) {
+      const t = new ICAL.Time({ year: n.year, month: n.month, day: n.day, hour: n.hour, minute: n.minute, second: 0 }, tz);
+      out.push([t.toUnixTime() * 1000, cal.wallToUtc({ year: n.year, month: n.month, day: n.day, hour: n.hour, minute: n.minute, second: 0 }, zone)]);
+    }
+    return out;
+  };
+  for (const [zone, local] of [["Europe/Bucharest", "2026-12-15T18:00"], ["America/New_York", "2026-12-15T09:00"], ["Australia/Sydney", "2026-12-15T07:30"], ["Asia/Dubai", "2026-12-15T12:00"], ["Asia/Kolkata", "2026-12-15T12:00"]]) {
+    test(`${zone}: a year of a weekly event lands on the same instants any calendar app would work out`, async () => {
+      const rows = await viaFile(zone, local);
+      assert.equal(rows.length, 60);
+      assert.deepEqual(rows.map(r => r[0]), rows.map(r => r[1]));
+    });
+  }
+  test("clock changes are a yearly rule where the zone has them, and one fixed offset where it doesn't", () => {
+    const ro = cal.vtimezone("Europe/Bucharest", Date.parse("2026-12-15T10:00:00Z")).toString();
+    assert.match(ro, /BEGIN:DAYLIGHT[\s\S]*TZOFFSETFROM:\+0200[\s\S]*TZOFFSETTO:\+0300[\s\S]*RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU/);
+    assert.match(ro, /BEGIN:STANDARD[\s\S]*TZOFFSETFROM:\+0300[\s\S]*TZOFFSETTO:\+0200[\s\S]*RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU/);
+    const dubai = cal.vtimezone("Asia/Dubai", Date.parse("2026-12-15T10:00:00Z")).toString();
+    assert.match(dubai, /BEGIN:STANDARD[\s\S]*TZOFFSETTO:\+0400/);
+    assert.doesNotMatch(dubai, /DAYLIGHT|RRULE/);
+  });
+});
+
 describe("reading", () => {
   test("there are several calendars and no primary one: all are read, and lists that aren't event calendars are left out", async () => {
     const { x, call } = memoryDav([
@@ -98,6 +133,16 @@ describe("reading", () => {
     assert.equal(r.events[1].location, "Sala Mare");
   });
 
+  test("a series with a last day: the last one is still there, east of Greenwich and west of it", async () => {
+    const { x, call } = memoryDav();
+    const series = (uid, zone, start, until, name) => ["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", `UID:${uid}`, `DTSTART;TZID=${zone}:${start}`, "DURATION:PT1H", `RRULE:FREQ=WEEKLY;UNTIL=${until}`, `SUMMARY:${name}`, "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+    // Mondays 09:00 in Bucharest until 21 Dec: the end is written as that last start, in UTC.
+    put(x, "E.ics", series("E", "Europe/Bucharest", "20261207T090000", "20261221T070000Z", "Est"));
+    // Mondays 20:00 in New York until 21 Dec: in UTC that is already the 22nd.
+    put(x, "W.ics", series("W", "America/New_York", "20261207T200000", "20261222T010000Z", "Vest"));
+    assert.deepEqual(brief(await call("list_events", { startTime: "2026-12-13T00:00:00Z", endTime: "2027-01-15T00:00:00Z", timeZone: "UTC" })),
+      ["2026-12-14T07:00:00Z Est", "2026-12-15T01:00:00Z Vest", "2026-12-21T07:00:00Z Est", "2026-12-22T01:00:00Z Vest"]);
+  });
   test("a weekly class keeps its hour on the wall through a clock change", async () => {
     const { x, call } = memoryDav();
     put(x, "YOGA-1.ics", YOGA);
@@ -158,13 +203,17 @@ describe("writing", () => {
     assert.match(made.note, /in the "Home" calendar/);
     assert.equal(made.start.dateTime, "2026-12-15T12:00:00+02:00");
     const file = [...x.files.values()][0].data;
-    assert.match(file, /DTSTART:20261215T100000Z/);
+    assert.match(file, /DTSTART;TZID=Europe\/Bucharest:20261215T120000/, "written on their clock, with the zone, as a phone writes it");
+    assert.match(file, /BEGIN:VTIMEZONE/, "and the zone is described in the file, as the format requires");
     assert.match(file, /SUMMARY:Dentist\\, la 12\\; et\. 2/, "commas and semicolons are escaped, as the format wants");
     assert.match(file, /DESCRIPTION:Adu radiografia\\,\\nnu uita/);
     assert.equal((await call("get_event", { eventId: made.id })).summary, "Dentist, la 12; et. 2", "and read back as they were written");
     const work = await call("create_event", { calendarId: "work", summary: "Standup", startTime: "2026-12-16T09:00", endTime: "2026-12-16T09:15", timeZone: TZ });
     assert.match(work.note, /in the "Work" calendar/);
     assert.equal(work.id.startsWith("work/"), true);
+    // With an offset and no zone named anywhere, it is an instant.
+    await call("create_event", { calendarId: "work", summary: "Call", startTime: "2026-12-17T09:00:00+02:00", endTime: "2026-12-17T09:30:00+02:00" });
+    assert.match([...x.files.values()].at(-1).data, /DTSTART:20261217T070000Z/);
   });
 
   test("what can't be made is refused in words: an end before its start, a day mixed with a time, a read-only calendar", async () => {
@@ -194,15 +243,133 @@ describe("writing", () => {
     await assert.rejects(call("update_event", { eventId: "home/D", endTime: "2026-12-16T10:00:00+02:00" }), /would end before it starts/);
   });
 
-  test("a repeating event: renamed as a series; moving it is refused with where it can be done", async () => {
+  test("one occurrence of a repeating event is moved by itself: the rest of the series stays where it was", async () => {
     const { x, call } = memoryDav();
     put(x, "YOGA-1.ics", YOGA);
-    await assert.rejects(call("update_event", { eventId: "home/YOGA-1@20261228T180000", startTime: "2026-12-28T19:00:00+02:00" }), /repeating event.*Calendar app.*title, place and notes I can change/s);
+    const range = { startTime: "2026-12-24T00:00:00+02:00", endTime: "2027-01-13T00:00:00+02:00", timeZone: TZ };
+    const moved = await call("update_event", { eventId: "home/YOGA-1@20261228T180000", startTime: "2026-12-29T19:30:00+02:00", timeZone: TZ });
+    assert.deepEqual([moved.start.dateTime, moved.end.dateTime], ["2026-12-29T19:30:00+02:00", "2026-12-29T20:30:00+02:00"], "it keeps its length");
+    assert.equal(moved.id, "home/YOGA-1@20261228T180000", "and is still known by the day it was moved from");
+    assert.match(moved.note, /Only this occurrence/);
+    assert.deepEqual(brief(await call("list_events", range)), ["2026-12-29T19:30:00+02:00 Yoga", "2027-01-04T18:00:00+02:00 Yoga", "2027-01-11T18:00:00+02:00 Yoga"]);
+    const file = x.files.get("https://dav.example/1/calendars/home/YOGA-1.ics").data;
+    assert.match(file, /RECURRENCE-ID;TZID=Europe\/Bucharest:20261228T180000/);
+    assert.match(file, /DTSTART;TZID=Europe\/Bucharest:20261229T193000/);
+    assert.match(file, /RRULE:FREQ=WEEKLY/, "the series itself is untouched");
+    assert.match(file, /DTSTART;TZID=Europe\/Bucharest:20261019T180000/);
+    assert.equal(file.match(/BEGIN:VEVENT/g).length, 3, "the series, the week moved on the phone, and this one");
+    assert.equal(file.match(/LOCATION:Sala Mare/g).length, 2, "the place comes along to the moved occurrence");
+    // Moved again: the same entry, not a second one.
+    await call("update_event", { eventId: moved.id, startTime: "2026-12-30T08:00:00+02:00", timeZone: TZ });
+    assert.equal(x.files.get("https://dav.example/1/calendars/home/YOGA-1.ics").data.match(/BEGIN:VEVENT/g).length, 3);
+    assert.equal(brief(await call("list_events", range))[0], "2026-12-30T08:00:00+02:00 Yoga");
+  });
+
+  test("one occurrence renamed, or given a place: the others keep theirs", async () => {
+    const { x, call } = memoryDav();
+    put(x, "YOGA-1.ics", YOGA);
+    const r = await call("update_event", { eventId: "home/YOGA-1@20261228T180000", summary: "Yoga cu invitat", location: "Sala Mica", timeZone: TZ });
+    assert.equal(r.summary, "Yoga cu invitat");
+    assert.equal(r.start.dateTime, "2026-12-28T18:00:00+02:00", "its time did not move");
+    const list = await call("list_events", { startTime: "2026-12-24T00:00:00+02:00", endTime: "2027-01-06T00:00:00+02:00", timeZone: TZ });
+    assert.deepEqual(list.events.map(e => `${e.summary} @ ${e.location}`), ["Yoga cu invitat @ Sala Mica", "Yoga @ Sala Mare"]);
+    // The week that was cancelled is not there to change.
+    await assert.rejects(call("update_event", { eventId: "home/YOGA-1@20261214T180000", summary: "X" }), /not \(or no longer\) in the series/);
+    assert.equal(x.writes, 1);
+  });
+
+  test("the whole series moves by an hour: the cancelled week stays cancelled and the moved week stays moved", async () => {
+    const { x, call } = memoryDav();
+    put(x, "YOGA-1.ics", YOGA);
+    const range = { startTime: "2026-12-12T00:00:00+02:00", endTime: "2027-01-06T00:00:00+02:00", timeZone: TZ };
+    const r = await call("update_event", { eventId: "home/YOGA-1@20261228T180000", startTime: "2026-12-28T19:00:00+02:00", wholeSeries: true, timeZone: TZ });
+    assert.equal(r.start.dateTime, "2026-12-28T19:00:00+02:00");
+    assert.match(r.note, /every occurrence/);
+    assert.deepEqual(brief(await call("list_events", range)), ["2026-12-22T20:00:00+02:00 Yoga (moved)", "2026-12-28T19:00:00+02:00 Yoga", "2027-01-04T19:00:00+02:00 Yoga"], "14 Dec is still off, and the week moved to the 22nd is still there once");
+    const file = x.files.get("https://dav.example/1/calendars/home/YOGA-1.ics").data;
+    assert.match(file, /DTSTART;TZID=Europe\/Bucharest:20261019T190000/);
+    assert.match(file, /DTEND;TZID=Europe\/Bucharest:20261019T200000/);
+    assert.match(file, /EXDATE;TZID=Europe\/Bucharest:20261214T190000/);
+    assert.match(file, /RECURRENCE-ID;TZID=Europe\/Bucharest:20261221T190000/);
+    // Summer and winter alike: 19:00 on the wall, both sides of the clock change.
+    assert.deepEqual(brief(await call("list_events", { startTime: "2026-10-19T00:00:00+03:00", endTime: "2026-10-27T00:00:00+02:00", timeZone: TZ })), ["2026-10-19T19:00:00+03:00 Yoga", "2026-10-26T19:00:00+02:00 Yoga"]);
+  });
+
+  test("a series changed without naming an occurrence: all of it, and the answer says so", async () => {
+    const { x, call } = memoryDav();
+    put(x, "YOGA-1.ics", YOGA);
+    const r = await call("update_event", { eventId: "home/YOGA-1", summary: "Pilates", timeZone: TZ });
+    assert.equal(r.summary, "Pilates");
+    assert.equal(r.start.dateTime, "2026-12-28T18:00:00+02:00", "what comes back is the next one that follows the series, not the week with a life of its own");
+    assert.match(r.note, /every occurrence.*one occurrence only, use that occurrence's id/s);
+    const list = await call("list_events", { startTime: "2026-12-12T00:00:00+02:00", endTime: "2027-01-06T00:00:00+02:00", timeZone: TZ });
+    assert.deepEqual(list.events.map(e => e.summary), ["Yoga (moved)", "Pilates", "Pilates"], "the week they had renamed themselves keeps its own name");
+    // A longer class, every week: only the end given.
+    await call("update_event", { eventId: "home/YOGA-1@20261228T180000", endTime: "2026-12-28T19:30:00+02:00", wholeSeries: true, timeZone: TZ });
+    assert.match(x.files.get("https://dav.example/1/calendars/home/YOGA-1.ics").data, /DTEND;TZID=Europe\/Bucharest:20261019T193000/);
+  });
+
+  test("a series moved to another day: done when the rule names no days, refused in words when it does", async () => {
+    const { x, call } = memoryDav();
+    put(x, "YOGA-1.ics", YOGA);   // FREQ=WEEKLY, on the weekday it started
+    await call("update_event", { eventId: "home/YOGA-1@20261228T180000", startTime: "2026-12-30T18:00:00+02:00", wholeSeries: true, timeZone: TZ });
+    assert.deepEqual(brief(await call("list_events", { startTime: "2026-12-27T00:00:00+02:00", endTime: "2027-01-10T00:00:00+02:00", timeZone: TZ })), ["2026-12-30T18:00:00+02:00 Yoga", "2027-01-06T18:00:00+02:00 Yoga"]);
+    const made = await call("create_event", { summary: "Engleza", startTime: "2026-12-15T17:00", endTime: "2026-12-15T18:00", timeZone: TZ, recurrenceData: ["RRULE:FREQ=WEEKLY;BYDAY=TU,TH"] });
+    const before = x.writes;
+    await assert.rejects(call("update_event", { eventId: made.id, startTime: "2026-12-16T17:00", wholeSeries: true, timeZone: TZ }), /another day.*names the days.*Calendar app.*one occurrence I can move/s);
+    assert.equal(x.writes, before);
+    // Its hour, though, moves for every Tuesday and Thursday.
+    await call("update_event", { eventId: made.id, startTime: "2026-12-15T16:30", wholeSeries: true, timeZone: TZ });
+    assert.deepEqual(brief(await call("list_events", { calendarId: "home", fullText: "Engleza", startTime: "2026-12-15T00:00", endTime: "2026-12-19T00:00", timeZone: TZ })), ["2026-12-15T16:30:00+02:00 Engleza", "2026-12-17T16:30:00+02:00 Engleza"]);
+    await assert.rejects(call("update_event", { eventId: made.id, startTime: "2026-12-15", wholeSeries: true, timeZone: TZ }), /has a time of day: give times, not dates/);
+  });
+
+  test("a series that ends on a date still has its last occurrence after moving later in the day", async () => {
+    const { x, call } = memoryDav();
+    put(x, "U.ics", ["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", "UID:U", "DTSTART;TZID=Europe/Bucharest:20261207T090000", "DTEND;TZID=Europe/Bucharest:20261207T100000", "RRULE:FREQ=WEEKLY;UNTIL=20261221T070000Z", "SUMMARY:Curs", "END:VEVENT", "END:VCALENDAR"].join("\r\n"));
+    const range = { startTime: "2026-12-12T00:00", endTime: "2027-01-10T00:00", timeZone: TZ };
+    assert.deepEqual(brief(await call("list_events", range)), ["2026-12-14T09:00:00+02:00 Curs", "2026-12-21T09:00:00+02:00 Curs"]);
+    await call("update_event", { eventId: "home/U@20261214T090000", startTime: "2026-12-14T15:00", wholeSeries: true, timeZone: TZ });
+    assert.deepEqual(brief(await call("list_events", range)), ["2026-12-14T15:00:00+02:00 Curs", "2026-12-21T15:00:00+02:00 Curs"]);
+  });
+
+  test("a new repeating event: on their clock, so it keeps its hour through the clock changes", async () => {
+    const { x, call } = memoryDav();
+    const made = await call("create_event", { summary: "Inot", startTime: "2027-03-16T18:00", endTime: "2027-03-16T19:00", timeZone: TZ, recurrenceData: ["RRULE:FREQ=WEEKLY;BYDAY=TU;COUNT=4"] });
+    assert.equal(made.start.dateTime, "2027-03-16T18:00:00+02:00");
+    assert.match(made.id, /@20270316T180000$/, "what comes back is its first occurrence");
+    assert.match(made.note, /It repeats/);
+    const file = [...x.files.values()][0].data;
+    assert.match(file, /RRULE:FREQ=WEEKLY;(BYDAY=TU;COUNT=4|COUNT=4;BYDAY=TU)/);
+    assert.match(file, /DTSTART;TZID=Europe\/Bucharest:20270316T180000/);
+    assert.match(file, /BEGIN:VTIMEZONE[\s\S]*TZID:Europe\/Bucharest[\s\S]*BEGIN:DAYLIGHT[\s\S]*END:VTIMEZONE/);
+    assert.deepEqual(brief(await call("list_events", { startTime: "2027-03-01T00:00", endTime: "2027-05-01T00:00", timeZone: TZ })),
+      ["2027-03-16T18:00:00+02:00 Inot", "2027-03-23T18:00:00+02:00 Inot", "2027-03-30T18:00:00+03:00 Inot", "2027-04-06T18:00:00+03:00 Inot"]);
+    // A birthday: all day, every year, no zone needed.
+    const bday = await call("create_event", { summary: "Ziua Anei", startTime: "2027-02-03", endTime: "2027-02-04", allDay: true, recurrenceData: "RRULE:FREQ=YEARLY" });
+    assert.equal(bday.start.date, "2027-02-03");
+    assert.match([...x.files.values()].at(-1).data, /DTSTART;VALUE=DATE:20270203[\s\S]*RRULE:FREQ=YEARLY/);
+  });
+
+  test("a repeat rule that can't be kept is refused in words, and nothing is written", async () => {
+    const { x, call } = memoryDav();
+    const at = { summary: "X", startTime: "2026-12-15T12:00", endTime: "2026-12-15T13:00", timeZone: TZ };
+    await assert.rejects(call("create_event", { ...at, recurrenceData: ["RRULE:FREQ=WEEKLY", "EXDATE:20261222T120000"] }), /one RRULE line only/);
+    await assert.rejects(call("create_event", { ...at, recurrenceData: ["EXDATE:20261222T120000"] }), /only an RRULE line/);
+    await assert.rejects(call("create_event", { ...at, recurrenceData: ["RRULE:FREQ=HOURLY"] }), /FREQ must be DAILY, WEEKLY, MONTHLY or YEARLY/);
+    await assert.rejects(call("create_event", { ...at, recurrenceData: ["every tuesday"] }), /not a repeat rule I can read/);
+    await assert.rejects(call("create_event", { summary: "X", startTime: "2026-12-15T12:00:00+02:00", endTime: "2026-12-15T13:00:00+02:00", recurrenceData: ["RRULE:FREQ=WEEKLY"] }), /repeating event needs timeZone/);
     assert.equal(x.writes, 0);
-    const r = await call("update_event", { eventId: "home/YOGA-1@20261228T180000", summary: "Yoga cu Ioana", timeZone: TZ });
-    assert.equal(r.summary, "Yoga cu Ioana");
-    assert.equal(r.start.dateTime, "2026-12-28T18:00:00+02:00", "the occurrence they were looking at is what comes back");
-    assert.match(r.note, /whole series/);
+  });
+
+  test("the zone their calendar is kept in is theirs: times are shown in it and a bare time is taken in it", async () => {
+    const { x, call } = memoryDav([{ url: "https://dav.example/1/calendars/home/", name: "Home", components: ["VEVENT"], timeZone: TZ }]);
+    put(x, "YOGA-1.ics", YOGA);
+    assert.equal((await call("list_events", { startTime: "2026-12-28", endTime: "2026-12-29" })).events[0].start.dateTime, "2026-12-28T18:00:00+02:00");
+    const made = await call("create_event", { summary: "Cafea", startTime: "2026-12-15T10:00", endTime: "2026-12-15T10:30", recurrenceData: ["FREQ=DAILY;COUNT=2"] });
+    assert.equal(made.start.dateTime, "2026-12-15T10:00:00+02:00");
+    // A zone asked for still wins.
+    assert.equal((await call("get_event", { eventId: made.id, timeZone: "Europe/London" })).start.dateTime, "2026-12-15T08:00:00Z".replace("Z", "+00:00"));
   });
 
   test("deleting one occurrence cancels that week only; the series, and the moved week, stay", async () => {
