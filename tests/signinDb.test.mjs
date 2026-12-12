@@ -5,7 +5,8 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import http from "node:http";
-const TEST_DB = process.env.TEST_DATABASE_URL;
+import { testDbUrl } from "./helpers/testDb.mjs";
+const TEST_DB = testDbUrl(); // throws on a URL that is not a throwaway
 const skip = TEST_DB ? false : "set TEST_DATABASE_URL (a throwaway DB) to run";
 const PORT = 3415;
 const FAKE_PW = ["fake", "pw", "db"].join("-");

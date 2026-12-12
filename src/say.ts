@@ -25,7 +25,21 @@ import u from "./util.js";
 import { bubbles } from "./getToKnow.js";
 import turns from "./turn.js";
 
-export async function sayAndRemember(chatId: string, text: string, opts: { openWindow?: boolean } = {}): Promise<boolean> {
+type SayOpts = { openWindow?: boolean; archiveNote?: string };
+
+// The boolean most callers want: did it go out.
+export async function sayAndRemember(chatId: string, text: string, opts: SayOpts = {}): Promise<boolean> {
+    return (await sayAndArchive(chatId, text, opts)).ok;
+}
+
+// The same send, also returning `archived`: the text as it was stored with
+// archiveSent — a handle that became a tag reads @<Real Name>, one that could
+// not be tagged is gone, exactly as it was sent (GEP-233). Callers that write
+// their own interaction-log line log THIS, never the text they handed in: that
+// is the pre-tag text, and a Member-xxx handle in it reads the same whether it
+// leaked or was tagged. The archiveNote is not part of it. For short messages
+// in a 1:1 ([[next]]), the ones that actually went out, a blank line apart.
+export async function sayAndArchive(chatId: string, text: string, opts: SayOpts = {}): Promise<{ ok: boolean; archived: string }> {
     // What is remembered is what was sent: the gateway strips long dashes on
     // the way out (util.plainDashes), and if the archive kept them he would
     // read his own lines back full of the thing he is not to write.
@@ -38,6 +52,7 @@ export async function sayAndRemember(chatId: string, text: string, opts: { openW
             const parts = bubbles(text);
             const started = Date.now();
             let ok = false;
+            const went: string[] = [];
             for (const [i, part] of parts.entries()) {
                 if (i) await new Promise(r => setTimeout(r, 900 + Math.min(1500, part.length * 15)));
                 // They started typing: give them the floor for a moment.
@@ -46,17 +61,24 @@ export async function sayAndRemember(chatId: string, text: string, opts: { openW
                 // when interrupted. Their message is answered next, knowing
                 // what was said so far.
                 if (i && turns.heardSince(chatId, started)) { console.log(`Stopped after ${i} of ${parts.length} short messages in ${chatId}: they wrote.`); break; }
-                ok = (await sayAndRemember(chatId, part, opts)) || ok;
+                const one = await sayAndArchive(chatId, part, opts);
+                if (one.ok) went.push(one.archived);
+                ok = one.ok || ok;
             }
-            return ok;
+            return { ok, archived: went.join("\n\n") };
         }
     }
     const isGroup = u.isGroupChatId(chatId);
-    const tagged = (isGroup && wa.supportsMentions())
-        ? u.tagMembers(text, await m.getNamedMembers(chatId))
-        : { sent: text, mentions: [] as string[], archived: text };
+    // Then no Member-xxx handle left over reaches the group (GEP-224) — this is
+    // also the reminders path (cron.ts → fireDueReminders). A handle the stored
+    // roster can't place gets one fresh roster read first (m.tagForGroup).
+    const tagged = await m.tagForGroup(chatId, text,
+        (isGroup && wa.supportsMentions()) ? await m.getNamedMembers(chatId) : null,
+        isGroup ? wa.getGroupInfo : undefined);
     const sentId = await wa.sendWhatsAppMessage(chatId, tagged.sent, tagged.mentions);
-    try { await m.archiveSent(chatId, sentId, tagged.archived); } catch (e) { /* non-critical */ }
+    // archiveNote: what he must know when he reads this line back later, kept
+    // out of what was sent (the out-of-credits line, app.ts).
+    try { await m.archiveSent(chatId, sentId, opts.archiveNote ? `${tagged.archived} ${opts.archiveNote}` : tagged.archived); } catch (e) { /* non-critical */ }
     if (sentId && isGroup && opts.openWindow !== false) {
         try { await m.recordGroupAnnouncement(chatId, tagged.archived); } catch (e) { /* non-critical */ }
     }
@@ -65,7 +87,7 @@ export async function sayAndRemember(chatId: string, text: string, opts: { openW
     if (sentId && isGroup) {
         try { await m.confirmBotPresent(chatId, "group send succeeded"); } catch (e) { console.error("confirmBotPresent failed:", e); }
     }
-    return !!sentId;
+    return { ok: !!sentId, archived: tagged.archived };
 }
 
 // A picture, remembered as a line saying it was sent and with what caption —
@@ -88,4 +110,4 @@ export async function tellCreator(text: string): Promise<boolean> {
     return await sayAndRemember(`${to}@s.whatsapp.net`, text);
 }
 
-export default { sayAndRemember, showAndRemember, tellCreator };
+export default { sayAndRemember, sayAndArchive, showAndRemember, tellCreator };

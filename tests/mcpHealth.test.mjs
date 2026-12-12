@@ -125,7 +125,17 @@ describe("lapsedNotice", () => {
     assert.match(n, /add_mcp_connector/);
     assert.match(n, /SAME REPLY/);
   });
-  test("group: points to private chat", () => assert.match(lapsedNotice(["Calendar"], true), /private chat/));
+  test("group: other sources first, the lapse only if needed, no errand", () => {
+    const n = lapsedNotice(["Calendar"], true);
+    assert.match(n, /Calendar/);
+    assert.match(n, /Everything else still works/);
+    assert.match(n, /web search/);
+    assert.match(n, /do not mention the lapse/);
+    assert.match(n, /whoever connected it can reconnect it from their private chat/);
+    assert.match(n, /errand/);
+    assert.doesNotMatch(n, /add_mcp_connector/);
+  });
+  test("DM branch is unchanged by the group rewording", () => assert.doesNotMatch(lapsedNotice(["Calendar"], false), /Everything else still works/));
 });
 
 describe("isAuthFailureText", () => {

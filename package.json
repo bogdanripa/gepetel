@@ -6,7 +6,8 @@
     "scripts": {
         "test": "npm run build && node --test tests/*.test.mjs",
         "test:unit": "npm run build && node --test tests/util.test.mjs",
-        "test:integration": "npm run build && node --test tests/mongo.test.mjs",
+        "test:db": "npm run build && node scripts/with-mongo.mjs",
+        "test:integration": "npm run test:db",
         "test:llm": "npm run build && node --test tests/llm.test.mjs",
         "build": "npx tsc",
         "gcp-build": "npx tsc",
@@ -18,14 +19,17 @@
         "@types/ws": "^8.18.2",
         "axios": "^1.19.0",
         "express": "^5.2.1",
+        "ical.js": "^2.2.1",
         "mongoose": "^8.24.2",
         "openai": "^7.4.0",
+        "tsdav": "^2.5.2",
         "ws": "^8.22.0"
     },
     "devDependencies": {
         "@types/express": "^5.0.6",
         "@types/node": "^22.20.1",
         "concurrently": "^10.0.4",
+        "mongodb-memory-server-core": "^10.4.3",
         "nodemon": "^3.1.14",
         "ts-node": "^10.9.2",
         "typescript": "^7.0.2"

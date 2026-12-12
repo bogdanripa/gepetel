@@ -3,7 +3,11 @@
 // last half hour (the owner, 2026-11-09: up at 6, an update by 6:15).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-const TEST_DB = process.env.TEST_DATABASE_URL;
+import { testDbUrl } from "./helpers/testDb.mjs";
+// pulse.ts (and oai.ts) build an OpenAI client at load, which throws without a
+// key; the path tested here never calls OpenAI (GEP-189).
+process.env.OPENAI_API_KEY ||= "test-not-a-key";
+const TEST_DB = testDbUrl(); // throws on a URL that is not a throwaway
 const skip = TEST_DB ? false : "set TEST_DATABASE_URL (a throwaway DB) to run";
 let pulse, mongoose;
 const C = "40799999994@s.whatsapp.net";            // Romania: Europe/Bucharest

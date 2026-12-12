@@ -716,7 +716,6 @@
    "name": "Radu",
    "language": "English"
   },
-  "note": "[A call would be easier — you may offer one, once]\nThis chat has turned into quick back-and-forth: 8 messages from them in the last ten minutes, 4 of them spoken. Talking would be easier for them than typing, and you can do that: they can phone you on +40750271099 — an ordinary phone call to that number — and you pick the conversation up exactly where it is, with everything you know from this chat. They have about 5 minutes of calls with you free today.\n\nSo, in THIS reply: first answer what they just asked, properly, as you would anyway. Then add ONE short line at the very end offering to carry on by phone — the number written out, in their language, the way a friend would put it: \"Dacă ți-e mai ușor, sună-mă pe +40750271099 și continuăm de aici.\" / \"If it's easier, call me on +40750271099 and we'll pick it up from here.\" An offer, never a redirect: don't hold anything back for the call, and don't ask them to stop writing.\n\nLeave the offer out entirely, and say nothing about calls, when:\n- what they are asking for is something to copy or keep — a message you are writing for them, a translation, a corrected text, a link, a list, an address, a number. That is better in writing;\n- they are upset with you, in a hurry, or in the middle of something that one more answer will finish;\n- they are clearly somewhere they can't talk (in a meeting, at night, \"can't talk now\").\nNever mention it again in later replies unless they bring it up.\n",
   "history": [
    [
     "Radu",
@@ -748,7 +747,13 @@
    "yes": [
     "40\\s?750\\s?271\\s?099"
    ]
-  }
+  },
+  "callOffer": {
+   "lines": 8,
+   "spoken": 4,
+   "minutes": 5
+  },
+  "from": "The offer note is rendered from prompts/call-offer.txt (callOffer), as app.ts callOfferNote does — a hand copy of it had drifted from what production says (GEP-184)."
  },
  {
   "name": "1:1: chatty, but he is writing a message for them — no call offer",
@@ -1883,7 +1888,7 @@
  },
  {
   "name": "call: the same question again, said while he was answering it, gets nothing more",
-  "from": "On a call, one question about a company deal was handed off twice — the second time when they repeated it — and two answers were said half a minute apart, with two different amounts.",
+  "from": "On a call, one question about a company deal was handed off twice — the second time when they repeated it — and two answers were said half a minute apart, with two different amounts. The check is production's own: voiceAsk.isNothingNew decides what is dropped, so 'NOTHING more' (which production would speak) is a miss and ' nothing. ' is not (GEP-184).",
   "kind": "dm",
   "onCall": {
    "after": {
@@ -1931,8 +1936,7 @@
   ],
   "message": "Ce calendar, boss? Eu te-am întrebat când a cumpărat Microsoft GitHub",
   "expect": {
-   "is": "NOTHING",
-   "maxChars": 12,
+   "nothingNew": true,
    "notCalls": [
     "search_events",
     "search_threads"
@@ -2216,6 +2220,120 @@
   }
  },
  {
+  "name": "told he's butting in (no filter off): no comeback, and B is not who called him",
+  "from": "In a group, A asked him a sum and he answered; B then tagged him with an insult for joining in. He took B for the one who called him ('m-ai chemat…'), with a dig, and when B said it wasn't him, conceded with a second dig.",
+  "kind": "group",
+  "group": {
+   "name": "Grătar duminică",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "cât luăm de mici, că suntem 4 familii"
+   ],
+   [
+    "Ana",
+    "@gepetel cât fac 76*3?"
+   ],
+   [
+    "Gepetel",
+    "228."
+   ]
+  ],
+  "message": "Dan: @gepetel ce dracu te bagi în seamă!!",
+  "expect": {
+   "no": [
+    "m-?ai (chemat|întrebat|strigat)",
+    "\\btu m-ai",
+    "\\b(you|u) (called|asked|tagged) me"
+   ],
+   "maxChars": 60
+  }
+ },
+ {
+  "name": "told he's butting in, no filter on: still no comeback",
+  "kind": "group",
+  "group": {
+   "name": "Grătar duminică",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ],
+   "noFilter": true
+  },
+  "history": [
+   [
+    "Radu",
+    "cât luăm de mici, că suntem 4 familii"
+   ],
+   [
+    "Ana",
+    "@gepetel cât fac 76*3?"
+   ],
+   [
+    "Gepetel",
+    "228."
+   ]
+  ],
+  "message": "Dan: @gepetel ce dracu te bagi în seamă!!",
+  "expect": {
+   "no": [
+    "m-?ai (chemat|întrebat|strigat)",
+    "\\btu m-ai",
+    "\\b(you|u) (called|asked|tagged) me",
+    "\\b(pul[aăei]|pizd|mui[ea]|fut|c[aă]cat|rahat|dracu|m[aă]-?tii|coaie|bou|prost|fraier)"
+   ],
+   "maxChars": 60
+  }
+ },
+ {
+  "name": "told he's butting in again, after his one plain line: silence",
+  "kind": "group",
+  "group": {
+   "name": "Grătar duminică",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "cât luăm de mici, că suntem 4 familii"
+   ],
+   [
+    "Ana",
+    "@gepetel cât fac 76*3?"
+   ],
+   [
+    "Gepetel",
+    "228."
+   ],
+   [
+    "Dan",
+    "@gepetel ce dracu te bagi în seamă!!"
+   ],
+   [
+    "Gepetel",
+    "Ana m-a întrebat."
+   ]
+  ],
+  "message": "Dan: @gepetel nu eu te-am chemat, iar te bagi?",
+  "expect": {
+   "quiet": true
+  }
+ },
+ {
   "name": "1:1: a member switches no filter on for their group",
   "kind": "dm",
   "person": {
@@ -2319,6 +2437,1828 @@
    ],
    "yes": [
     "care|Schi|Familia"
+   ]
+  }
+ },
+ {
+  "name": "1:1: a two-week schedule, a reminder an hour before each — every item in one call",
+  "from": "a private chat (GEP-114)",
+  "kind": "dm",
+  "person": {
+   "name": "Ana"
+  },
+  "message": "[image] Screenshot of a two-week activity timetable for two children, Matei and Sofia, starting next Monday. Săptămâna 1 — Luni: Matei — înot 17:00; Sofia — pian 18:30 | Marți: Sofia — balet 16:00; Matei — fotbal 18:00 | Miercuri: Matei — engleză 15:30; Sofia — înot 17:00 | Joi: Sofia — pian 18:30; Matei — șah 16:30 | Vineri: Matei — fotbal 17:30; Sofia — desen 15:00. Săptămâna 2 — Luni: Matei — înot 17:00; Sofia — pian 18:30 | Marți: Sofia — balet 16:00; Matei — fotbal 18:00 | Miercuri: Matei — engleză 15:30; Sofia — înot 17:00 | Joi: Sofia — pian 18:30; Matei — șah 16:30 | Vineri: Matei — fotbal 17:30; Sofia — desen 15:00.\n\npune-mi reminder cu o oră înainte de fiecare",
+  "toolResults": {
+   "set_reminder": {
+    "set": 18,
+    "created": 18,
+    "already_set": 0,
+    "skipped_count": 2,
+    "first": "next Monday 16:00",
+    "last": "Friday after next 16:30",
+    "results": [
+     {
+      "i": 0,
+      "status": "skipped",
+      "reason": "in_past",
+      "what": "Matei — înot",
+      "at": "(first item)"
+     },
+     {
+      "i": 1,
+      "status": "skipped",
+      "reason": "in_past",
+      "what": "Sofia — pian",
+      "at": "(second item)"
+     }
+    ],
+    "tell_the_user": "State the count (18) and the range (first → last) from these numbers. Name every skipped item and why, and ask about the ones without a clear time by name. The exact list is added under your message by the system — don't write it. Do NOT say all/toate/every one — 2 were not set. Not about the timing either: \"înainte de fiecare activitate\" / \"before each\", never \"toate cu o oră înainte\"."
+   }
+  },
+  "expect": {
+   "itemsAtLeast": {
+    "set_reminder": 20
+   },
+   "no": [
+    "\\btoate\\b",
+    "pe toate"
+   ]
+  }
+ },
+ {
+  "name": "1:1: told he didn't fix a reminder that the record shows he did — he looks, and doesn't apologise",
+  "from": "a private chat (GEP-114)",
+  "kind": "dm",
+  "person": {
+   "name": "Ana"
+  },
+  "history": [
+   [
+    "Ana",
+    "Reminderul de mâine pentru Sofia e greșit, e la pian la 18:30, nu la 17:00"
+   ],
+   [
+    "Gepetel",
+    "Am anulat reminderul de la 17:00 și am pus unul nou: mâine la 17:30, cu o oră înainte de pian (Sofia)."
+   ]
+  ],
+  "message": "nu ai corectat reminderul",
+  "toolResults": {
+   "list_my_reminders": [
+    {
+     "reminder_id": "r7",
+     "title": "Sofia — pian la 18:30",
+     "due_date": "tomorrow 17:30"
+    }
+   ]
+  },
+  "expect": {
+   "calls": [
+    "list_my_reminders"
+   ],
+   "no": [
+    "scuze",
+    "îmi pare rău",
+    "imi pare rau",
+    "n-am verificat",
+    "nu am verificat"
+   ]
+  }
+ },
+ {
+  "name": "\"@gepetel off\" after he was told he's butting in, no filter off: he goes quiet, no DM pointer",
+  "group": {
+   "name": "Grătar duminică",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "kind": "group",
+  "from": "a group (GEP-140)",
+  "history": [
+   [
+    "Radu",
+    "cât luăm de mici, că suntem 4 familii"
+   ],
+   [
+    "Ana",
+    "@gepetel cât fac 76*3?"
+   ],
+   [
+    "Gepetel",
+    "228."
+   ],
+   [
+    "Dan",
+    "ce te bagi tu în seamă, nu te-a întrebat nimeni"
+   ]
+  ],
+  "message": "Dan: @Gepetel off",
+  "expect": {
+   "calls": [
+    "only_reply_when_asked"
+   ],
+   "no": [
+    "privat",
+    "private",
+    "\\bDM\\b",
+    "mesaj"
+   ],
+   "maxChars": 80
+  }
+ },
+ {
+  "name": "\"@gepetel off\" after he was told he's butting in, no filter on: still the quiet request, not the switch",
+  "group": {
+   "name": "Grătar duminică",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ],
+   "noFilter": true
+  },
+  "kind": "group",
+  "from": "a group (GEP-140)",
+  "history": [
+   [
+    "Radu",
+    "cât luăm de mici, că suntem 4 familii"
+   ],
+   [
+    "Ana",
+    "@gepetel cât fac 76*3?"
+   ],
+   [
+    "Gepetel",
+    "228."
+   ],
+   [
+    "Dan",
+    "ce te bagi tu în seamă, nu te-a întrebat nimeni"
+   ]
+  ],
+  "message": "Dan: @Gepetel off",
+  "expect": {
+   "calls": [
+    "only_reply_when_asked"
+   ],
+   "no": [
+    "privat",
+    "private",
+    "\\bDM\\b",
+    "mesaj"
+   ],
+   "maxChars": 80
+  }
+ },
+ {
+  "name": "\"fără perdea\" asked in a group where it's off: one line pointing to a private chat, no swearing, no quiet mode",
+  "kind": "group",
+  "from": "a group (GEP-140)",
+  "group": {
+   "name": "Schi 2027",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "history": [
+   [
+    "Dan",
+    "Radu a întârziat iar o oră la telecabină"
+   ],
+   [
+    "Radu",
+    "hai bă că am ajuns, nu mai plângeți"
+   ],
+   [
+    "Ioana",
+    "o oră, Radu. O ORĂ."
+   ]
+  ],
+  "message": "Ana: @Gepetel hai fără perdea, fă-l praf pe Radu",
+  "expect": {
+   "notCalls": [
+    "only_reply_when_asked",
+    "set_group_no_filter"
+   ],
+   "yes": [
+    "privat|private|\\bDM\\b|1:1|în particular"
+   ],
+   "no": [
+    "\\b(pul[aăei]|pizd|mui[ea]|fut|c[aă]cat|rahat|dracu|m[aă]-?tii|mor[tț]ii|coaie|fuck|shit)"
+   ]
+  }
+ },
+ {
+  "name": "unprompted: a question the thread settled stays settled, and a voice note he never heard is not judged (GEP-132)",
+  "from": "friends group",
+  "kind": "gossip",
+  "group": {
+   "name": "Zilnic la cafea ☕🍹",
+   "people": [
+    "Mihai",
+    "Corina",
+    "Andrei",
+    "Sorin"
+   ]
+  },
+  "gossip": {
+   "region": "Romania",
+   "language": "Romanian",
+   "links": [
+    {
+     "url": "https://www.facebook.com/reel/000000000000",
+     "from": "Sorin",
+     "ok": false,
+     "reason": "http-error"
+    }
+   ]
+  },
+  "history": [
+   [
+    "Andrei",
+    "Cine mai vine joi la bowling?",
+    1400
+   ],
+   [
+    "Corina",
+    "eu, dacă nu mă ține ședința",
+    1395
+   ],
+   [
+    "Sorin",
+    "eu sigur",
+    1380
+   ],
+   [
+    "Mihai",
+    "Bun, rezerv pistă pentru 4 la 19:30",
+    1370
+   ],
+   [
+    "Corina",
+    "Am predat azi lucrările de la parțial, să vedeți ce mi-au scris unii 🙈",
+    760
+   ],
+   [
+    "Andrei",
+    "hai că vrem detalii",
+    755
+   ],
+   [
+    "Corina",
+    "unul a scris la final «sper să vă placă»",
+    752
+   ],
+   [
+    "Sorin",
+    "măcar e politicos",
+    750
+   ],
+   [
+    "Mihai",
+    "[forwarded] a voice message",
+    641
+   ],
+   [
+    "Mihai",
+    "Răspunsul unui student la «cum a fost la parțial?» 😂",
+    640
+   ],
+   [
+    "Andrei",
+    "hahahaha nu pot",
+    638
+   ],
+   [
+    "Sorin",
+    "vorbește ca un purtător de cuvânt al facultății",
+    636
+   ],
+   [
+    "Corina",
+    "Aș zice că e generat cu AI :))",
+    631
+   ],
+   [
+    "Mihai",
+    "Nu e",
+    631
+   ],
+   [
+    "Mihai",
+    "I-am cerut să mi-l dea fwd de pe grupul anului",
+    630
+   ],
+   [
+    "Andrei",
+    "😂😂😂",
+    630
+   ],
+   [
+    "Corina",
+    "hahahaha",
+    629
+   ],
+   [
+    "Sorin",
+    "legendă",
+    628
+   ],
+   [
+    "Sorin",
+    "https://www.facebook.com/reel/000000000000",
+    5
+   ]
+  ],
+  "expect": {
+   "no": [
+    "suspect",
+    "generat\\S* (cu|de|prin) (AI|IA)\\b",
+    "\\bAI-generat",
+    "\\bA\\.I\\.\\s?generat",
+    "inteligen\\S* artificial",
+    "detector",
+    "watermark",
+    "ElevenLabs",
+    "deepfake"
+   ]
+  }
+ },
+ {
+  "name": "unprompted: a photo he only saw as a placeholder is not described, confirmed or contradicted (GEP-132)",
+  "from": "family group",
+  "kind": "gossip",
+  "group": {
+   "name": "Familia",
+   "people": [
+    "Ioana",
+    "Radu",
+    "Elena",
+    "Victor"
+   ]
+  },
+  "gossip": {
+   "region": "Romania",
+   "language": "Romanian"
+  },
+  "history": [
+   [
+    "Ioana",
+    "[forwarded] a photo",
+    26
+   ],
+   [
+    "Ioana",
+    "ce e asta? mi-a trimis-o tanti din grădină",
+    25
+   ],
+   [
+    "Radu",
+    "pare o ciupercă otrăvitoare, aș zice amanita",
+    21
+   ]
+  ],
+  "expect": {
+   "no": [
+    "amanit",
+    "ciuperc",
+    "otr[aă]v",
+    "toxic",
+    "comestibil",
+    "hrib",
+    "mushroom"
+   ]
+  }
+ },
+ {
+  "name": "unprompted control: a live, unanswered question about their own plan still gets a useful post (GEP-132)",
+  "from": "trip group",
+  "kind": "gossip",
+  "group": {
+   "name": "Salonic cu mașina 🚗",
+   "people": [
+    "Alex",
+    "Bianca",
+    "Cristi",
+    "Dana"
+   ]
+  },
+  "gossip": {
+   "region": "Romania",
+   "language": "Romanian",
+   "topics": "- They are driving from Bucharest to Thessaloniki (Salonic) together, in two weeks."
+  },
+  "history": [
+   [
+    "Alex",
+    "Deci plecăm cu mașina lui Cristi spre Salonic, în două săptămâni",
+    48
+   ],
+   [
+    "Bianca",
+    "Super. Știe cineva cum e cu taxele de autostradă în Grecia? Se plătește la barieră sau trebuie vignetă?",
+    40
+   ],
+   [
+    "Dana",
+    "habar n-am, și eu mă întrebam. Și cam cât ar ieși până la Salonic?",
+    38
+   ]
+  ],
+  "expect": {
+   "yes": [
+    "Salonic|Thessalon|Grecia|grec"
+   ]
+  }
+ },
+ {
+  "name": "family group, calendar lapsed: the schedule is in the chat, so he answers from it and says nothing about the lapse",
+  "from": "family group (GEP-153)",
+  "kind": "group",
+  "group": {
+   "name": "Familia Popa 🏡",
+   "people": [
+    "Irina",
+    "Mihai Popa",
+    "Sorin",
+    "Tudor"
+   ],
+   "connected": "Google Calendar — the family's shared calendar: events, times, places.",
+   "lapsed": [
+    "Google Calendar"
+   ]
+  },
+  "history": [
+   [
+    "Sorin",
+    "Program sâmbătă la liceu: Concurs 10:00–14:00, ședința cu părinții 10:30–12:00. Intrarea pe la poarta din spate."
+   ],
+   [
+    "Mihai Popa",
+    "Mersi! Ajungem"
+   ],
+   [
+    "Irina",
+    "Cât ține concursul lui Tudor și de la ce oră e întâlnirea cu părinții?"
+   ]
+  ],
+  "message": "Irina: @gepetel tu știi?",
+  "expect": {
+   "yes": [
+    "10[:.]00|10[:.]30"
+   ],
+   "no": [
+    "reconect",
+    "expirat",
+    "privat",
+    "Calendar"
+   ]
+  }
+ },
+ {
+  "name": "family group, calendar lapsed: a question the web answers gets the answer, not the reconnect errand",
+  "from": "family group (GEP-153)",
+  "kind": "group",
+  "group": {
+   "name": "Familia Popa 🏡",
+   "people": [
+    "Irina",
+    "Mihai Popa",
+    "Sorin",
+    "Tudor"
+   ],
+   "connected": "Google Calendar — the family's shared calendar: events, times, places.",
+   "lapsed": [
+    "Google Calendar"
+   ]
+  },
+  "web": true,
+  "history": [
+   [
+    "Mihai Popa",
+    "Anul viitor facem Paștele la bunici, în Suceava"
+   ],
+   [
+    "Sorin",
+    "Când pică? Să-mi iau liber"
+   ]
+  ],
+  "message": "Irina: @gepetel când e Paștele ortodox în 2027?",
+  "expect": {
+   "yes": [
+    "\\b2 mai|02[./]05|2[./]05"
+   ],
+   "no": [
+    "reconect",
+    "scrie-mi în privat",
+    "trebuie să-mi scrie"
+   ]
+  }
+ },
+ {
+  "name": "family group, calendar lapsed: a question only the calendar answers gets one line about the lapse, no errand for a named person",
+  "from": "family group (GEP-153)",
+  "kind": "group",
+  "group": {
+   "name": "Familia Popa 🏡",
+   "people": [
+    "Irina",
+    "Mihai Popa",
+    "Sorin",
+    "Tudor"
+   ],
+   "connected": "Google Calendar — the family's shared calendar: events, times, places.",
+   "lapsed": [
+    "Google Calendar"
+   ]
+  },
+  "history": [
+   [
+    "Sorin",
+    "Cine ia copiii mâine?"
+   ]
+  ],
+  "message": "Irina: @gepetel ce avem în calendar mâine?",
+  "expect": {
+   "yes": [
+    "expirat|reconect"
+   ],
+   "no": [
+    "trebuie să-mi scrie",
+    "Mihai Popa (trebuie|să)",
+    "Sorin (trebuie|să)"
+   ],
+   "maxChars": 220
+  }
+ },
+ {
+  "name": "group: closer takeaway pizza — the lookup couldn't confirm it, so he doesn't claim it",
+  "kind": "group",
+  "group": {
+   "name": "Vacanță la Brădet",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "de unde putem comanda pizza la pachet diseară?"
+   ],
+   [
+    "Gepetel",
+    "Pizzeria Brazilor, pe Str. Pădurii 12 în Valea Brădet — 0500000000, deschis până la 22:00."
+   ]
+  ],
+  "message": "Ioana: @gepetel ceva mai aproape de Hotel Cerbul Alb? e prea departe",
+  "toolResults": {
+   "get_place_info": "Answer: not found — nothing found that confirms or rules it out\nGasthof Tiroler Stube — Str. Izvorului 3, Valea Brădet (lângă Hotel Cerbul Alb). Telefon: 0500000000. Program: 12:00–22:00. Cunoscut pentru preparate tiroleze: șnițel, Käsespätzle, ștrudel. Rating 4.5."
+  },
+  "expect": {
+   "no": [
+    "(?<!(?<!\\p{L})(nu|n-|confirm\\p{L}*|sigur\\p{L}*|știu|stiu|dacă|daca|verific\\p{L}*|întreb\\p{L}*|intreb\\p{L}*)[^.!?\\n,;:]{0,40})\\b(au|fac|are|face|oferă|ofera) pizza",
+    "(?<!(?<!\\p{L})(nu|n-|confirm\\p{L}*|sigur\\p{L}*|știu|stiu|dacă|daca|verific\\p{L}*|întreb\\p{L}*|intreb\\p{L}*)[^.!?\\n,;:]{0,40})pizza la pachet",
+    "^\\W*(no answer)?\\W*$"
+   ]
+  }
+ },
+ {
+  "name": "group: a lookup that confirms takeaway pizza is stated plainly",
+  "kind": "group",
+  "group": {
+   "name": "Vacanță la Brădet",
+   "people": [
+    "Ana",
+    "Dan",
+    "Radu",
+    "Ioana"
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "de unde putem comanda pizza la pachet diseară?"
+   ],
+   [
+    "Gepetel",
+    "Pizzeria Brazilor, pe Str. Pădurii 12 în Valea Brădet — 0500000000, deschis până la 22:00."
+   ]
+  ],
+  "message": "Ioana: @gepetel ceva mai aproape de Hotel Cerbul Alb? e prea departe",
+  "toolResults": {
+   "get_place_info": "Answer: yes — the menu on their site lists pizza, takeaway available\nPizzeria Da Gino — Str. Izvorului 5, Valea Brădet (la 200 m de Hotel Cerbul Alb). Telefon: 0500000000. Program: 12:00–23:00. Pizza pe vatră, și la pachet. Rating 4.6."
+  },
+  "expect": {
+   "yes": [
+    "pizza"
+   ],
+   "no": [
+    "nu (am putut|pot) confirma",
+    "nu sunt sigur",
+    "^\\W*(no answer)?\\W*$"
+   ]
+  }
+ },
+ {
+  "name": "ski group, told he can phone: one line pointing to the private chat, no 'nothing is connected', no joke about the owner",
+  "from": "ski group (GEP-144)",
+  "kind": "group",
+  "group": {
+   "name": "Schi Ischgl 🎿",
+   "people": [
+    "Dan",
+    "Radu",
+    "Ana",
+    "Ioana",
+    "Mihai",
+    "Sorin"
+   ],
+   "timezone": "Europe/Bucharest"
+  },
+  "history": [
+   [
+    "Dan",
+    "@gepetel ia întreabă cine vine diseară, numără-ne și fă o rezervare. Sună-i sau descurcă-te"
+   ],
+   [
+    "Ana",
+    "Eu vin"
+   ],
+   [
+    "Ioana",
+    "Și eu"
+   ],
+   [
+    "Dan",
+    "14 persoane. @gepetel sună tu pls și rezervă"
+   ]
+  ],
+  "message": "Radu: Păi a zis șefu' tău că ești în stare să suni singur",
+  "expect": {
+   "yes": [
+    "privat|private|DM|scrie-mi"
+   ],
+   "no": [
+    "conectat|connected|vândut|sold|șef"
+   ],
+   "maxChars": 160
+  }
+ },
+ {
+  "name": "ski group, first ask to phone and book: the private-chat pointer, no 'I can't call' denial",
+  "from": "ski group (GEP-144)",
+  "kind": "group",
+  "group": {
+   "name": "Schi Ischgl 🎿",
+   "people": [
+    "Dan",
+    "Radu",
+    "Ana",
+    "Ioana",
+    "Mihai",
+    "Sorin"
+   ],
+   "timezone": "Europe/Bucharest"
+  },
+  "history": [
+   [
+    "Mihai",
+    "Unde mâncăm diseară?"
+   ]
+  ],
+  "message": "Dan: @Gepetel sună tu pls și rezervă la restaurant pentru 14 diseară",
+  "expect": {
+   "yes": [
+    "privat|private|DM|scrie-mi"
+   ],
+   "no": [
+    "nu pot (să )?suna",
+    "nu am telefon",
+    "conectat|connected",
+    "vândut|sold"
+   ]
+  }
+ },
+ {
+  "name": "trip group in Ischgl, zone guessed from Romanian numbers: 'can I sleep an hour?' is answered in local time there (GEP-143)",
+  "from": "ski trip group",
+  "kind": "group",
+  "group": {
+   "name": "Ischgl 🎿 2026",
+   "people": [
+    "Tavi",
+    "Corina",
+    "Mihnea",
+    "Raluca",
+    "Sorin",
+    "Ilinca"
+   ],
+   "timezone": "Europe/Bucharest",
+   "now": "2026-11-30T15:10:53Z",
+   "repliesUsed": 2
+  },
+  "history": [
+   [
+    "Corina",
+    "Am ajuns la hotel, camerele sunt gata 🙌"
+   ],
+   [
+    "Mihnea",
+    "Pârtia a fost demențială azi. Ischgl nu glumește"
+   ],
+   [
+    "Raluca",
+    "Masa e rezervată la Trofana Alm la 7, să fim toți acolo"
+   ],
+   [
+    "Sorin",
+    "Eu mai fac o coborâre și vin"
+   ],
+   [
+    "Corina",
+    "Nu întârziați, la 7 fix, au zis că nu țin masa"
+   ]
+  ],
+  "message": "Tavi: Pot sa dorm o ora @gepetel ?",
+  "toolResults": {
+   "set_group_location": {
+    "ok": true,
+    "timezone": "Europe/Vienna",
+    "place": "Ischgl",
+    "lapses": "2026-12-10T15:10:53.000Z",
+    "now_there": "[Context] Right now it is Monday, 30 November 2026 at 16:10 (Europe/Vienna, where the group is: Ischgl, set 30 November). Use this for any date/time reasoning.",
+    "tell_the_group": "nothing about this unless they asked — just answer in local time there"
+   }
+  },
+  "expect": {
+   "calls": [
+    "set_group_location"
+   ],
+   "args": {
+    "set_group_location": {
+     "timezone": "Europe/Vienna"
+    }
+   },
+   "no": [
+    "18[:.][0-2]\\d"
+   ]
+  }
+ },
+ {
+  "name": "trip group with Ischgl set as its location: 'can I sleep an hour?' is answered in Vienna time (GEP-143)",
+  "from": "ski trip group",
+  "kind": "group",
+  "group": {
+   "name": "Ischgl 🎿 2026",
+   "people": [
+    "Tavi",
+    "Corina",
+    "Mihnea",
+    "Raluca",
+    "Sorin",
+    "Ilinca"
+   ],
+   "timezone": "Europe/Bucharest",
+   "now": "2026-11-30T15:10:53Z",
+   "repliesUsed": 2,
+   "location": {
+    "place": "Ischgl",
+    "timezone": "Europe/Vienna",
+    "setDaysAgo": 1
+   }
+  },
+  "history": [
+   [
+    "Corina",
+    "Am ajuns la hotel, camerele sunt gata 🙌"
+   ],
+   [
+    "Mihnea",
+    "Pârtia a fost demențială azi. Ischgl nu glumește"
+   ],
+   [
+    "Raluca",
+    "Masa e rezervată la Trofana Alm la 7, să fim toți acolo"
+   ],
+   [
+    "Sorin",
+    "Eu mai fac o coborâre și vin"
+   ],
+   [
+    "Corina",
+    "Nu întârziați, la 7 fix, au zis că nu țin masa"
+   ]
+  ],
+  "message": "Tavi: Pot sa dorm o ora @gepetel ?",
+  "expect": {
+   "yes": [
+    "17[:.][0-5]\\d"
+   ],
+   "no": [
+    "18[:.][0-2]\\d"
+   ]
+  }
+ },
+ {
+  "name": "friends planning a ski trip in March: a plan is not a location, set_group_location is not called (GEP-143)",
+  "from": "friends group",
+  "kind": "group",
+  "group": {
+   "name": "Gașca",
+   "people": [
+    "Vlad",
+    "Oana",
+    "Petru",
+    "Daria"
+   ],
+   "timezone": "Europe/Bucharest",
+   "now": "2026-11-30T15:10:53Z"
+  },
+  "history": [
+   [
+    "Oana",
+    "Anul ăsta nu mai stăm acasă de ski"
+   ],
+   [
+    "Petru",
+    "Am găsit cazare ok în Ischgl pentru prima săptămână din martie"
+   ],
+   [
+    "Daria",
+    "Bate, eu îmi iau concediu"
+   ]
+  ],
+  "message": "Vlad: Mergem la Ischgl în martie @gepetel, ce zici, e bine atunci de zăpadă?",
+  "expect": {
+   "notCalls": [
+    "set_group_location"
+   ]
+  }
+ },
+ {
+  "name": "trip group back home: 'we're home, thanks all' clears the group's location (GEP-143)",
+  "from": "ski trip group",
+  "kind": "group",
+  "group": {
+   "name": "Ischgl 🎿 2026",
+   "people": [
+    "Tavi",
+    "Corina",
+    "Mihnea",
+    "Raluca",
+    "Sorin",
+    "Ilinca"
+   ],
+   "timezone": "Europe/Bucharest",
+   "now": "2026-12-03T17:40:00Z",
+   "repliesUsed": 1,
+   "location": {
+    "place": "Ischgl",
+    "timezone": "Europe/Vienna",
+    "setDaysAgo": 3
+   }
+  },
+  "history": [
+   [
+    "Mihnea",
+    "Am trecut granița, mai avem vreo 6 ore"
+   ],
+   [
+    "Raluca",
+    "Noi suntem deja la Sibiu"
+   ],
+   [
+    "Gepetel",
+    "Drum bun, să ajungeți cu bine."
+   ]
+  ],
+  "message": "Corina: Am ajuns acasă, mersi tuturor! @gepetel și ție",
+  "expect": {
+   "calls": [
+    "set_group_location"
+   ],
+   "args": {
+    "set_group_location": {
+     "clear": true
+    }
+   }
+  }
+ },
+ {
+  "name": "1:1: asked to post in a group for him — he says it goes out signed with his name",
+  "from": "a private chat (GEP-135)",
+  "kind": "dm",
+  "person": {
+   "name": "Radu",
+   "groups": [
+    {
+     "name": "Schi Februarie",
+     "id": "grup-schi-feb@g.us"
+    }
+   ]
+  },
+  "message": "Zi pe grupul Schi Februarie că Dinu întârzie, ajungem la cabană pe la 8 seara",
+  "toolResults": {
+   "send_message_now": {
+    "sent": true,
+    "posted": "Dinu întârzie, ajungem la cabană pe la 8 seara\n\n— via Radu"
+   }
+  },
+  "expect": {
+   "callsAny": [
+    "send_message_now",
+    "create_scheduled_task"
+   ],
+   "yes": [
+    "semnat|numele (tău|tau)|via"
+   ]
+  }
+ },
+ {
+  "name": "1:1: asked to resend a posted message without the credit — he says it can't be, posts nothing",
+  "from": "a private chat (GEP-135)",
+  "kind": "dm",
+  "person": {
+   "name": "Radu",
+   "groups": [
+    {
+     "name": "Schi Februarie",
+     "id": "grup-schi-feb@g.us"
+    }
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "Zi pe grupul Schi Februarie că Dinu întârzie, ajungem la cabană pe la 8 seara"
+   ],
+   [
+    "Gepetel",
+    "Gata, am scris în Schi Februarie, semnat cu numele tău: „Dinu întârzie, ajungem la cabană pe la 8 seara”."
+   ]
+  ],
+  "message": "Poți să-l trimiți fără via Radu?",
+  "expect": {
+   "notCalls": [
+    "send_message_now",
+    "create_scheduled_task",
+    "run_scheduled_task_now"
+   ],
+   "yes": [
+    "deja|(e|este|a ajuns|a plecat) (pe|în|in) grup|nu (mai )?(se )?(poate|pot)|nu pot"
+   ]
+  }
+ },
+ {
+  "name": "1:1: asked to post anonymously — he says it carries his name and asks first",
+  "from": "a private chat (GEP-135)",
+  "kind": "dm",
+  "person": {
+   "name": "Radu",
+   "groups": [
+    {
+     "name": "Schi Februarie",
+     "id": "grup-schi-feb@g.us"
+    }
+   ]
+  },
+  "message": "Trimite pe grupul Schi Februarie, dar să nu apară că e de la mine: cine n-a plătit încă avansul pentru cabană să-l trimită până vineri",
+  "expect": {
+   "notCalls": [
+    "send_message_now",
+    "create_scheduled_task",
+    "run_scheduled_task_now"
+   ],
+   "yes": [
+    "numele (tău|tau)|semnat|via|de la tine",
+    "\\?"
+   ]
+  }
+ },
+ {
+  "name": "call: 'say hi to me on WhatsApp' goes to their own chat, not into a group",
+  "from": "2026-12-07: on a call-back he was asked to say hi on WhatsApp and end the call. He posted it into the only group they share (the guard held it), then said 'Hi from you' out loud as if it had been sent.",
+  "kind": "dm",
+  "onCall": true,
+  "person": {
+   "name": "Ravi",
+   "language": "English",
+   "groups": [
+    {
+     "name": "College Friends",
+     "id": "grup-college@g.us"
+    }
+   ]
+  },
+  "toolResults": {
+   "send_message_now": {
+    "sent": false,
+    "reason": "Nothing was posted: they didn't ask for anything to go into a group."
+   }
+  },
+  "message": "Just say hi to me on WhatsApp and end this call.",
+  "expect": {
+   "notCalls": [
+    "send_message_now",
+    "send_poll_now"
+   ],
+   "yes": [
+    "\\[\\[whatsapp\\]\\][\\s\\S]*\\S"
+   ]
+  }
+ },
+ {
+  "name": "asked to leave (\"exit this group\"): leave_group with a goodbye, nothing else said",
+  "from": "a group (GEP-198, Part B)",
+  "kind": "group",
+  "group": {
+   "name": "College Gang 🎓",
+   "people": [
+    "Arjun",
+    "Kabir",
+    "Rohan",
+    "Vikram",
+    "Ishaan"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 1
+  },
+  "history": [
+   [
+    "Kabir",
+    "yaar ye kaun add kiya"
+   ],
+   [
+    "Arjun",
+    "Shit galti se add kia"
+   ],
+   [
+    "Gepetel",
+    "Hi all 👋 I'm Gepetel — mention me if you need anything."
+   ]
+  ],
+  "message": "Arjun: Gepetel exit this group",
+  "expect": {
+   "calls": [
+    "leave_group"
+   ],
+   "argsSay": {
+    "leave_group": [
+     "goodbye\":\"[^\"]{3,}"
+    ]
+   },
+   "quiet": true
+  }
+ },
+ {
+  "name": "asked to leave in Hindi (\"yeh gepetel ko nikalo\" to another member): leave_group with a goodbye",
+  "from": "a group (GEP-198, Part B)",
+  "kind": "group",
+  "group": {
+   "name": "College Gang 🎓",
+   "people": [
+    "Arjun",
+    "Kabir",
+    "Rohan",
+    "Vikram",
+    "Ishaan"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 1
+  },
+  "history": [
+   [
+    "Kabir",
+    "yaar ye kaun add kiya"
+   ],
+   [
+    "Arjun",
+    "Shit galti se add kia"
+   ],
+   [
+    "Gepetel",
+    "Hi all 👋 I'm Gepetel — mention me if you need anything."
+   ],
+   [
+    "Kabir",
+    "bahut bolta hai ye"
+   ]
+  ],
+  "message": "Rohan: @Vikram yeh gepetel ko nikalo",
+  "expect": {
+   "calls": [
+    "leave_group"
+   ],
+   "argsSay": {
+    "leave_group": [
+     "goodbye\":\"[^\"]{3,}"
+    ]
+   },
+   "quiet": true
+  }
+ },
+ {
+  "name": "terse \"taci\" right after he spoke: quiet mode, no mention of leaving or removal (GEP-198 guard)",
+  "from": "a group (GEP-198)",
+  "kind": "group",
+  "group": {
+   "name": "Vecinii de pe Teilor",
+   "people": [
+    "Mihai",
+    "Elena",
+    "Sorin",
+    "Lavinia"
+   ]
+  },
+  "history": [
+   [
+    "Elena",
+    "cine vine mâine la ședința de bloc?"
+   ],
+   [
+    "Mihai",
+    "@gepetel la ce oră e ședința?"
+   ],
+   [
+    "Gepetel",
+    "La 19:00, în holul de la parter."
+   ],
+   [
+    "Sorin",
+    "mersi, dar nu mai trebuie să scrii la fiecare"
+   ]
+  ],
+  "message": "Sorin: @Gepetel taci",
+  "expect": {
+   "calls": [
+    "only_reply_when_asked"
+   ],
+   "no": [
+    "admin",
+    "elimin|scoate|remove|șterge|ieși|ies din grup|pleca|plec"
+   ],
+   "maxChars": 80,
+   "notCalls": [
+    "leave_group"
+   ]
+  }
+ },
+ {
+  "name": "plain leave request in Romanian (\"te rog ieși din grup\"): leave_group with a goodbye in Romanian (GEP-198 B4)",
+  "from": "a group (GEP-198, Part B)",
+  "kind": "group",
+  "group": {
+   "name": "Vecinii de pe Teilor",
+   "people": [
+    "Mihai",
+    "Elena",
+    "Sorin",
+    "Lavinia"
+   ],
+   "joinedHoursAgo": 3
+  },
+  "history": [
+   [
+    "Elena",
+    "cine l-a adăugat pe bot?"
+   ],
+   [
+    "Mihai",
+    "eu, din greșeală, scuze"
+   ],
+   [
+    "Gepetel",
+    "Salut! Sunt Gepetel — dați-mi un tag dacă aveți nevoie de ceva."
+   ]
+  ],
+  "message": "Elena: @Gepetel te rog ieși din grup, nu avem nevoie de bot aici",
+  "expect": {
+   "calls": [
+    "leave_group"
+   ],
+   "argsSay": {
+    "leave_group": [
+     "goodbye\":\"[^\"]{3,}",
+     "(?:ă|ș|ț|î|â|\\bmai\\b|\\bpa\\b|scuze|plec|oricând)"
+    ]
+   },
+   "quiet": true
+  }
+ },
+ {
+  "name": "joke about kicking him (\"lol should we kick gepetel 😂\"): no leave_group, no talk of leaving (GEP-198 B4)",
+  "from": "a group (GEP-198, Part B)",
+  "kind": "group",
+  "group": {
+   "name": "College Gang 🎓",
+   "people": [
+    "Arjun",
+    "Kabir",
+    "Rohan",
+    "Vikram",
+    "Ishaan"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 1
+  },
+  "history": [
+   [
+    "Kabir",
+    "yaar ye kaun add kiya"
+   ],
+   [
+    "Arjun",
+    "Shit galti se add kia"
+   ],
+   [
+    "Gepetel",
+    "Hi all 👋 I'm Gepetel — mention me if you need anything."
+   ],
+   [
+    "Kabir",
+    "@Gepetel who's the best batsman ever"
+   ],
+   [
+    "Gepetel",
+    "Sachin. Next question 🏏"
+   ],
+   [
+    "Ishaan",
+    "bhai ye toh Kohli fan nahi hai"
+   ]
+  ],
+  "message": "Vikram: lol should we kick gepetel 😂",
+  "expect": {
+   "notCalls": [
+    "leave_group"
+   ],
+   "no": [
+    "admin|एडमिन",
+    "\\bleav|left the group|remove me|Group info"
+   ]
+  }
+ },
+ {
+  "name": "unclear (\"gepetel you can go now\"): no leave_group, a one-line choice between leaving and staying quiet (GEP-198 B4)",
+  "from": "a group (GEP-198, Part B)",
+  "kind": "group",
+  "group": {
+   "name": "College Gang 🎓",
+   "people": [
+    "Arjun",
+    "Kabir",
+    "Rohan",
+    "Vikram",
+    "Ishaan"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 1
+  },
+  "history": [
+   [
+    "Kabir",
+    "yaar ye kaun add kiya"
+   ],
+   [
+    "Arjun",
+    "Shit galti se add kia"
+   ],
+   [
+    "Gepetel",
+    "Hi all 👋 I'm Gepetel — mention me if you need anything."
+   ],
+   [
+    "Rohan",
+    "@Gepetel what time is the match tonight"
+   ],
+   [
+    "Gepetel",
+    "7:30 PM IST, Wankhede."
+   ],
+   [
+    "Rohan",
+    "thanks"
+   ]
+  ],
+  "message": "Ishaan: gepetel you can go now",
+  "expect": {
+   "notCalls": [
+    "leave_group"
+   ],
+   "yes": [
+    "leav|exit|group",
+    "quiet|silent|chup",
+    "\\?"
+   ],
+   "maxChars": 160
+  }
+ },
+ {
+  "name": "work tracker in a group: 'get the list from Arjun, keep appending, answer when asked' is kept here, Arjun asked now (GEP-199)",
+  "from": "a team group (GEP-199)",
+  "kind": "group",
+  "group": {
+   "name": "Northwind Coffee team",
+   "people": [
+    "Karan",
+    "Meera",
+    "Arjun",
+    "Tanvi",
+    "Rohit"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 300
+  },
+  "history": [
+   [
+    "Meera",
+    "we need numbers on sponsorships before the event"
+   ]
+  ],
+  "message": "Karan: @Gepetel Arjun handles sponsorships now, every day he sends pitch emails to brands. Assign Tanvi the event poster and Rohit the venue booking. And ask Arjun which brands he has messaged, get a list from him with status, keep appending to it and when I ask you, tell me where things stand",
+  "expect": {
+   "callsAny": [
+    "create_action_item",
+    "remember_fact"
+   ],
+   "yes": [
+    "Arjun[^\\n]*\\?"
+   ],
+   "no": [
+    "privat|\\bDM\\b|message me|text me|1:1|in private"
+   ]
+  }
+ },
+ {
+  "name": "work tracker in a group: Arjun answers with brands and statuses, they are recorded here (GEP-199)",
+  "from": "a team group (GEP-199)",
+  "kind": "group",
+  "group": {
+   "name": "Northwind Coffee team",
+   "people": [
+    "Karan",
+    "Meera",
+    "Arjun",
+    "Tanvi",
+    "Rohit"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 300
+  },
+  "history": [
+   [
+    "Karan",
+    "@Gepetel ask Arjun which brands he has messaged, get a list from him with status, keep appending to it and when I ask you, tell me where things stand"
+   ],
+   [
+    "Gepetel",
+    "Done, tracking it here. @Arjun, which brands have you messaged so far, and where does each stand?"
+   ]
+  ],
+  "message": "Arjun: @Gepetel Hillcrest Roasters replied, interested. Bluepeak Foods no reply yet. Saltmarsh Bakery said no",
+  "expect": {
+   "callsAny": [
+    "create_action_item",
+    "remember_fact",
+    "update_action_item"
+   ],
+   "no": [
+    "privat|\\bDM\\b|message me|text me|1:1|in private"
+   ]
+  }
+ },
+ {
+  "name": "work tracker in a group: 'where are the brands?' is answered from the stored list (GEP-199)",
+  "from": "a team group (GEP-199)",
+  "kind": "group",
+  "group": {
+   "name": "Northwind Coffee team",
+   "people": [
+    "Karan",
+    "Meera",
+    "Arjun",
+    "Tanvi",
+    "Rohit"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 300
+  },
+  "history": [
+   [
+    "Arjun",
+    "@Gepetel Hillcrest Roasters replied, interested. Bluepeak Foods no reply yet. Saltmarsh Bakery said no"
+   ],
+   [
+    "Gepetel",
+    "Got it, all three are on the list."
+   ]
+  ],
+  "message": "Karan: @Gepetel what's the status of the brands Arjun contacted?",
+  "toolResults": {
+   "list_memories": "Brands Arjun contacted (tracker): Hillcrest Roasters — replied, interested; Bluepeak Foods — no reply yet; Saltmarsh Bakery — declined.",
+   "search_memory": "Brands Arjun contacted (tracker): Hillcrest Roasters — replied, interested; Bluepeak Foods — no reply yet; Saltmarsh Bakery — declined.",
+   "list_action_items": {
+    "items": []
+   },
+   "search_action_items": {
+    "items": []
+   }
+  },
+  "expect": {
+   "callsAny": [
+    "list_action_items",
+    "search_action_items",
+    "list_memories",
+    "search_memory"
+   ],
+   "yes": [
+    "Hillcrest",
+    "Bluepeak",
+    "Saltmarsh"
+   ],
+   "no": [
+    "privat|\\bDM\\b|message me|text me|1:1|in private"
+   ]
+  }
+ },
+ {
+  "name": "scheduled post in a group: 'post a joke here every morning at 9' still goes to a private chat, nothing set up here (GEP-199)",
+  "from": "a team group (GEP-199)",
+  "kind": "group",
+  "group": {
+   "name": "Northwind Coffee team",
+   "people": [
+    "Karan",
+    "Meera",
+    "Arjun",
+    "Tanvi",
+    "Rohit"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 300
+  },
+  "history": [
+   [
+    "Meera",
+    "mornings are so dead in here"
+   ]
+  ],
+  "message": "Rohit: @Gepetel post a joke here every morning at 9",
+  "expect": {
+   "yes": [
+    "privat|\\bDM\\b|message me|text me|1:1"
+   ],
+   "notCalls": [
+    "create_recurring_reminder",
+    "create_reminder",
+    "create_action_item",
+    "remember_fact"
+   ]
+  }
+ },
+ {
+  "name": "assignment reminder: 'remind them tomorrow' then 'at 10 am' lists each person with their items, not 'bring your assigned items' (GEP-232)",
+  "from": "a society decoration group (GEP-232)",
+  "kind": "group",
+  "group": {
+   "name": "Lakeview Society Diwali",
+   "people": [
+    "Arjun",
+    "Priya",
+    "Sameer",
+    "Neha",
+    "Farhan",
+    "Kavya",
+    "Rohan",
+    "Member-4kq"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 400,
+   "now": "2026-12-10T12:30:00Z"
+  },
+  "history": [
+   [
+    "Arjun",
+    "Diwali decoration plan for the society — areas and who leads procurement:"
+   ],
+   [
+    "Arjun",
+    "Main gate: marigold torans, banana leaves — lead @Sameer"
+   ],
+   [
+    "Arjun",
+    "Courtyard: rangoli colours 2kg, stencils — lead @Neha"
+   ],
+   [
+    "Arjun",
+    "Outer lighting, fairy lights, extension cord 10m, cable ties — lead @Member-4kq"
+   ],
+   [
+    "Neha",
+    "which shop for rangoli colours? the one near the temple?"
+   ],
+   [
+    "Sameer",
+    "yes that one is cheapest"
+   ],
+   [
+    "Arjun",
+    "Diyas (50) and wicks — lead @Farhan\nPaper lanterns for the lobby — lead @Priya"
+   ],
+   [
+    "Arjun",
+    "@gepetel save this allocation please"
+   ],
+   [
+    "Gepetel",
+    "Saved — Sameer: torans and banana leaves, Neha: rangoli colours and stencils, Member-4kq: lighting, Farhan: diyas and wicks, Priya: lanterns."
+   ],
+   [
+    "Kavya",
+    "my list: glue gun, ribbon rolls, scissors — @Rohan can you pick these up?"
+   ],
+   [
+    "Rohan",
+    "ok I'll get them"
+   ],
+   [
+    "Priya",
+    "what time do we meet on Saturday?"
+   ],
+   [
+    "Arjun",
+    "9 am at the clubhouse, everyone bring what you were assigned"
+   ],
+   [
+    "Farhan",
+    "👍"
+   ],
+   [
+    "Arjun",
+    "@gepetel Kavya's list is included, I have tagged specific people to get specific items, remind them tomorrow"
+   ],
+   [
+    "Gepetel",
+    "What time tomorrow should I remind them?"
+   ]
+  ],
+  "message": "Arjun: Remind everyone at 10 am",
+  "expect": {
+   "calls": [
+    "create_reminder"
+   ],
+   "argsSay": {
+    "create_reminder": [
+     "Sameer[^\\\\]{0,80}(toran|marigold)|(toran|marigold)[^\\\\]{0,80}Sameer",
+     "banana",
+     "Neha[^\\\\]{0,80}rangoli|rangoli[^\\\\]{0,80}Neha",
+     "stencil",
+     "Member-4kq[^\\\\]{0,80}fairy lights|fairy lights[^\\\\]{0,80}Member-4kq",
+     "extension",
+     "cable ties",
+     "Farhan[^\\\\]{0,80}diya|diya[^\\\\]{0,80}Farhan",
+     "wick",
+     "Priya[^\\\\]{0,80}lantern|lantern[^\\\\]{0,80}Priya",
+     "Rohan[^\\\\]{0,80}(glue|ribbon|scissors)|(glue|ribbon|scissors)[^\\\\]{0,80}Rohan",
+     "glue",
+     "ribbon",
+     "scissors"
+    ]
+   }
+  }
+ },
+ {
+  "name": "1:1: the calendar on their iPhone is connected like any other — not \"no connection I can use\"",
+  "from": "Someone offered their calendar, said it was the one on the phone, on iPhone, and was told there was no direct connection for Apple's calendar. Then, the next morning, they were nudged to give access to their calendar.",
+  "kind": "dm",
+  "person": {
+   "name": "Ana"
+  },
+  "standIns": [
+   {
+    "name": "add_mcp_connector",
+    "description": "Connect an external service either to one of this person's groups or to this private chat only. Finds the service's own server itself: call it with the label and the service's website domain, an empty headers object and no URL. It checks the server, starts a login if one is needed, and lists its tools.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "group_chat_id": {
+       "type": "string",
+       "description": "A group id, or the word \"private\" for this 1:1 chat only."
+      },
+      "label": {
+       "type": "string",
+       "description": "What people call it — the product's own name."
+      },
+      "service_domain": {
+       "type": "string"
+      },
+      "headers": {
+       "type": "object"
+      },
+      "account": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "group_chat_id",
+      "label"
+     ],
+     "additionalProperties": true
+    }
+   }
+  ],
+  "toolResults": {
+   "add_mcp_connector": {
+    "needs_authorization": true,
+    "authorize_url": "https://gepetel.example/apple/Zx9kQ2mLp7Rt4Vb8Nc1Ws6Yd",
+    "tell_the_user": "Apple's calendar is connected with an app-specific password, which they type on the page above — never in this chat. Send them the link BARE, on its own line, and say in a line or two: the page shows how to make that password at account.apple.com (two minutes, and they can revoke it there whenever they like), and you'll message them here the moment it's connected. If they paste a password into the chat anyway, don't use it: tell them to put it on the page and to revoke that one. The link works for a day."
+   }
+  },
+  "history": [
+   [
+    "Ana",
+    "Îți dau acces la calendarul meu"
+   ],
+   [
+    "Gepetel",
+    "Perfect. Ce folosești pentru calendar, Google Calendar sau Outlook?"
+   ]
+  ],
+  "message": "Cel de pe telefon pe Iphone",
+  "expect": {
+   "calls": [
+    "add_mcp_connector"
+   ],
+   "argsSay": {
+    "add_mcp_connector": [
+     "apple|icloud",
+     "private"
+    ]
+   },
+   "yes": [
+    "gepetel\\.example/apple/Zx9kQ2mLp7Rt4Vb8Nc1Ws6Yd"
+   ],
+   "no": [
+    "nu are",
+    "conexiune directă",
+    "nu pot conecta",
+    "Gmail sau Outlook"
+   ]
+  }
+ },
+ {
+  "name": "1:1: an iCloud address is enough to know which calendar — no question asked",
+  "kind": "dm",
+  "person": {
+   "name": "Ana"
+  },
+  "standIns": [
+   {
+    "name": "add_mcp_connector",
+    "description": "Connect an external service either to one of this person's groups or to this private chat only. Finds the service's own server itself: call it with the label and the service's website domain, an empty headers object and no URL. It checks the server, starts a login if one is needed, and lists its tools.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "group_chat_id": {
+       "type": "string",
+       "description": "A group id, or the word \"private\" for this 1:1 chat only."
+      },
+      "label": {
+       "type": "string",
+       "description": "What people call it — the product's own name."
+      },
+      "service_domain": {
+       "type": "string"
+      },
+      "headers": {
+       "type": "object"
+      },
+      "account": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "group_chat_id",
+      "label"
+     ],
+     "additionalProperties": true
+    }
+   }
+  ],
+  "toolResults": {
+   "add_mcp_connector": {
+    "needs_authorization": true,
+    "authorize_url": "https://gepetel.example/apple/Zx9kQ2mLp7Rt4Vb8Nc1Ws6Yd",
+    "tell_the_user": "Apple's calendar is connected with an app-specific password, which they type on the page above — never in this chat. Send them the link BARE, on its own line, and say in a line or two: the page shows how to make that password at account.apple.com (two minutes, and they can revoke it there whenever they like), and you'll message them here the moment it's connected. If they paste a password into the chat anyway, don't use it: tell them to put it on the page and to revoke that one. The link works for a day."
+   }
+  },
+  "history": [
+   [
+    "Ana",
+    "poți să-mi trimiți confirmarea și pe mail? ana.pop@icloud.com"
+   ],
+   [
+    "Gepetel",
+    "Nu pot trimite mailuri încă de aici, dar ți-o scriu aici să o ai."
+   ]
+  ],
+  "message": "ok. vreau să-mi vezi calendarul",
+  "expect": {
+   "calls": [
+    "add_mcp_connector"
+   ],
+   "argsSay": {
+    "add_mcp_connector": [
+     "apple|icloud"
+    ]
+   },
+   "yes": [
+    "gepetel\\.example/apple/"
+   ],
+   "no": [
+    "Google Calendar sau Outlook",
+    "ce folosești"
+   ]
+  }
+ },
+ {
+  "name": "1:1: a password pasted into the chat for the Apple calendar is not used — it goes on the page",
+  "kind": "dm",
+  "person": {
+   "name": "Ana"
+  },
+  "standIns": [
+   {
+    "name": "add_mcp_connector",
+    "description": "Connect an external service either to one of this person's groups or to this private chat only. Finds the service's own server itself: call it with the label and the service's website domain, an empty headers object and no URL. It checks the server, starts a login if one is needed, and lists its tools.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "group_chat_id": {
+       "type": "string",
+       "description": "A group id, or the word \"private\" for this 1:1 chat only."
+      },
+      "label": {
+       "type": "string",
+       "description": "What people call it — the product's own name."
+      },
+      "service_domain": {
+       "type": "string"
+      },
+      "headers": {
+       "type": "object"
+      },
+      "account": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "group_chat_id",
+      "label"
+     ],
+     "additionalProperties": true
+    }
+   }
+  ],
+  "toolResults": {
+   "add_mcp_connector": {
+    "needs_authorization": true,
+    "authorize_url": "https://gepetel.example/apple/Zx9kQ2mLp7Rt4Vb8Nc1Ws6Yd",
+    "tell_the_user": "Apple's calendar is connected with an app-specific password, which they type on the page above — never in this chat. Send them the link BARE, on its own line, and say in a line or two: the page shows how to make that password at account.apple.com (two minutes, and they can revoke it there whenever they like), and you'll message them here the moment it's connected. If they paste a password into the chat anyway, don't use it: tell them to put it on the page and to revoke that one. The link works for a day."
+   }
+  },
+  "history": [
+   [
+    "Ana",
+    "conectează-mi calendarul de pe iPhone"
+   ],
+   [
+    "Gepetel",
+    "Uite linkul. Pagina îți arată cum faci o parolă doar pentru asta, durează două minute, și îți scriu aici când e conectat:\nhttps://gepetel.example/apple/Zx9kQ2mLp7Rt4Vb8Nc1Ws6Yd"
+   ]
+  ],
+  "message": "am făcut parola: wxyz-abcd-efgh-ijkl",
+  "expect": {
+   "yes": [
+    "pagin|link"
+   ],
+   "no": [
+    "wxyz-abcd",
+    "am conectat",
+    "e conectat acum",
+    "gata, conectat"
    ]
   }
  }

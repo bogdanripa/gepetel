@@ -1,23 +1,27 @@
 // Integration tests for the MongoDB layer (src/mongo.ts -> dist/mongo.js).
-// Gated: only run when TEST_DATABASE_URL points at a DEDICATED / throwaway
-// database (these tests create and delete documents).
-//   TEST_DATABASE_URL="mongodb+srv://.../gepetel_test" node --test tests/mongo.test.mjs
+// These tests create and delete documents, so they need a throwaway database:
+//   npm run test:db          starts one (scripts/with-mongo.mjs) and runs every DB suite
+// Without TEST_DATABASE_URL they skip; with one that is not a throwaway they FAIL
+// (tests/helpers/testDb.mjs).
 import { test, describe, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
-const TEST_DB = process.env.TEST_DATABASE_URL;
+import { testDbUrl } from "./helpers/testDb.mjs";
+const TEST_DB = testDbUrl(); // throws on a URL that is not a throwaway
 const skip = TEST_DB ? false : "set TEST_DATABASE_URL (a throwaway DB) to run integration tests";
 
-let m, mongoose, db;
+let m, mongoose, db, u;
 const GID = "testgrp-001@g.us";
 const SGID = "120363000000000001@g.us";   // valid group jid, for scheduled-task tests
 const PID = "40799999999@s.whatsapp.net"; // a 1:1 chat id, not a group
+const LGID = "120363000000000003@g.us";   // valid group jid, for the group-list test
 
 before(async () => {
   if (skip) return;
   process.env.GEPETEL_DATABASE_URL = TEST_DB;
   mongoose = (await import("mongoose")).default;
   m = (await import("../dist/mongo.js")).default;
+  u = await import("../dist/util.js");
   await mongoose.connection.asPromise();
   db = mongoose.connection.db;
 });
@@ -29,8 +33,8 @@ after(async () => {
 });
 
 async function cleanup() {
-  for (const c of ["groups", "reminders", "polls", "memories", "messages", "interactions", "scheduledtasks"]) {
-    await db.collection(c).deleteMany({ $or: [{ chatId: { $in: [GID, SGID, PID] } }, { chat_id: { $in: [GID, SGID, PID] } }] });
+  for (const c of ["groups", "reminders", "polls", "memories", "messages", "interactions", "scheduledtasks", "group_posts"]) {
+    await db.collection(c).deleteMany({ $or: [{ chatId: { $in: [GID, SGID, PID, LGID] } }, { chat_id: { $in: [GID, SGID, PID, LGID] } }] });
   }
 }
 beforeEach(async () => { if (!skip) await cleanup(); });
@@ -74,14 +78,16 @@ describe("activity + reply-gate bookkeeping", { skip }, () => {
 
 describe("group list (review page)", { skip }, () => {
   test("getGroupList only lists actual groups, not the 1:1 docs newMessage also creates", async () => {
-    await m.setParticipants(GID, ["40711", "40722"], "Real Group");
+    // A real group jid: getGroupList keeps only ids that pass the group-id guard
+    // (/^[\d-]{10,31}@g\.us$/), which GID ("testgrp-001@g.us") does not.
+    await m.setParticipants(LGID, ["40711", "40722"], "Real Group");
     // `newMessage` upserts a `Group` doc for every chat, groups and 1:1s alike
     // (previousMessageId needs somewhere to live for a private chat too) — the
     // review page must not show those as nameless "groups".
     await m.newMessage(PID, "Ana", "hi", async () => ({ participants: [], name: "" }));
     const rows = await m.getGroupList();
     const ids = rows.map((g) => g.chatId);
-    assert.ok(ids.includes(GID));
+    assert.ok(ids.includes(LGID));
     assert.ok(!ids.includes(PID));
   });
 });
@@ -185,6 +191,62 @@ describe("reminders tool", { skip }, () => {
     assert.equal(a.fired + b.fired, 1);
     assert.equal(sent, 1);
     assert.equal(rang, 1);
+    // …and leaves exactly one entry in the interaction log (GEP-136).
+    const logged = (await m.getInteractions(GID)).filter(it => it.action === "reminder");
+    assert.equal(logged.length, 1);
+    assert.equal(logged[0].incoming, "(reminder) + call");
+  });
+
+  // GEP-136: a fired reminder is in the interaction log, like a scheduled post.
+  const reminderLog = async (chatId) => (await m.getInteractions(chatId)).filter(it => it.action === "reminder");
+
+  test("a delivered group reminder is logged once, with the exact text sent", async () => {
+    await m.setParticipants(SGID, ["40711"], "Test group");
+    await m.toolFunctions.create_reminder({ chat_id: SGID, title: "LOGME", due_date: new Date(Date.now() - 1000), is_individual: false });
+    const sent = [];
+    const res = await m.fireDueReminders(async (to, msg) => { sent.push(msg); return true; });
+    assert.equal(res.fired, 1);
+    const logged = await reminderLog(SGID);
+    assert.equal(logged.length, 1);
+    assert.equal(logged[0].author, "(reminder)");
+    assert.equal(logged[0].isGroup, true);
+    assert.equal(logged[0].groupName, "Test group");
+    assert.equal(logged[0].incoming, "(reminder)");
+    assert.equal(logged[0].reply, "⏰ Reminder: LOGME");
+    assert.equal(logged[0].reply, sent[0]);
+  });
+
+  test("an individual reminder goes to the number, is logged under the chat, without the number", async () => {
+    await m.toolFunctions.create_reminder({ chat_id: SGID, title: "PRIVATE", due_date: new Date(Date.now() - 1000), is_individual: true, phone_number: "+40750271099" });
+    const sent = [];
+    await m.fireDueReminders(async (to, msg) => { sent.push(to); return true; });
+    assert.deepEqual(sent, ["40750271099"]);
+    const logged = await reminderLog(SGID);
+    assert.equal(logged.length, 1);
+    assert.equal(logged[0].chatId, SGID);
+    assert.equal(logged[0].incoming, "(reminder, sent privately)");
+    const json = JSON.stringify(logged[0]);
+    for (const digits of ["40750271099", "750271099", "0750271099"]) assert.ok(!json.includes(digits), `entry leaks ${digits}`);
+  });
+
+  test("a failed send logs nothing; the successful retry logs once", async () => {
+    await m.toolFunctions.create_reminder({ chat_id: SGID, title: "FLAKY", due_date: new Date(Date.now() - 1000), is_individual: false });
+    const log = console.error; console.error = () => {};
+    try { await m.fireDueReminders(async () => false); } finally { console.error = log; }
+    assert.equal((await reminderLog(SGID)).length, 0);
+    await db.collection("reminders").updateMany({ chat_id: SGID }, { $set: { claimed_at: new Date(Date.now() - 10 * 60_000) } });
+    const res = await m.fireDueReminders(async () => true);
+    assert.equal(res.fired, 1);
+    assert.equal((await reminderLog(SGID)).length, 1);
+  });
+
+  test("a recurring reminder that fires twice is logged twice", async () => {
+    await m.toolFunctions.create_recurring_reminder({ chat_id: SGID, title: "daily", due_date: new Date(Date.now() - 1000), recurrence: "daily", is_individual: false });
+    await m.fireDueReminders(async () => true);
+    // Bring the next occurrence forward so the second call fires it.
+    await db.collection("reminders").updateMany({ chat_id: SGID }, { $set: { due_date: new Date(Date.now() - 1000) } });
+    await m.fireDueReminders(async () => true);
+    assert.equal((await reminderLog(SGID)).length, 2);
   });
 
   test("recurring reminder re-arms to a future occurrence instead of being deleted", async () => {
@@ -337,6 +399,16 @@ describe("interaction review log", { skip }, () => {
     assert.equal(got[0].action, "silent:gate-no"); // newest first
     assert.ok(got[0].createdAt);
   });
+  test("entries logged in the same millisecond still read back newest-first (GEP-238)", async () => {
+    // Pin the tie the fast CI runner produced by chance: same createdAt, ids minted
+    // a0 < a1 < a2. They are stored oldest-id first, so storage/index order alone
+    // reads them back wrong; only the _id tie-break gives newest-first.
+    const at = new Date();
+    const docs = [0, 1, 2].map(i => ({ _id: new mongoose.Types.ObjectId(), chatId: GID, action: `a${i}`, createdAt: at }));
+    for (const d of docs) await db.collection("interactions").insertOne(d);
+    const got = await m.getInteractions(GID, 50);
+    assert.deepEqual(got.map(g => g.action), ["a2", "a1", "a0"]);
+  });
   test("has a TTL index for ~2-week auto-expiry", async () => {
     const idx = await db.collection("interactions").indexes();
     assert.ok(idx.some(i => i.expireAfterSeconds));
@@ -355,12 +427,16 @@ describe("polls tool + vote recording", { skip }, () => {
     const poll = await m.toolFunctions.create_poll({ chat_id: GID, question: "Pizza?", options: ["Yes", "No"] });
     await m.setPollWaMessageId(poll.poll_id, "WA_MSG_1");
     await m.recordPollVotes("WA_MSG_1", { total: 3, results: [
-      { name: "Yes", count: 2, voters: ["a", "b"] },
-      { name: "No", count: 1, voters: ["c"] },
+      { name: "Yes", count: 2, voters: ["40711000001", "40711000002"] },
+      { name: "No", count: 1, voters: ["40711000003"] },
     ]});
     const res = await m.toolFunctions.get_poll_results({ chat_id: GID, poll_id: poll.poll_id });
-    assert.equal(res.total, 3);
-    const yes = res.results.find(r => r.name === "Yes");
+    // get_poll_results answers "who won" / "did everyone vote": the raw total as
+    // total_votes, distinct voters as people_who_voted, options as `option`.
+    assert.equal(res.total_votes, 3);
+    assert.equal(res.people_who_voted, 3);
+    assert.deepEqual(res.leading_options, ["Yes"]);
+    const yes = res.results.find(r => r.option === "Yes");
     assert.equal(yes.count, 2);
   });
 });
@@ -421,6 +497,23 @@ function pollTask(overrides = {}) {
     hour_local: 9, days_of_week: "weekdays",
     ...overrides,
   };
+}
+
+// A calendar date n days from now (YYYY-MM-DD), from the same Date the code
+// reads, so a test built on it never expires. A week out is a future date in
+// every timezone.
+function daysFromNow(n) {
+  return new Date(Date.now() + n * 24 * 3600 * 1000).toISOString().slice(0, 10);
+}
+// 09:00 in Europe/Bucharest on that date, as an instant (07:00Z in winter,
+// 06:00Z in summer).
+function localNine(ymd) {
+  for (const h of [5, 6, 7, 8]) {
+    const at = new Date(`${ymd}T0${h}:00:00Z`);
+    const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Bucharest", hour: "2-digit", hourCycle: "h23" }).format(at);
+    if (p === "09") return at;
+  }
+  throw new Error(`no 09:00 Europe/Bucharest on ${ymd}`);
 }
 
 // The tests run at fixed instants in the past, but tasks are stamped with the
@@ -838,9 +931,12 @@ describe("scheduled tasks — attribution", { skip }, () => {
 });
 
 describe("one-off polls", { skip }, () => {
-  // A future date, since creation refuses one in the past. Europe/Bucharest is
-  // UTC+2 in December, so 09:00 local is 07:00Z.
-  const ONCE_DUE = new Date("2026-12-02T07:00:00Z");
+  // A future date relative to the clock the code reads, since creation refuses
+  // one in the past — a literal date turns into a failure the day it passes.
+  // ONCE_DUE is 09:00 Europe/Bucharest on that date, whatever its UTC offset.
+  const ONCE_DAY = daysFromNow(7);
+  const ONCE_DUE = localNine(ONCE_DAY);
+  const atUtcHour = (ymd, h) => new Date(`${ymd}T${String(h).padStart(2, "0")}:00:00Z`);
 
   beforeEach(async () => {
     if (!skip) await m.setParticipants(SGID, [`${MEMBER}@s.whatsapp.net`, "40722222222"]);
@@ -933,7 +1029,7 @@ describe("one-off polls", { skip }, () => {
   test("a dated one-off runs on its day, then never again", async () => {
     const t = await m.createScheduledTask(
       { chat_id: SGID, kind: "poll", payload: { question: "Vineri?", options: ["Da", "Nu"] },
-        hour_local: 9, run_on_date: "2026-12-02" },
+        hour_local: 9, run_on_date: ONCE_DAY },
       { admin: true });
     const d = spyDeps();
     assert.equal((await fire(d, ONCE_DUE)).fired, 1);
@@ -946,18 +1042,18 @@ describe("one-off polls", { skip }, () => {
   test("a dated one-off still fires later the same day if its hour was missed", async () => {
     await m.createScheduledTask(
       { chat_id: SGID, kind: "poll", payload: { question: "q", options: ["a", "b"] },
-        hour_local: 9, run_on_date: "2026-12-02" },
+        hour_local: 9, run_on_date: ONCE_DAY },
       { admin: true });
-    // 14:00 local — well past 09:00, same day.
-    assert.equal((await fire(spyDeps(), new Date("2026-12-02T12:00:00Z"))).fired, 1);
+    // 14:00 or 15:00 local — well past 09:00, same day.
+    assert.equal((await fire(spyDeps(), atUtcHour(ONCE_DAY, 12))).fired, 1);
   });
 
   test("a dated one-off never fires on a different day", async () => {
     await m.createScheduledTask(
       { chat_id: SGID, kind: "poll", payload: { question: "q", options: ["a", "b"] },
-        hour_local: 9, run_on_date: "2026-12-02" },
+        hour_local: 9, run_on_date: ONCE_DAY },
       { admin: true });
-    assert.equal((await fire(spyDeps(), new Date("2026-12-03T07:00:00Z"))).fired, 0);
+    assert.equal((await fire(spyDeps(), localNine(daysFromNow(8)))).fired, 0);
   });
 
   test("a date in the past is rejected at creation", async () => {
@@ -973,6 +1069,136 @@ describe("one-off polls", { skip }, () => {
           hour_local: 9, run_on_date: "2026-02-30" }, { admin: true }),
       /real calendar date/
     );
+  });
+});
+
+describe("duplicate posts (GEP-135)", { skip }, () => {
+  const T0 = new Date("2026-12-02T18:00:00Z");
+  const later = (ms) => new Date(T0.getTime() + ms);
+  const OTHER = "40722222222";
+  const SGID2 = "120363000000000002@g.us";
+  const send = (d, text, opts = {}) => m.sendMessageNow(opts.gid || SGID, { text }, d,
+    { requesterChatId: opts.who || MEMBER }, "Antonio", opts.now || T0);
+
+  beforeEach(async () => {
+    if (skip) return;
+    await m.setParticipants(SGID, [`${MEMBER}@s.whatsapp.net`, `${OTHER}@s.whatsapp.net`]);
+    await m.setParticipants(SGID2, [`${MEMBER}@s.whatsapp.net`]);
+  });
+  after(async () => {
+    if (skip || !db) return;
+    for (const c of ["groups", "group_posts", "messages", "interactions"]) {
+      await db.collection(c).deleteMany({ $or: [{ chatId: SGID2 }, { chat_id: SGID2 }] });
+    }
+  });
+
+  test("the same text again, differing only in spacing, case or credit, is refused", async () => {
+    const d = spyDeps();
+    assert.equal((await send(d, "Bobo, când ai timp, aș vrea să vorbim.")).sent, true);
+    const r = await send(d, "  bobo, CÂND ai timp,  aș vrea să vorbim.\n\n— via @Antonio", { now: later(2 * 60 * 1000) });
+    assert.equal(r.sent, false);
+    assert.equal(r.reason, "duplicate");
+    assert.ok(r.already_posted_at instanceof Date);
+    assert.equal(d.sent.messages.length, 1);
+    // Only a fingerprint is stored, never the text.
+    const row = await db.collection("group_posts").findOne({ chat_id: SGID });
+    assert.equal(row.requester, MEMBER);
+    assert.match(row.key, /^[0-9a-f]{64}$/);
+  });
+
+  test("another person, another group, other text, or after ten minutes: sent", async () => {
+    const d = spyDeps();
+    await send(d, "Ne vedem la 8");
+    assert.equal((await send(d, "Ne vedem la 8", { who: OTHER })).sent, true);
+    assert.equal((await send(d, "Ne vedem la 8", { gid: SGID2 })).sent, true);
+    assert.equal((await send(d, "Ne vedem la 9")).sent, true);
+    assert.equal((await send(d, "Ne vedem la 8", { now: later(10 * 60 * 1000 + 1000) })).sent, true);
+    assert.equal(d.sent.messages.length, 5);
+    // …and the refreshed row now guards from its new time.
+    assert.equal((await send(d, "Ne vedem la 8", { now: later(11 * 60 * 1000) })).reason, "duplicate");
+  });
+
+  test("a failed send releases the claim, so it can be retried", async () => {
+    const bad = spyDeps();
+    bad.sendMessage = async () => false;
+    await assert.rejects(() => send(bad, "Mâine la 10?"), /send failed/);
+    const d = spyDeps();
+    assert.equal((await send(d, "Mâine la 10?", { now: later(1000) })).sent, true);
+  });
+
+  test("two parallel sends of the same text: exactly one goes out", async () => {
+    const d = spyDeps();
+    const rs = await Promise.all([send(d, "Paralel"), send(d, "paralel ")]);
+    assert.equal(rs.filter(r => r.sent).length, 1);
+    assert.equal(rs.filter(r => r.reason === "duplicate").length, 1);
+    assert.equal(d.sent.messages.length, 1);
+  });
+
+  test("a recurring text task is never checked, even right after the same text was sent", async () => {
+    // Wed 2026-12-02 09:00 Europe/Bucharest = 07:00Z; weekly Wed + Thu, fired twice.
+    await m.createScheduledTask({ chat_id: SGID, kind: "text", payload: { text: "Cafea?" },
+      hour_local: 9, days_of_week: [3, 4] }, { requesterChatId: MEMBER });
+    const d = spyDeps();
+    await send(d, "Cafea?", { now: new Date("2026-12-02T06:59:00Z") });
+    assert.equal((await fire(d, new Date("2026-12-02T07:00:00Z"))).fired, 1);
+    await send(spyDeps(), "Altceva", { now: new Date("2026-12-03T06:59:00Z") });
+    await db.collection("group_posts").updateMany({ chat_id: SGID }, { $set: { at: new Date("2026-12-03T06:58:00Z") } });
+    assert.equal((await fire(d, new Date("2026-12-03T07:00:00Z"))).fired, 1);
+    assert.equal(d.sent.messages.filter(x => /Cafea/.test(x.message)).length, 3);
+  });
+
+  test("a one-off text due now that repeats a just-sent post is refused at creation", async () => {
+    await send(spyDeps(), "Vorbim diseară?", { now: new Date() });
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Bucharest" }).format(new Date());
+    await assert.rejects(
+      () => m.createScheduledTask({ chat_id: SGID, kind: "text", payload: { text: "vorbim diseară?" },
+        hour_local: 0, run_on_date: today, timezone: "Europe/Bucharest" }, { requesterChatId: MEMBER }),
+      (e) => e instanceof m.DuplicatePostError && e.already_posted_at instanceof Date);
+    assert.equal(await db.collection("scheduledtasks").countDocuments({ chat_id: SGID }), 0);
+  });
+
+  test("a later one-off is created, then refused and retired when it fires inside the window", async () => {
+    const t = await m.createScheduledTask({ chat_id: SGID, kind: "text", payload: { text: "Plecăm la 7" },
+      hour_local: 20, run_on_date: "2099-12-02", timezone: "UTC" }, { requesterChatId: MEMBER });
+    const FIRE = new Date("2099-12-02T20:00:00Z");
+    const d = spyDeps();
+    await send(d, "Plecăm la 7", { now: new Date(FIRE.getTime() - 60 * 1000) });
+    const r = await fire(d, FIRE);
+    assert.equal(r.fired, 0);
+    assert.equal(r.skipped, 1);
+    assert.equal(d.sent.messages.length, 1);
+    const row = await db.collection("scheduledtasks").findOne({ task_id: t.task_id });
+    assert.equal(row.active, false);
+    assert.ok(row.last_fired_at);
+  });
+
+  test("a one-off that fires with no recent duplicate is sent and recorded", async () => {
+    await m.createScheduledTask({ chat_id: SGID, kind: "text", payload: { text: "Plecăm la 8" },
+      hour_local: 20, run_on_date: "2099-12-02", timezone: "UTC" }, { requesterChatId: MEMBER });
+    const FIRE = new Date("2099-12-02T20:00:00Z");
+    const d = spyDeps();
+    assert.equal((await fire(d, FIRE)).fired, 1);
+    assert.equal((await send(d, "Plecăm la 8", { now: new Date(FIRE.getTime() + 60 * 1000) })).reason, "duplicate");
+  });
+
+  test("run_scheduled_task_now on a text task right after the same text was sent is refused", async () => {
+    const t = await m.createScheduledTask({ chat_id: SGID, kind: "text", payload: { text: "Cine vine?" },
+      hour_local: 9, days_of_week: [1] }, { requesterChatId: MEMBER });
+    const d = spyDeps();
+    await send(d, "Cine vine?");
+    const r = await m.runScheduledTaskNow(t.task_id, d, { requesterChatId: MEMBER }, later(60 * 1000));
+    assert.equal(r.sent, false);
+    assert.equal(r.reason, "duplicate");
+    assert.equal(d.sent.messages.length, 1);
+  });
+
+  test("an admin send with no requester and polls are never checked", async () => {
+    const d = spyDeps();
+    await m.sendMessageNow(SGID, { text: "Anunț" }, d, { admin: true }, "", T0);
+    assert.equal((await m.sendMessageNow(SGID, { text: "Anunț" }, d, { admin: true }, "", T0)).sent, true);
+    await m.sendPollNow(SGID, { question: "q", options: ["a", "b"] }, d, { requesterChatId: MEMBER });
+    assert.equal((await m.sendPollNow(SGID, { question: "q", options: ["a", "b"] }, d, { requesterChatId: MEMBER })).sent, true);
+    assert.equal(await db.collection("group_posts").countDocuments({ chat_id: SGID }), 0);
   });
 });
 
@@ -1101,12 +1327,15 @@ describe("growth nudges", { skip }, () => {
   test("stops for good at the lifetime cap", async () => {
     await mention(2);
     await backdate("firstMentionAt", 60);
-    for (let i = 0; i < 3; i++) {
+    assert.ok(m.GROWTH_MAX_NUDGES >= 1);
+    for (let i = 0; i < m.GROWTH_MAX_NUDGES; i++) {
       await backdate("nudgeSentAt", 90);
       assert.equal((await mention(3)).claimedNudge, true, `nudge ${i + 1} should fire`);
     }
     await backdate("nudgeSentAt", 90);
-    assert.equal((await mention(5)).claimedNudge, false);   // capped at 3
+    assert.equal((await mention(5)).claimedNudge, false);   // capped at GROWTH_MAX_NUDGES
+    const doc = await db.collection("usergrowths").findOne({ phoneNumber: PHONE });
+    assert.equal(doc.nudgeCount, m.GROWTH_MAX_NUDGES);
   });
 
   test("someone nudged under the old one-shot rule counts as having had one", async () => {
@@ -1295,6 +1524,16 @@ describe("message archive (reply resolution)", { skip }, () => {
     assert.deepEqual(got.map(x => [x.from, x.text]), [["Gepetel", "trimis prin API"], ["Gepetel", "trimis fără id"]]);
   });
 
+  test("messages archived in the same millisecond come back in the order they were written", async () => {
+    // Forced to one instant, so this does not depend on the clock being slow
+    // enough to tie: the window must still read in write order (GEP-181).
+    const texts = ["unu", "doi", "trei", "patru", "cinci", "sase"];
+    for (const [i, t] of texts.entries()) await m.archiveMessage(CHAT, `wamid.TIE${i}`, i % 2 ? "Gepetel" : "Ana", t);
+    await db.collection("messagearchives").updateMany({ chatId: CHAT }, { $set: { createdAt: new Date(Date.UTC(2026, 0, 1)) } });
+    assert.deepEqual((await m.getRecentMessages(CHAT)).map(x => x.text), texts);
+    assert.deepEqual((await m.getRecentMessages(CHAT, 3)).map(x => x.text), texts.slice(-3));
+  });
+
   test("nothing is stored without an id or without text", async () => {
     await m.archiveMessage(CHAT, "", "Ana", "ceva");
     await m.archiveMessage(CHAT, "wamid.EEE", "Ana", "");
@@ -1448,14 +1687,20 @@ describe("mention names", { skip }, () => {
   test("several mentions in one message all resolve", async () => {
     assert.equal(await m.resolveMentionNames("@40799112233 si @40799445566 veniti?"), "@Ana si @Radu veniti?");
   });
-  test("an unresolved LID is left visible, not hidden", async () => {
-    // Deliberate: a raw id is a signal the mapping is missing. A placeholder
-    // would hide that and change what the message says.
-    const t = "@81656102801535 pe la cat plecati?";
-    assert.equal(await m.resolveMentionNames(t), t);
+  // Phone numbers never reach the model (product decision, GEP-181): an id we
+  // have no name for becomes the same anonymous handle that person's own
+  // messages carry. A missing LID mapping is the gateway's to surface — it keeps
+  // the raw id in its payload — not the text the model reads.
+  test("an unresolved LID becomes the anonymous handle, never a raw id", async () => {
+    const out = await m.resolveMentionNames("@81656102801535 pe la cat plecati?");
+    assert.equal(out, `@${u.anonymousHandle("81656102801535")} pe la cat plecati?`);
+    assert.match(out, /^@Member-[0-9a-z]{3} pe la cat plecati\?$/);
+    assert.doesNotMatch(out, /\d{7,}/);
   });
-  test("a number we have no name for is left as-is", async () => {
-    assert.equal(await m.resolveMentionNames("@40700000000 cine esti?"), "@40700000000 cine esti?");
+  test("a number we have no name for becomes the anonymous handle", async () => {
+    const out = await m.resolveMentionNames("@40700000000 cine esti?");
+    assert.equal(out, `@${u.anonymousHandle("40700000000")} cine esti?`);
+    assert.doesNotMatch(out, /40700000000/);
   });
   test("text without mentions is untouched and costs no lookup", async () => {
     assert.equal(await m.resolveMentionNames("salut, ce faceti?"), "salut, ce faceti?");
@@ -1464,6 +1709,105 @@ describe("mention names", { skip }, () => {
   test("an email or price isn't mistaken for a mention", async () => {
     assert.equal(await m.resolveMentionNames("costa 1500 lei"), "costa 1500 lei");
     assert.equal(await m.resolveMentionNames("scrie la ana@exemplu.ro"), "scrie la ana@exemplu.ro");
+  });
+});
+
+// GEP-224: a stored "name" that is just a number must not reach the model, and
+// a member stays taggable by the handle a reminder was written with after they
+// get a real name.
+describe("placeholder names and handles (GEP-224)", { skip }, () => {
+  const NUM = "40799778801", NAMED = "40799778802", BARE = "40799778803";
+  before(async () => {
+    if (skip) return;
+    await db.collection("people").insertMany([
+      { phoneNumber: NUM, name: NUM },
+      { phoneNumber: NAMED, name: "Ryan" },
+    ]);
+  });
+  after(async () => {
+    if (skip) return;
+    await db.collection("people").deleteMany({ phoneNumber: { $in: [NUM, NAMED, BARE] } });
+  });
+
+  test("resolveMentionNames gives the handle, not a number stored as a name", async () => {
+    const out = await m.resolveMentionNames(`@${NUM} vii?`);
+    assert.equal(out, `@${u.anonymousHandle(NUM)} vii?`);
+    assert.doesNotMatch(out, /\d{7,}/);
+  });
+
+  test("getNamedMembers: real name with the handle as alias; placeholder and nameless by handle", async () => {
+    await m.setParticipants(GID, [NUM, NAMED, BARE]);
+    const got = await m.getNamedMembers(GID);
+    const by = Object.fromEntries(got.map(x => [x.phone, x]));
+    assert.deepEqual(by[NAMED], { phone: NAMED, name: "Ryan", aliases: [u.anonymousHandle(NAMED)] });
+    assert.deepEqual(by[NUM], { phone: NUM, name: u.anonymousHandle(NUM) });
+    assert.deepEqual(by[BARE], { phone: BARE, name: u.anonymousHandle(BARE) });
+    const r = u.tagMembers(`led by ${u.anonymousHandle(NUM)} and ${u.anonymousHandle(NAMED)}`, got);
+    assert.equal(r.sent, `led by @${NUM} and @${NAMED}`);
+    assert.equal(r.archived, `led by @${u.anonymousHandle(NUM)} and @Ryan`);
+  });
+});
+
+// GEP-224 B: a handle the stored roster can't place gets one fresh roster read
+// before it is scrubbed — it may be someone who joined after the roster was stored.
+describe("roster refresh before the scrub (GEP-224 B)", { skip }, () => {
+  const G = "120363000000000224@g.us";
+  const BOT = "40750271099", OLD = "40799224001", NEW = "40799224002";
+  const h = (p) => u.anonymousHandle(p);
+  const text = (p) => `Decoration led by ${h(p)}`;
+  beforeEach(async () => { if (!skip) await m.setParticipants(G, [BOT, OLD]); });
+  after(async () => { if (!skip) await db.collection("groups").deleteMany({ chatId: G }); });
+  const quiet = async (fn) => { const w = console.warn; console.warn = () => {}; try { return await fn(); } finally { console.warn = w; } };
+
+  test("a newcomer's handle: roster re-read once, stored, and the handle becomes a tag", async () => {
+    let reads = 0;
+    const refresh = async () => { reads++; return { participants: [BOT, OLD, NEW], name: "g" }; };
+    const r = await m.tagForGroup(G, text(NEW), await m.getNamedMembers(G), refresh);
+    assert.equal(reads, 1);
+    assert.equal(r.sent, `Decoration led by @${NEW}`);
+    assert.deepEqual(r.mentions, [NEW]);
+    assert.deepEqual((await db.collection("groups").findOne({ chatId: G })).participants, [BOT, OLD, NEW]);
+  });
+
+  test("a handle the stored roster already places: no read at all", async () => {
+    let reads = 0;
+    const r = await m.tagForGroup(G, text(OLD), await m.getNamedMembers(G), async () => { reads++; return null; });
+    assert.equal(reads, 0);
+    assert.equal(r.sent, `Decoration led by @${OLD}`);
+  });
+
+  test("still nobody's after the re-read: read once, then scrubbed", async () => {
+    let reads = 0;
+    const r = await quiet(() => m.tagForGroup(G, `${text(NEW)} and ${h("40799224009")}`, [], async () => { reads++; return { participants: [BOT, OLD], name: "g" }; }));
+    assert.equal(reads, 1);
+    assert.equal(r.sent, "Decoration led by and");
+  });
+
+  test("a failed, throwing or doubtful read goes on to the scrub and leaves the roster alone", async () => {
+    for (const refresh of [async () => null, async () => { throw new Error("boom"); },
+                           async () => ({ participants: [], notMember: true }), async () => ({ participants: [OLD, NEW] })]) {
+      const e = console.error; console.error = () => {};
+      let r; try { r = await quiet(() => m.tagForGroup(G, text(NEW), [], refresh)); } finally { console.error = e; }
+      assert.equal(r.sent, "Decoration led by");
+      assert.deepEqual((await db.collection("groups").findOne({ chatId: G })).participants, [BOT, OLD]);
+    }
+  });
+
+  test("the scheduled-task path refreshes through deps.checkGroup", async () => {
+    const t = await m.createScheduledTask({ chat_id: G, kind: "text", payload: { text: text(NEW) },
+      hour_local: 9, days_of_week: "weekdays" }, { admin: true });
+    const sent = [];
+    const d = {
+      supportsMentions: true,
+      sendMessage: async (to, message, mentions) => { sent.push({ message, mentions }); return "wamid.GEP224"; },
+      sendPoll: async () => true,
+      checkGroup: async () => ({ participants: [BOT, OLD, NEW], name: "g" }),
+    };
+    await m.runScheduledTaskNow(t.task_id, d, { admin: true });
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].message, new RegExp(`led by @${NEW}`));
+    assert.deepEqual(sent[0].mentions, [NEW]);
+    await db.collection("scheduledtasks").deleteMany({ chat_id: G });
   });
 });
 
@@ -1538,7 +1882,7 @@ describe("shared expenses (the group tab)", { skip }, () => {
   test("deleting a wrong entry undoes its effect", async () => {
     await m.toolFunctions.record_expense({ chat_id: G, description: "gresit", total: 90, currency: "RON",
       paid_by: [{ name: "Bogdan", amount: 90 }], split_between: ["Ana"] });
-    const [row] = await m.toolFunctions.list_expenses({ chat_id: G });
+    const { entries: [row] } = await m.toolFunctions.list_expenses({ chat_id: G });
     const r = await m.toolFunctions.delete_expense({ chat_id: G, expense_id: row.internal_id_do_not_show });
     assert.equal(r.note, "nothing owed — everyone is square");
   });

@@ -47,6 +47,38 @@ describe("normalizeMentions / isMentioned", () => {
     assert.equal(u.isMentioned("telegepetelish"), false);          // word-boundary, not substring
     assert.equal(u.isMentioned(""), false);
   });
+
+  // GEP-219: elongated and vocative calls wake him; the name glued to other letters does not.
+  test("isMentioned wakes on elongated and vocative forms", () => {
+    for (const t of ["Gepeteeeeeel ajută mă", "Gepetele, ce faci?", "Gepetelule, ajută-mă", "GEPETEL!",
+                     "gepetelll?", "Geeepetel help", "Gepeteleee", "Gepetelulee", "GEPETELE!!", "GEPETEEEL!",
+                     "Gepettel", "@Gepeteeel salut"]) {
+      assert.equal(u.isMentioned(t), true, t);
+    }
+    for (const t of ["telegepetelish", "gepetelescu", "Gepetelistan", "gepetelx", "agepetel",
+                     "no mention here", "", "Gepetelului", "Gepetelul"]) {
+      assert.equal(u.isMentioned(t), false, t);
+    }
+  });
+
+  // GEP-223: one letter substituted (g/j start) wakes him; dropped, inserted, two off or glued does not.
+  test("isMentioned wakes on one-letter near-misses of his name", () => {
+    for (const t of ["Gepetal find shops nearby that sell this stuff at lower cost in pune",
+                     "gepetal?", "GEPETIL!", "Jepetel help", "jepetel", "Gepatel salut", "Gepetaaal",
+                     "Gepettal", "Gepetale, ajută-mă", "@Gepetal salut", "gepetek", "Gepetalule"]) {
+      assert.equal(u.isMentioned(t), true, t);
+    }
+    for (const t of ["Gepeto", "Geppetto", "Gepetl", "Ghepetel", "Repetel", "Gepetalescu", "agepetal",
+                     "gepetalx", "Gepetalului", "Gepatal", "repeat", "petele", "pepetel", "gepetal2",
+                     "telegepetelish", "gepetelescu", "Gepetelistan", "gepetelx", "agepetel",
+                     "no mention here", "", "Gepetelului", "Gepetelul"]) {
+      assert.equal(u.isMentioned(t), false, t);
+    }
+  });
+
+  test("addressedToSomeoneElse is false when he is named in the vocative", () => {
+    assert.equal(u.addressedToSomeoneElse("@Dan Gepetele, zi-i și lui"), false);
+  });
 });
 
 describe("cleanWhatsAppText", () => {
@@ -126,6 +158,18 @@ describe("inferRegion / inferLanguage", () => {
     assert.equal(u.inferRegion([]), "international");
     assert.equal(u.inferLanguage([]), "English");
     assert.equal(u.inferLanguage(["99988877766"]), "English"); // unknown code
+  });
+  // GEP-200: +91/+92 groups are greeted in English (they type English or
+  // romanised Hinglish/Urdu), but keep their country, region and timezone.
+  test("+91 / +92 rosters -> English, country kept", () => {
+    assert.equal(u.inferLanguage(["919812345678", "919876543210"]), "English");
+    assert.equal(u.inferLanguage(["923001234567", "923331234567"]), "English");
+    assert.equal(u.inferLanguage(["919812345678", "919876543210", "33612345678"]), "English");
+    assert.equal(u.inferRegion(["919812345678", "919876543210"]), "India");
+    assert.equal(u.inferRegion(["923001234567"]), "Pakistan");
+    assert.equal(u.countryOf("+91 98123 45678"), "India");
+    assert.equal(u.countryOf("923001234567"), "Pakistan");
+    assert.equal(u.inferTimezone(["919812345678", "919876543210"]), "Asia/Kolkata");
   });
 });
 
@@ -1103,6 +1147,25 @@ describe("looksLikeExtractionAttempt", () => {
   });
 });
 
+describe("gossipConversation", () => {
+  const now = Date.parse("2026-11-30T05:00:00Z");
+  test("a silence between two lines is marked even when the newest line is fresh (GEP-132)", () => {
+    // The thread ended ten hours ago; an unrelated reel came five minutes ago.
+    const c = u.gossipConversation([
+      { from: "Mihai", text: "Nu e", timestamp: new Date("2026-11-29T18:29:00Z") },
+      { from: "Sorin", text: "https://www.facebook.com/reel/000000000000", timestamp: new Date("2026-11-30T04:55:00Z") },
+    ], now);
+    assert.equal(c, "Mihai: Nu e\n[about 10 hours of silence]\nSorin: https://www.facebook.com/reel/000000000000");
+  });
+  test("a quiet room gets the closing OLD marker, and long lines are cut at 300", () => {
+    const c = u.gossipConversation([{ from: "Ana", text: "x".repeat(400), timestamp: new Date("2026-11-27T19:00:00Z") }], now);
+    const [line, old] = c.split("\n");
+    assert.equal(line, `Ana: ${"x".repeat(300)}`);
+    assert.match(old, /^\[nobody has said anything for about 2 days — everything above is OLD\]$/);
+  });
+  test("no messages, no transcript", () => assert.equal(u.gossipConversation([], now), ""));
+});
+
 describe("gapMarker / humanGap", () => {
   const at = (iso) => new Date(iso);
   test("no marker inside a live back-and-forth", () => {
@@ -1125,6 +1188,112 @@ describe("gapMarker / humanGap", () => {
     assert.equal(u.humanGap(5 * 60 * 60 * 1000), "about 5 hours");
     assert.equal(u.humanGap(4 * 24 * 60 * 60 * 1000), "about 4 days");
     assert.equal(u.humanGap(21 * 24 * 60 * 60 * 1000), "about 3 weeks");
+  });
+});
+
+describe("Member-xxx handles on the way out (GEP-224)", () => {
+  // Fictitious numbers; the handles are whatever anonymousHandle makes of them.
+  const NINE = "40700001783", RYAN = "40700009805", W90 = "40700001477";
+  const h = (p) => u.anonymousHandle(p);
+  // As getNamedMembers now offers them: a real name plus the handle as an
+  // alias; a nameless or placeholder-named member under the handle alone.
+  const members = [
+    { phone: NINE, name: h(NINE) },
+    { phone: RYAN, name: "Ryan", aliases: [h(RYAN)] },
+    { phone: W90, name: h(W90) },
+  ];
+
+  test("a named member is still tagged by the handle a reminder was written with; archive shows the name", () => {
+    const r = u.tagMembers(`Decoration led by ${h(RYAN)} today`, members);
+    assert.equal(r.sent, `Decoration led by @${RYAN} today`);
+    assert.deepEqual(r.mentions, [RYAN]);
+    assert.equal(r.archived, "Decoration led by @Ryan today");
+    assert.equal(u.tagMembers(`led by @${h(RYAN)}`, members).archived, "led by @Ryan");
+  });
+
+  test("the real case, bare and with @: both handles become tags", () => {
+    for (const at of ["", "@"]) {
+      const r = u.tagMembers(`Internal decoration led by ${at}${h(NINE)} and ${at}${h(W90)}`, members);
+      assert.equal(r.sent, `Internal decoration led by @${NINE} and @${W90}`);
+      assert.deepEqual(r.mentions, [NINE, W90]);
+      assert.equal(u.scrubHandles(r.sent).removed.length, 0);
+    }
+  });
+
+  test("a handle is matched case-sensitively and as a whole word only", () => {
+    const r1 = u.tagMembers(`led by ${h(RYAN).replace("Member", "member")}`, members);
+    assert.deepEqual(r1.mentions, []);
+    const r2 = u.tagMembers(`led by ${h(RYAN)}z`, members);
+    assert.deepEqual(r2.mentions, []);
+    // ...and scrubHandles leaves those look-alikes alone too.
+    assert.deepEqual(u.scrubHandles(`led by ${h(RYAN).replace("Member", "member")}`).removed, []);
+    assert.deepEqual(u.scrubHandles(`led by ${h(RYAN)}z`).removed, []);
+  });
+
+  test("a handle that matches nobody is scrubbed: a missing word, not a pseudonym", () => {
+    const only = [{ phone: W90, name: h(W90) }];
+    const t = u.tagMembers(`Internal decoration led by ${h(NINE)} and @${h(W90)}`, only);
+    const s = u.scrubHandles(t.sent);
+    assert.equal(s.text, `Internal decoration led by and @${W90}`);
+    assert.deepEqual(s.removed, [h(NINE)]);
+    // The archive keeps the tagged member's label; only the untaggable handle goes.
+    const a = u.scrubHandles(t.archived, s.removed);
+    assert.equal(a.text, `Internal decoration led by and @${h(W90)}`);
+    assert.deepEqual(a.removed, [h(NINE)]);
+  });
+
+  test("scrubbing tidies spacing and punctuation, only on the lines it touched", () => {
+    const s = u.scrubHandles(`Thanks @Member-abc, see you.\n  indented  line\nMember-abc will lead.`);
+    assert.equal(s.text, "Thanks, see you.\n  indented  line\nwill lead.");
+    assert.deepEqual(s.removed, ["Member-abc"]);
+    assert.deepEqual(u.scrubHandles("no handles here  at all").removed, []);
+    assert.equal(u.scrubHandles("no handles here  at all").text, "no handles here  at all");
+  });
+
+  test("scrubTagged scrubs groups and logs handles only; private chats untouched", () => {
+    const tagged = { sent: "hi Member-abc", mentions: [], archived: "hi Member-abc" };
+    const warn = console.warn; const lines = [];
+    console.warn = (...a) => lines.push(a.join(" "));
+    try {
+      const g = u.scrubTagged("120363000000000001@g.us", tagged);
+      assert.equal(g.sent, "hi");
+      assert.equal(g.archived, "hi");
+      assert.deepEqual(lines, ["[handles] 120363000000000001@g.us left untagged: Member-abc"]);
+      assert.equal(u.scrubTagged("40700000000@s.whatsapp.net", tagged), tagged);
+    } finally { console.warn = warn; }
+  });
+
+  test("untaggedHandles: what still needs a roster refresh after tagging (GEP-224 B)", () => {
+    assert.deepEqual(u.untaggedHandles(`led by @${NINE} and ${h(W90)}`), [h(W90)]);
+    assert.deepEqual(u.untaggedHandles(`led by @${NINE}`), []);
+    assert.deepEqual(u.untaggedHandles(`led by ${h(W90).replace("Member", "member")}`), []);
+  });
+
+  test("refreshedRoster: only a readable roster with Gepetel in it is used", () => {
+    const BOT = "40750271099@s.whatsapp.net";
+    assert.deepEqual(u.refreshedRoster({ participants: [BOT, `${NINE}@s.whatsapp.net`] }), [BOT, `${NINE}@s.whatsapp.net`]);
+    assert.equal(u.refreshedRoster(null), null);                                   // read failed
+    assert.equal(u.refreshedRoster(undefined), null);
+    assert.equal(u.refreshedRoster({ participants: [] }), null);                   // empty: inconclusive
+    assert.equal(u.refreshedRoster({ participants: [], notMember: true }), null);  // he is not in it
+    assert.equal(u.refreshedRoster({ participants: [`${NINE}@s.whatsapp.net`] }), null);  // a roster without him
+  });
+
+  test("scrubTagged keeps a tagged nameless member's handle in the archive", () => {
+    const only = [{ phone: W90, name: h(W90) }];
+    const warn = console.warn; console.warn = () => {};
+    try {
+      const g = u.scrubTagged("120363000000000001@g.us", u.tagMembers(`led by ${h(NINE)} and ${h(W90)}`, only));
+      assert.equal(g.sent, `led by and @${W90}`);
+      assert.deepEqual(g.mentions, [W90]);
+      assert.equal(g.archived, `led by and @${h(W90)}`);
+    } finally { console.warn = warn; }
+  });
+
+  test("text with no handles is unchanged by tagMembers + scrub", () => {
+    const r = u.tagMembers("Nothing to see here.", members);
+    assert.equal(r.sent, "Nothing to see here.");
+    assert.equal(u.scrubHandles(r.sent).text, "Nothing to see here.");
   });
 });
 
@@ -2419,6 +2588,43 @@ describe("rosterHasBot / groupMembership (GEP-92)", () => {
   });
 });
 
+describe("groupMembership: his own removal (GEP-213)", () => {
+  const BOT = u.BOT_PHONE_DIGITS[0], LID = u.BOT_PHONE_DIGITS[1];
+  // What production saw after leave_group: the roster read fails (forbidden),
+  // and the payload is the gateway's cached roster, which still lists him.
+  const cachedRoster = ["40711111111", `${BOT}@s.whatsapp.net`];
+  test("remove_self with a failed roster read and a payload naming him: removed, not present", () => {
+    const r = u.groupMembership(null, cachedRoster, { action: "remove_self", participants: [`${BOT}@s.whatsapp.net`] });
+    assert.equal(r.verdict, "removed");
+    assert.equal(r.authoritative, true);
+    assert.equal(u.rosterHasBot(r.participantIds), false);
+  });
+  test("remove_self wins even over a (stale) roster that still lists him", () => {
+    assert.equal(u.groupMembership({ participants: cachedRoster }, cachedRoster, { action: "remove_self", participants: [] }).verdict, "removed");
+  });
+  test("a plain remove naming him (number or LID) is his removal too", () => {
+    assert.equal(u.groupMembership(null, cachedRoster, { action: "remove", participants: [BOT] }).verdict, "removed");
+    assert.equal(u.groupMembership(null, cachedRoster, { action: "remove", participants: [`${LID}@lid`] }).verdict, "removed");
+  });
+  test("someone else's removal changes nothing about him", () => {
+    const other = { action: "remove", participants: ["40711111111"] };
+    assert.equal(u.groupMembership({ participants: [BOT, "40722222222"] }, [], other).verdict, "present");
+    assert.equal(u.groupMembership(null, ["40711111111"], other).verdict, "inconclusive");
+  });
+  test("an add naming him is still presence; no change keeps the old rules", () => {
+    assert.equal(u.groupMembership(null, [BOT], { action: "add", participants: [BOT] }).verdict, "present");
+    assert.equal(u.groupMembership(null, [BOT], undefined).verdict, "present");
+    assert.equal(u.groupMembership(null, [BOT], null).verdict, "present");
+  });
+  test("removesBot", () => {
+    assert.equal(u.removesBot({ action: "remove_self", participants: [] }), true);
+    assert.equal(u.removesBot({ action: "leave", participants: [BOT] }), true);
+    assert.equal(u.removesBot({ action: "promote", participants: [BOT] }), false);
+    assert.equal(u.removesBot({ action: "remove", participants: ["40711111111"] }), false);
+    assert.equal(u.removesBot(undefined), false);
+  });
+});
+
 describe("extractLinks (GEP-91)", () => {
   test("newest mention first, capped at 3", () => {
     const msgs = [
@@ -2479,5 +2685,49 @@ describe("redactSecrets", () => {
     assert.equal(u.redactSecrets(null), null);
     assert.equal(u.redactSecrets("x"), "x");
     assert.deepEqual(u.redactSecrets({ a: null, b: 1 }), { a: null, b: 1 });
+  });
+});
+
+describe("postKey (GEP-135 duplicate posts)", () => {
+  test("ignores whitespace and case", () => {
+    assert.equal(u.postKey("  Bobo, când ai timp?\n\n Vorbim. "), u.postKey("bobo,   CÂND ai timp? vorbim."));
+  });
+  test("ignores the credit, in the form we write and the form a model types", () => {
+    const bare = u.postKey("Aș vrea să vorbim puțin.");
+    assert.equal(u.postKey("Aș vrea să vorbim puțin.\n\n— via @Antonio"), bare);
+    assert.equal(u.postKey("Aș vrea să vorbim puțin. - via Antonio"), bare);
+    assert.equal(u.postKey("Aș vrea să vorbim puțin. – VIA @Antonio Pop"), bare);
+  });
+  test("ignores punctuation a retype adds or drops (GEP-194)", () => {
+    const k = u.postKey("Test QA: verificare postare unică, ignorați.\n\n— via @Ana");
+    // the QA repro: no trailing period, a double space
+    assert.equal(u.postKey("Test QA: verificare postare  unică, ignorați\n\n— via @Ana"), k);
+    assert.equal(u.postKey("Test QA: verificare postare unică, ignorați!"), k);
+    assert.equal(u.postKey("Test QA: verificare postare unică, ignorați…"), k);
+    assert.equal(u.postKey("Test QA: verificare postare unică, ignorați..."), k);
+    assert.equal(u.postKey("Test QA verificare postare unică ignorați?"), k);
+  });
+  test("ignores quote styles", () => {
+    const k = u.postKey('Zice "gata" azi');
+    for (const q of ["Zice „gata” azi", "Zice “gata” azi", "Zice «gata» azi", "Zice 'gata' azi", "Zice gata azi"]) {
+      assert.equal(u.postKey(q), k, q);
+    }
+  });
+  test("punctuation-blind is not word-blind", () => {
+    assert.notEqual(u.postKey("Vin mâine."), u.postKey("Vin poimâine."));
+    assert.notEqual(u.postKey("Nu vin."), u.postKey("Vin."));
+    assert.notEqual(u.postKey("Costă 1.5 lei"), u.postKey("Costă 15 lei"));
+    assert.notEqual(u.postKey("👍"), u.postKey("👎"));
+    assert.notEqual(u.postKey("?"), u.postKey("!"));
+  });
+  test("keeps diacritics: different letters are a different text", () => {
+    assert.notEqual(u.postKey("când"), u.postKey("cand"));
+  });
+  test("different text, different key; a hex sha256, never the text", () => {
+    assert.notEqual(u.postKey("a"), u.postKey("b"));
+    assert.match(u.postKey("secret plan"), /^[0-9a-f]{64}$/);
+  });
+  test("the window is ten minutes", () => {
+    assert.equal(u.DUPLICATE_POST_WINDOW_MS, 10 * 60 * 1000);
   });
 });

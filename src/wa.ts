@@ -90,6 +90,12 @@ const sendWhatsAppDocument = async (to: String, base64: string, filename: string
     (await provider().sendWhatsAppDocument?.(to, base64, filename, mimetype, caption)) ?? false;
 const markAsRead = (messageId: string) => provider().markAsRead(messageId);
 const fetchDocument = async (mediaId: string) => provider().fetchDocument?.(mediaId) ?? null;
+// Leaving a group: wa-gateway can, whapi can't (GEP-198). The tool is offered
+// only when the active provider can, so a whapi setup keeps the "an admin can
+// remove me" answer instead of a tool that would always fail.
+const canLeaveGroups = () => typeof provider().leaveGroup === "function";
+const leaveGroup = async (groupId: string) =>
+    (await provider().leaveGroup?.(groupId)) ?? { ok: false as const, notMember: false, error: `${provider().name} cannot leave groups` };
 
 // --- Inbound ---
 
@@ -138,6 +144,7 @@ export default {
     supportsMentions,
     getGroupInfo, sendWhatsAppMessage, reactToMessage, sendWhatsAppPoll,
     sendTypingIndicator, sendWhatsAppImage, sendWhatsAppDocument, markAsRead, fetchDocument,
+    canLeaveGroups, leaveGroup,
     parseWebhook, isGatewayPayload, webhookAuthOk,
     readUrl,
 };

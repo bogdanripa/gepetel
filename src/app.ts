@@ -8,7 +8,7 @@ import m from "./mongo.js";
 import u from "./util.js";
 import tg from "./telegram.js";
 import mcp from "./mcp.js";
-import { sayAndRemember, tellCreator } from "./say.js";
+import { sayAndRemember, sayAndArchive, tellCreator } from "./say.js";
 import turns from "./turn.js";
 import reauth from "./reauth.js";
 import getToKnow from "./getToKnow.js";
@@ -33,6 +33,10 @@ import callSummary from "./callSummary.js";
 import OpenAI from "openai";
 import cron, { sendGrowthOpener } from "./cron.js";
 import googleRest from "./googleRest.js";
+import appleCal, { AppleError } from "./appleCal.js";
+import appleDav from "./appleDav.js";
+import appleStore from "./appleStore.js";
+import applePage from "./applePage.js";
 import type { WaGroupEvent, WaIncomingMessage } from "./watypes.js";
 
 // app
@@ -372,7 +376,7 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
                 const lately = await m.getRecentMessages(chatId, 12).catch(() => [] as { from: string; text: string }[]);
                 const limitMsg = await oai.generateDailyLimitMessage(
                     u.inferLanguage(members),
-                    u.inferTimezone(members),
+                    (await m.groupZoneOf(chatId)).timezone,
                     lately.filter(x => x.from !== "Gepetel").slice(-6).map(x => x.text),
                 );
                 await sayAndRemember(chatId, limitMsg.answer);
@@ -390,13 +394,21 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
     // whapi ignores it and types into the chat.
     await wa.sendTypingIndicator(chatId, messageId);
 
-    // The group's main timezone (1:1: the user's own number, which is the chatId).
-    const timezone = isGroupMessage
-        ? u.inferTimezone(u.stripBot(participants))
-        : u.inferTimezone([chatId]);
+    // The group's zone (util.groupZone: where the chat said it is, else the
+    // members' numbers — the webhook's fresh roster); 1:1: the user's own
+    // number, which is the chatId.
+    const groupZone = isGroupMessage
+        ? u.groupZone({ participants, location: ((await m.getGroupByChatId(chatId).catch(() => null)) as any)?.location })
+        : null;
+    const timezone = groupZone ? groupZone.timezone : u.inferTimezone([chatId]);
 
-    let reply: {answer: string; responseId: string; waits?: string; consumedMessages?: {from: string; text: string; timestamp?: Date}[]};
-    const {numberOfParticipants} = await m.newMessage(chatId, author, text, wa.getGroupInfo, groupName);
+    let reply: {answer: string; responseId: string; waits?: string; leftGroup?: boolean; consumedMessages?: {from: string; text: string; timestamp?: Date}[]};
+    const {numberOfParticipants, name: storedGroupName} = await m.newMessage(chatId, author, text, wa.getGroupInfo, groupName);
+    // wa-gateway sends no subject (chatName is ""), so without this every group
+    // reply was told the group has no name (GEP-240). A chatName that came with
+    // the message (whapi) still wins; the stored one is read after newMessage's
+    // refresh, so a group named since he joined is right on the next message.
+    if (isGroupMessage && !groupName) groupName = storedGroupName || groupName;
     // If they are asking about something said out loud, it becomes words before
     // the history is read — otherwise this reply sees "a voice message" and
     // says exactly that.
@@ -443,7 +455,7 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
     const stopWaiting = () => { if (ackTimer) clearTimeout(ackTimer); if (typingTimer) clearInterval(typingTimer); ackTimer = typingTimer = null; };
     try {
         if (isGroupMessage) {
-            reply = await oai.generateGroupReply(chatId, groupName || '', numberOfParticipants, history, `${author}: ${text}`, numUnsentMessages, mentioned, timezone, authorPhone, turn);
+            reply = await oai.generateGroupReply(chatId, groupName || '', numberOfParticipants, history, `${author}: ${text}`, numUnsentMessages, mentioned, groupZone!, authorPhone, turn);
         } else {
             const userGroups = await m.getGroupsByParticipant(chatId);
             // If Gepetel opened this chat himself, this is a reply inside that
@@ -487,7 +499,7 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
             ? u.inferLanguage(u.stripBot(participants))
             : u.inferLanguage([chatId]);
         if (await m.claimCreditsNotice(chatId)) {
-            await sayAndRemember(chatId, u.outOfCreditsMessage(language), { openWindow: false });
+            await sayAndRemember(chatId, u.outOfCreditsMessage(language), { openWindow: false, archiveNote: u.OUT_OF_CREDITS_NOTE });
         }
         // Deliberately no markGroupReplied: he hasn't actually said anything, and
         // opening the continuation window would just fail the same way 5 minutes on.
@@ -495,6 +507,16 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
         return;
     }
     stopWaiting();
+    // He left this group on request (leave_group, GEP-198): the goodbye has
+    // gone out and botPresent is false. Nothing more — no answer, no reaction,
+    // no reply count: any successful send here would flip botPresent back to
+    // true (say.ts confirmBotPresent) and undo the leave.
+    if (isGroupMessage && (reply.leftGroup || turn.leftGroup)) {
+        console.log(`Left ${chatId}: nothing more is sent there this turn.`);
+        await m.logInteraction({ chatId, groupName, isGroup: true, author, incoming, action: "left-group", reply: "" });
+        turns.delivered(chatId);
+        return;
+    }
     // In groups Gepetel may still decide there's nothing to add; in a 1:1 he always replies.
     if (isGroupMessage && reply.answer.toLowerCase().includes("no answer")) {
         console.log("No reply generated.");
@@ -628,14 +650,15 @@ async function handleGroupEvents(groups: WaGroupEvent[]): Promise<boolean> {
         // Authoritative roster + name + whether Gepetel is currently a member.
         let info: any = null;
         try { info = await wa.getGroupInfo(chatId); } catch (e) { console.error("getGroupInfo failed:", e); }
-        const ms = u.groupMembership(info, (group.participants || []).map((p: any) => p.id));
+        const ms = u.groupMembership(info, (group.participants || []).map((p: any) => p.id), group.change);
         const participantIds = ms.participantIds;
         const resolvedName = (info && info.name) || group.name || existing?.name || "";
 
         switch (ms.verdict) {
             case "removed":
-                // An authoritative roster without him: he was removed — remember
-                // it so the next add greets again.
+                // His own removal (remove_self, GEP-213), or an authoritative
+                // roster without him: remember it so the next add greets again
+                // and nothing scheduled is posted there.
                 if (existing) await m.setBotPresent(chatId, false);
                 console.log(`Gepetel is no longer a member of ${chatId}.`);
                 continue;
@@ -672,7 +695,7 @@ async function handleGroupEvents(groups: WaGroupEvent[]): Promise<boolean> {
                 ).catch(() => {});   // never let a notification break the greeting
             }
 
-            const reply = await oai.generateGroupGreeting(resolvedName, language, u.inferTimezone(members));
+            const reply = await oai.generateGroupGreeting(resolvedName, language, u.groupZone({ participants: participantIds, location: existing?.location }).timezone);
             await sayAndRemember(chatId, reply.answer);
             await m.markGroupReplied(chatId, reply.answer);
             await m.setBotPresent(chatId, true);
@@ -888,8 +911,11 @@ async function handleIncomingMessage(message: WaIncomingMessage) {
     // a name learned from the conversation (setMemberName); failing that, a
     // stable handle rather than nothing — an empty label makes a person
     // impossible to refer to, and a number must never reach the model.
-    const author = message.fromName
-        || (await m.getPersonName(message.from).catch(() => null))
+    // A placeholder "name" — often the person's own number (GEP-224) — counts
+    // as none.
+    const realName = (n: string | null | undefined) => (n && !u.isPlaceholderName(n)) ? n : "";
+    const author = realName(message.fromName)
+        || realName(await m.getPersonName(message.from).catch(() => null))
         || u.anonymousHandle(message.from);
 
     // Normalise before anything stores or reads this: the bot's own tag becomes
@@ -1058,6 +1084,18 @@ app.get("/c/:state", async (req, res) => {
     res.redirect(302, target);
 });
 
+// A service was just connected. The conversation goes on: what they asked
+// that needed it gets its answer now (the owner, 2026-10-16: "you connect and
+// then you stop. you should continue"). The fixed note only if that fails.
+async function carryOnAfterConnect(done: { requester: string; label: string; chatId: string; groupName: string; tools: string[] }, lang: string): Promise<void> {
+    const chat = `${done.requester}@s.whatsapp.net`;
+    const here = !done.groupName || done.chatId === chat;
+    const note = `[${done.label} is now connected${here ? " here" : ` to the group "${done.groupName}"`}. Say so in one short line, in the language of this conversation. If they asked something it was needed for, answer that now, using it — don't wait to be asked again. Look back through the whole conversation for what they wanted it FOR, even if that was days ago ("send me my calendar every morning at 8"): that request is still open, and connecting was only the first half of it — do the rest now, or say in one line what you are setting up. If nothing was pending, say in one plain sentence what it lets you do for them (e.g. "see and add to your calendar") — never tool names.]`;
+    let said = "";
+    try { said = await followUpTurn(chat, note, "after-connect"); } catch (e: any) { console.error(`after connecting ${done.label}:`, e?.message || e); }
+    if (!said) await sayAndRemember(chat, u.connectorConnectedMessage(lang, { group: done.groupName, label: done.label, tools: done.tools }));
+}
+
 // The reconnect link (reauth.ts): sent when a connection's login stopped
 // working, opened whenever they get to it. Unlike /c/, nothing is pending
 // until it is opened: the login starts here, and takes the old one's place.
@@ -1128,15 +1166,7 @@ app.get("/oauth/callback", async (req, res) => {
         // A private connection has no group name; it once read: Connected to "".
         const where = done.groupName ? `to the group "${done.groupName}"` : "to your private chat with Gepetel";
         res.send(oauthPage(true, `${done.label} is connected`, `Connected ${where}. You can close this page and go back to WhatsApp — Gepetel carries on there.`));
-        // Then the conversation goes on: what they asked that needed it gets
-        // its answer now (the owner, 2026-10-16: "you connect and then you
-        // stop. you should continue"). The fixed note only if that fails.
-        const chat = `${done.requester}@s.whatsapp.net`;
-        const here = !done.groupName || done.chatId === chat;
-        const note = `[${done.label} is now connected${here ? " here" : ` to the group "${done.groupName}"`}. Say so in one short line, in the language of this conversation. If they asked something it was needed for, answer that now, using it — don't wait to be asked again. Look back through the whole conversation for what they wanted it FOR, even if that was days ago ("send me my calendar every morning at 8"): that request is still open, and connecting was only the first half of it — do the rest now, or say in one line what you are setting up. If nothing was pending, say in one plain sentence what it lets you do for them (e.g. "see and add to your calendar") — never tool names.]`;
-        let said = "";
-        try { said = await followUpTurn(chat, note, "after-connect"); } catch (e: any) { console.error(`after connecting ${done.label}:`, e?.message || e); }
-        if (!said) await sayAndRemember(chat, u.connectorConnectedMessage(lang, { group: done.groupName, label: done.label, tools: done.tools }));
+        await carryOnAfterConnect(done, lang);
         return;
     } else {
         // A person-facing page, so 200 even on failure: Cloudflare replaces any
@@ -1554,7 +1584,7 @@ const applyPaymentExtension: express.RequestHandler = async (req, res) => {
         const groupName: string = group?.name || groupId;
         const members = u.stripBot(group?.participants || []);
         const language = u.inferLanguage(members);
-        const timezone = u.inferTimezone(members);
+        const timezone = u.groupZone(group).timezone;
 
         // Resolve the paying member's display name.
         const userLanguage = u.inferLanguage([userId]);
@@ -1562,10 +1592,15 @@ const applyPaymentExtension: express.RequestHandler = async (req, res) => {
         const memberName = (await m.getPersonName(userId)) || "Someone";
 
         // Announce in the group (don't reset messagesSinceLastSend — not a reactive reply).
-        const groupMsg = await oai.generatePaymentGroupMessage(memberName, newLimit, language, timezone);
-        await sayAndRemember(groupId, groupMsg.answer);
-        await m.recordGroupAnnouncement(groupId, groupMsg.answer);
-        await m.logInteraction({ chatId: groupId, groupName, isGroup: true, author: "", incoming: "(payment callback)", action: "replied", reply: groupMsg.answer });
+        // Not in a group he has left (GEP-209): the payer still hears it below.
+        if (await m.botLeftGroup(groupId)) {
+            console.log(`Payment for ${groupId}: he is no longer in the group — no announcement there.`);
+        } else {
+            const groupMsg = await oai.generatePaymentGroupMessage(memberName, newLimit, language, timezone);
+            await sayAndRemember(groupId, groupMsg.answer);
+            await m.recordGroupAnnouncement(groupId, groupMsg.answer);
+            await m.logInteraction({ chatId: groupId, groupName, isGroup: true, author: "", incoming: "(payment callback)", action: "replied", reply: groupMsg.answer });
+        }
 
         // Confirm to the paying user via DM, continuing their conversation thread.
         const dmGroup: any = await m.getGroupByChatId(userId);
@@ -1654,9 +1689,15 @@ app.post('/api/send', async (req, res) => {
         res.status(404).json({ error: 'group_not_found' });
         return;
     }
+    // Nor one he has left (GEP-209): the send would fail at the gateway, or
+    // land after a re-add before anyone was greeted.
+    if (group.botPresent === false) {
+        res.status(409).json({ error: 'not_in_group' });
+        return;
+    }
 
     try {
-        const ok = await sayAndRemember(groupId, text);
+        const { ok, archived } = await sayAndArchive(groupId, text);
         if (!ok) {
             res.status(502).json({ error: 'send_failed' });
             return;
@@ -1665,7 +1706,7 @@ app.post('/api/send', async (req, res) => {
         // knows Gepetel just spoke) without resetting the gossip counter or the
         // OpenAI thread — this isn't a model-generated reactive reply.
         await m.recordGroupAnnouncement(groupId, text);
-        await m.logInteraction({ chatId: groupId, groupName: group.name || "", isGroup: true, author: "(api)", incoming: "(api send)", action: "replied", reply: text });
+        await m.logInteraction({ chatId: groupId, groupName: group.name || "", isGroup: true, author: "(api)", incoming: "(api send)", action: "replied", reply: archived });
         console.log(`API send -> ${groupId}: ${text}`);
         res.json({ status: 'ok' });
     } catch (error) {
@@ -1690,6 +1731,59 @@ app.post("/google-mcp/:service", async (req, res) => {
     if (body === null) res.status(status).end(); else res.status(status).json(body);
 });
 app.get("/google-mcp/:service", (_req, res) => { res.status(405).set("Allow", "POST").end(); });
+
+// An Apple (iCloud) calendar, as an MCP server of our own (appleCal.ts). The
+// bearer is a token of ours; the Apple login it stands for never leaves here.
+app.post(appleCal.PATH, async (req, res) => {
+    const [status, body] = await appleCal.handle(String(req.get("authorization") || ""), req.body || {}, async token => {
+        const login = await appleStore.loginFor(token);
+        return login ? appleDav.icloudDav(login) : null;
+    });
+    if (body === null) res.status(status).end(); else res.status(status).json(body);
+});
+app.get(appleCal.PATH, (_req, res) => { res.status(405).set("Allow", "POST").end(); });
+
+// Where that calendar is signed in: Apple ID and an app-specific password,
+// typed on this page and nowhere else. Never cached, never logged.
+const applePageHeaders = (res: express.Response) => res.set({ "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" }).type("html");
+app.get("/apple/:state", async (req, res) => {
+    const pending = await appleStore.getPending(String(req.params.state || "")).catch(() => null);
+    if (!pending) { const w = applePage.words("English"); applePageHeaders(res).status(404).send(applePage.messagePage("English", false, w.expiredTitle, w.expired)); return; }
+    applePageHeaders(res).send(applePage.formPage(pending.language, `/apple/${pending.state}`, pending.attempts >= appleStore.MAX_ATTEMPTS ? "tooMany" : ""));
+});
+app.post("/apple/:state", express.urlencoded({ extended: false, limit: "4kb" }), async (req, res) => {
+    const state = String(req.params.state || "");
+    const pending = await appleStore.getPending(state).catch(() => null);
+    if (!pending) { const w = applePage.words("English"); applePageHeaders(res).status(404).send(applePage.messagePage("English", false, w.expiredTitle, w.expired)); return; }
+    const w = applePage.words(pending.language), action = `/apple/${pending.state}`;
+    const appleId = String(req.body?.apple_id || "").trim().slice(0, 200), raw = String(req.body?.app_password || "").slice(0, 200);
+    const again = (problem: Parameters<typeof applePage.formPage>[2]) => applePageHeaders(res).send(applePage.formPage(pending.language, action, problem, appleId));
+    if (!appleId || !raw.trim()) { again("missing"); return; }
+    // Counted before Apple is asked: this page must not be a way to try passwords.
+    if (await appleStore.countAttempt(state) > appleStore.MAX_ATTEMPTS) { again("tooMany"); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(appleId)) { again("refused"); return; }
+    if (!appleDav.looksLikeAppPassword(raw)) { again("notAppPassword"); return; }
+    let done;
+    try {
+        done = await oai.completeAppleCalendar(state, { appleId, appPassword: appleDav.normalizePassword(raw) });
+    } catch (e: any) {
+        if (e instanceof AppleError && e.status === 401) { again("refused"); return; }
+        if (String(e?.message) === "expired") { applePageHeaders(res).status(404).send(applePage.messagePage(pending.language, false, w.expiredTitle, w.expired)); return; }
+        console.error(`apple calendar sign-in for …${pending.chat_id.split("@")[0].slice(-4)}: ${String(e?.message || e).slice(0, 200)}`);
+        again("tryLater");
+        return;
+    }
+    const lang = pending.language;
+    if (!done.ok) {
+        console.error(`apple calendar: connecting for ${done.chatId} failed — ${done.reason}`);
+        await m.logInteraction({ chatId: done.chatId, groupName: done.groupName, isGroup: u.isGroupChatId(done.chatId), author: "(apple)", incoming: `(connect ${done.label} failed)`, action: "connector-failed", reply: done.reason || "" });
+        applePageHeaders(res).send(applePage.messagePage(lang, false, w.failedTitle, w.failed(done.reason || "unknown error")));
+        return;
+    }
+    await m.logInteraction({ chatId: done.chatId, groupName: done.groupName, isGroup: !!done.groupName, author: "(apple)", incoming: `(connected ${done.label})`, action: "connector", reply: "" });
+    applePageHeaders(res).send(applePage.messagePage(lang, true, w.doneTitle(done.label), w.done));
+    await carryOnAfterConnect(done, lang);
+});
 
 // Register the Express app as a Google Cloud Function (gen2) entry point.
 http("app", app);

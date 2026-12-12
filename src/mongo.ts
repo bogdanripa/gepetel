@@ -2,10 +2,12 @@ import crypto from "crypto";
 import mongoose from "mongoose";
 import wall from "./wall.js";
 import u from "./util.js";
-import type { NamedMember } from "./util.js";
+import type { NamedMember, TaggedText, GroupZone } from "./util.js";
 import fx from "./fx.js";
 import dedup from "./db/dedup.js";
 import secrets from "./secrets.js";
+import appleStore from "./appleStore.js";
+import { isAppleCalendarUrl } from "./appleCal.js";
 import tg from "./telegram.js";
 import { DB_GRACE_MS, assessDb, backoffDelay, nextDownSince, redactDbError } from "./dbHealth.js";
 
@@ -119,6 +121,19 @@ const GroupsSchema = new mongoose.Schema({
     // How this group told him to behave here: "no long dashes", "shorter",
     // "Hebrew only", "no jokes about X". Shown in every reply in this group.
     houseRules: { type: [{ text: String, at: Date, _id: false }], default: [] },
+    // Where the group is right now, when the chat said so (set_group_location,
+    // GEP-143). null = not set. Expiry is read-time (util.groupZone): an expired
+    // one stays here, ignored, until the next set overwrites it.
+    location: {
+        type: new mongoose.Schema({
+            place: String,
+            timezone: String,
+            setAt: Date,
+            until: { type: Date, default: null },
+            by: String,
+        }, { _id: false }),
+        default: null,
+    },
     // "No filter": in this group he may swear and troll (util.noFilterBlock).
     // Off unless a member switched it on, from their private chat with him.
     noFilter: { type: Boolean, default: false },
@@ -204,6 +219,10 @@ const RemindersSchema = new mongoose.Schema({
     // Taken by one run while it is being delivered (fireDueReminders), so two
     // runs a moment apart can't both send it — or both ring the phone.
     claimed_at: { type: Date, default: null },
+    // A one-off reminder in a group he is marked as having left, whose roster
+    // could not be read: the time it was first due. It is put back an hour at
+    // a time and dropped once this is more than a day ago (GEP-209).
+    held_from: { type: Date, default: null },
 });
 
 const ActionItemSchema = new mongoose.Schema({
@@ -360,7 +379,7 @@ const InteractionSchema = new mongoose.Schema({
     isGroup: { type: Boolean, default: false },
     author: { type: String, default: "" },
     incoming: { type: String, default: "" },
-    action: { type: String, default: "" },   // "replied" | "silent:<reason>" | "greeting" | "unprompted"
+    action: { type: String, default: "" },   // "replied" | "scheduled" | "reminder" | "silent:<reason>" | "greeting" | "unprompted" | …
     reply: { type: String, default: "" },
     createdAt: { type: Date, default: Date.now, expires: 60 * 60 * 24 * 14 },
 });
@@ -375,6 +394,60 @@ const ActionItem = mongoose.model("ActionItem", ActionItemSchema);
 const Memory = mongoose.model("Memory", memorySchema);
 const Poll = mongoose.model("Poll", PollSchema);
 const ScheduledTask = mongoose.model("ScheduledTask", ScheduledTaskSchema);
+
+// GEP-135: what a person had posted into a group on their own request (send now,
+// run now, a one-off), so the same text can't go in twice. Only a hash of the
+// normalised text (util.postKey) — no content. The unique index is the guard
+// itself: a second claim for a recent row fails with E11000 (see claimGroupPost).
+// The TTL is housekeeping; the window is enforced in the claim's filter.
+const groupPostSchema = new mongoose.Schema({
+    chat_id: { type: String, required: true },
+    requester: { type: String, required: true },   // phone digits
+    key: { type: String, required: true },         // sha256 of the normalised text
+    at: { type: Date, required: true },
+    source: { type: String, default: "" },         // now | run_now | one_off
+}, { collection: "group_posts" });
+groupPostSchema.index({ chat_id: 1, requester: 1, key: 1 }, { unique: true });
+groupPostSchema.index({ at: 1 }, { expireAfterSeconds: 86400 });
+const GroupPost = mongoose.models.GroupPost || mongoose.model("GroupPost", groupPostSchema);
+
+// Thrown by createScheduledTask for a one-off text due now that repeats what the
+// same person just posted there. oai.ts turns it into the ALREADY_POSTED result.
+class DuplicatePostError extends Error {
+    already_posted_at: Date;
+    constructor(at: Date) {
+        super("that exact message already went into that group for them a few minutes ago");
+        this.name = "DuplicatePostError";
+        this.already_posted_at = at;
+    }
+}
+
+// Claim the right to post this text: inserts (or refreshes an expired) row, and
+// fails with E11000 when a recent one exists — atomic, so two parallel tool
+// calls in one turn can't both post. Returns the existing row's time on refusal.
+async function claimGroupPost(chat_id: string, requester: string, key: string, now: Date, source: string): Promise<{ ok: true } | { ok: false; at: Date }> {
+    await GroupPost.init();   // the unique index IS the guard; make sure it exists
+    const cutoff = new Date(now.getTime() - u.DUPLICATE_POST_WINDOW_MS);
+    try {
+        await GroupPost.updateOne(
+            { chat_id, requester, key, at: { $lt: cutoff } },   // only an expired row may be refreshed
+            { $set: { at: now, source } },
+            { upsert: true });
+        return { ok: true };
+    } catch (e: any) {
+        if (e?.code !== 11000) throw e;
+        const row: any = await GroupPost.findOne({ chat_id, requester, key }).lean();
+        return { ok: false, at: row?.at ? new Date(row.at) : now };
+    }
+}
+
+// A recent post of this text by this person in this group, without claiming
+// anything (createScheduledTask's check; the claim happens at fire time).
+async function recentGroupPost(chat_id: string, requester: string, key: string, now: Date): Promise<Date | null> {
+    const cutoff = new Date(now.getTime() - u.DUPLICATE_POST_WINDOW_MS);
+    const row: any = await GroupPost.findOne({ chat_id, requester, key, at: { $gte: cutoff } }).lean();
+    return row?.at ? new Date(row.at) : null;
+}
 const DmQuota = mongoose.model("DmQuota", dmQuotaSchema);
 const MessageArchive = mongoose.model("MessageArchive", messageArchiveSchema);
 const Expense = mongoose.model("Expense", expenseSchema);
@@ -453,7 +526,9 @@ toolFunctions.update_reminder = async ({chat_id, reminder_id, title, due_date, i
     const reminder = await Reminder.findOne({chat_id, reminder_id});
     if (!reminder) throw new Error(`Reminder id ${reminder_id} not found`);
     if (title) reminder.title = title;
-    if (due_date) reminder.due_date = due_date;
+    // A new time starts afresh: a day's grace held on an unreadable roster
+    // (GEP-209) counts from this time, not the old one.
+    if (due_date) { reminder.due_date = due_date; (reminder as any).held_from = null; }
     if (is_individual !== undefined) reminder.is_individual = is_individual;     // can now be set to false
     if (phone_number !== undefined) reminder.phone_number = phone_number;        // only touch when provided
     if (reminder.is_individual === false) reminder.phone_number = null;          // group reminder needs no number
@@ -600,7 +675,9 @@ toolFunctions.get_poll_results = async ({chat_id, poll_id}: {chat_id: string; po
     const members = u.stripBot(group?.participants || []).map((p: any) => u.phoneDigits(p)).filter(Boolean);
     const people = await Person.find({}).lean();
     const nameOf = new Map<string, string>();
-    for (const p of people) nameOf.set(u.phoneDigits(p.phoneNumber), p.name);
+    // A placeholder "name" is often the person's own number (GEP-224): it must
+    // not reach the model, so it counts as no name.
+    for (const p of people) if (p.name && !u.isPlaceholderName(p.name)) nameOf.set(u.phoneDigits(p.phoneNumber), p.name);
 
     // One person can pick several options in a multi-select, so count distinct
     // voters rather than summing the per-option counts.
@@ -693,10 +770,13 @@ async function logInteraction(entry: { chatId: string; groupName?: string; isGro
 // `sinceMs` narrows to the last N milliseconds; omit it for everything retained.
 // Note the Interaction TTL (14 days) is the real ceiling — there is nothing older
 // to find, whatever window is asked for.
+// Ties on createdAt break on _id (GEP-238): two entries logged in the same
+// millisecond otherwise come back in either order. Interaction.create mints the
+// _id in this process, and an ObjectId's counter increases in creation order.
 async function getInteractions(chatId: string, limit = 200, sinceMs?: number | null) {
     const query: any = { chatId };
     if (sinceMs) query.createdAt = { $gte: new Date(Date.now() - sinceMs) };
-    return await Interaction.find(query).sort({ createdAt: -1 }).limit(limit).lean();
+    return await Interaction.find(query).sort({ createdAt: -1, _id: -1 }).limit(limit).lean();
 }
 
 async function setParticipants(chatId: string, participants: string[], name?: string) {
@@ -743,6 +823,10 @@ async function newMessage(chatId: string, from: string, text: string, cb: Functi
     return {
         numberOfParticipants: group.numParticipants,
         previousMessageId: group.previousMessageId,
+        // The stored name, read after the refresh above (GEP-240). wa-gateway
+        // never puts a subject on a message, so this is the only place a group
+        // reply can learn what the group is called.
+        name: group.name || "",
     };
 }
 
@@ -880,6 +964,19 @@ async function setBotPresent(chatId: string, present: boolean) {
     await Group.updateOne({ chatId }, { $set: { botPresent: present } });
 }
 
+// Has he left this group (or been removed)? True only for a group row that says
+// so; an unknown chat or a 1:1 is not "left". Everything that posts into a
+// group on its own — not in answer to a message there — asks this first
+// (GEP-209): a post nobody prompted, into a group he is no longer in, either
+// fails at the gateway or, worse, succeeds after a re-add nobody greeted yet.
+// And a send that went through flips the flag back (confirmBotPresent), so
+// asking afterwards is too late.
+async function botLeftGroup(chatId: string): Promise<boolean> {
+    if (!u.isGroupChatId(chatId)) return false;
+    const g: any = await Group.findOne({ chatId }, { botPresent: 1 }).lean();
+    return g?.botPresent === false;
+}
+
 // He is evidently in this group (a send there succeeded). Flips a stale
 // botPresent:false (or missing) back to true; on the usual row the filter
 // matches nothing, so it's one indexed read and no write. Never creates a row.
@@ -943,21 +1040,31 @@ async function setMemberName(chatId: string, label: string, name: string, selfDe
 }
 
 // Group members by number AND name — the two halves tagMembers needs to turn a
-// name in an outgoing message into a real tag. Only people known by name, and
+// name in an outgoing message into a real tag. Every member of the group,
 // never Gepetel himself.
+//
+// A member is reachable by their real name AND by their Member-xxx handle
+// (GEP-224): a reminder written while they were nameless names them by the
+// handle, and fires days after they got a name. A placeholder "name" (a phone
+// number, a lone letter) counts as no name — it would put a number in front of
+// the model, and tagMembers could not tag it anyway.
 async function getNamedMembers(chatId: string): Promise<NamedMember[]> {
     const group: any = await Group.findOne({ chatId }).lean();
     if (!group || !Array.isArray(group.participants)) return [];
     const wanted = new Set(u.stripBot(group.participants).map((p: any) => u.phoneDigits(p)));
     const people = await Person.find({}).lean();
-    const out: NamedMember[] = [];
-    const named = new Set<string>();
+    const nameOf = new Map<string, string>();
     for (const p of people) {
         const phone = u.phoneDigits(p.phoneNumber);
-        if (wanted.has(phone) && p.name) { out.push({ phone, name: p.name }); named.add(phone); }
+        if (wanted.has(phone) && p.name && !u.isPlaceholderName(p.name)) nameOf.set(phone, p.name);
     }
-    // The nameless are addressable too, by the handle their messages carry.
-    for (const phone of wanted) if (!named.has(phone)) out.push({ phone, name: u.anonymousHandle(phone) });
+    const out: NamedMember[] = [];
+    for (const phone of wanted) {
+        if (!phone) continue;
+        const handle = u.anonymousHandle(phone);
+        const name = nameOf.get(phone);
+        out.push(name ? { phone, name, aliases: [handle] } : { phone, name: handle });
+    }
     return out;
 }
 
@@ -1058,6 +1165,9 @@ async function getGroupsDueForUnprompted(minMessages = 10) {
         chatId: /@g\.us$/,
         nextUnpromptedAt: { $lte: new Date() },
         messagesSinceLastSend: { $gte: minMessages },
+        // Not a group he has left (GEP-209). Not rescheduled either: nothing is
+        // due until he is back, and the re-add greeting comes first anyway.
+        botPresent: { $ne: false },
         // A group that pushed back is skipped outright — not rescheduled here, the
         // cooldown already pushed nextUnpromptedAt past its end.
         $or: [{ unpromptedCooldownUntil: null }, { unpromptedCooldownUntil: { $lte: new Date() } }],
@@ -1209,7 +1319,7 @@ const GROWTH_MIN_DAYS = 1;            // ...and how long they must have been aro
 // GROWTH_MENTION_THRESHOLD mentions since the last — so only people still actively
 // using Gepetel are written to again, and nobody hears from him out of the blue
 // more than GROWTH_MAX_NUDGES times.
-const GROWTH_MAX_NUDGES = 4;
+export const GROWTH_MAX_NUDGES = 4;
 const GROWTH_REPEAT_DAYS = 30;
 // The brake that replaces the gates being strict: however many people qualify,
 // only this many cold hellos go out in a day. Loosening the thresholds made 16
@@ -1320,6 +1430,14 @@ async function recentSharedGroupName(phoneNumber: string): Promise<string> {
     return (await recentSharedGroup(phoneNumber)).name;
 }
 
+// Every read of the archive that feeds a conversation window or a transcript
+// sorts by createdAt and then _id, in the same direction: two messages archived
+// in the same millisecond otherwise come back in either order (GEP-181).
+// archiveMessage upserts, so the _id is minted by the server on insert, and one
+// primary's ObjectId counter increases in the order the writes arrived.
+const ARCHIVE_NEWEST_FIRST = { createdAt: -1, _id: -1 } as const;
+const ARCHIVE_OLDEST_FIRST = { createdAt: 1, _id: 1 } as const;
+
 // What has actually been said lately in the group they both sit in — so a chat
 // he opened can refer to something real ("mi-a plăcut ce-ai zis despre X")
 // instead of running on pleasantries. He is a member there: this is what any
@@ -1331,7 +1449,7 @@ async function recentSharedGroupName(phoneNumber: string): Promise<string> {
 async function recentGroupTalk(groupChatId: string, theirName: string, limit = 14): Promise<string> {
     if (!groupChatId) return "";
     const msgs: any[] = await MessageArchive.find({ chatId: groupChatId })
-        .sort({ createdAt: -1 }).limit(Math.max(1, limit)).lean();
+        .sort(ARCHIVE_NEWEST_FIRST).limit(Math.max(1, limit)).lean();
     if (!msgs.length) return "";
     const them = String(theirName || "").trim().toLowerCase();
     return msgs.reverse().map(msg => {
@@ -1445,7 +1563,7 @@ async function claimDueOutreachFollowUps(): Promise<{ phone: string; name: strin
         const sent = Number(row.outreachFollowUps || 0);
         const waitHours = OUTREACH_FOLLOWUP_HOURS[Math.min(sent, OUTREACH_FOLLOWUP_HOURS.length - 1)];
         const chatId = `${digits}@s.whatsapp.net`;
-        const last: any = await MessageArchive.findOne({ chatId }).sort({ createdAt: -1 }).lean();
+        const last: any = await MessageArchive.findOne({ chatId }).sort(ARCHIVE_NEWEST_FIRST).lean();
         const lastAt = last?.createdAt ? new Date(last.createdAt).getTime() : started;
         if (now - lastAt < waitHours * 60 * 60 * 1000) continue;
         // If they were the last to speak, the silence is his, not theirs — he
@@ -1512,7 +1630,7 @@ async function claimDueOutreachSummaries(): Promise<{ handle: string; replies: n
         const chatId = `${digits}@s.whatsapp.net`;
         const since = new Date(row.outreachStartedAt);
         const msgs: any[] = await MessageArchive.find({ chatId, createdAt: { $gte: since } })
-            .sort({ createdAt: 1 }).limit(60).lean();
+            .sort(ARCHIVE_OLDEST_FIRST).limit(60).lean();
 
         // Still going: the last thing said is recent, so leave it alone.
         const last = msgs.length ? new Date(msgs[msgs.length - 1].createdAt).getTime() : since.getTime();
@@ -1679,6 +1797,8 @@ async function getGroupsByParticipant(userChatId: string): Promise<{ name: strin
         const countries = new Set(
             members.map((p: any) => u.countryOf(p)).filter(Boolean)
         );
+        // A location the chat set beats the guess, and is as good as confirmed.
+        const z = u.groupZone(g);
         return {
             name: friendlyName(g),
             chatId: g.chatId,
@@ -1689,8 +1809,9 @@ async function getGroupsByParticipant(userChatId: string): Promise<{ name: strin
             addedAt: g.addedAt ? new Date(g.addedAt) : null,
             houseRules: (g.houseRules || []).map((r: any) => String(r?.text || "")).filter(Boolean) as string[],
             noFilter: !!g.noFilter,
-            timezone: u.inferTimezone(members),
-            timezoneConfident: countries.size === 1,
+            timezone: z.timezone,
+            timezoneConfident: z.source === "set" || countries.size === 1,
+            place: z.place,
         };
     });
 }
@@ -1963,20 +2084,26 @@ async function archiveSent(chatId: string, sentId: unknown, text: string) {
     await archiveMessage(chatId, id, "Gepetel", text);
 }
 
-// Turn "@40712345678" into "@Ana" for people we know by name.
+// Turn "@40712345678" into "@Ana" for people we know by name, and any other
+// number into the anonymous "@Member-xxx" handle.
 //
 // The gateway resolves a mention's LID to a phone number, which makes the text
 // match the roster — but a bare number in front of the model is barely more
 // readable than the LID was, and phone numbers are kept away from it everywhere
-// else (group members, poll voters). An unknown number is left alone: it is a
-// visible sign the mapping is missing, which is more useful than a placeholder.
+// else (group members, poll voters). So a number we have no name for, or an
+// unresolved LID, becomes the same handle that person's own messages carry:
+// phone numbers never reach the model. Spotting a missing LID mapping is the
+// gateway's job — it keeps the raw id in its payload (from_lid, mentions[]) —
+// not something to leave in the text the model reads (GEP-181).
 async function resolveMentionNames(text: string): Promise<string> {
     const body = String(text || "");
     const tags = [...new Set((body.match(/@\+?\d{7,20}\b/g) || []))];
     if (!tags.length) return body;
     const people = await Person.find({}).lean();
     const nameOf = new Map<string, string>();
-    for (const p of people) nameOf.set(u.phoneDigits(p.phoneNumber), p.name);
+    // A placeholder "name" is often the person's own number (GEP-224): it must
+    // not reach the model, so it counts as no name.
+    for (const p of people) if (p.name && !u.isPlaceholderName(p.name)) nameOf.set(u.phoneDigits(p.phoneNumber), p.name);
     let out = body;
     for (const tag of tags) {
         const name = nameOf.get(u.phoneDigits(tag));
@@ -1996,7 +2123,7 @@ async function resolveMentionNames(text: string): Promise<string> {
 // gaps.
 async function getRecentMessages(chatId: string, limit = 50): Promise<{ from: string; text: string; at?: Date }[]> {
     const docs: any[] = await MessageArchive.find({ chatId })
-        .sort({ createdAt: -1 }).limit(Math.max(1, limit)).lean();
+        .sort(ARCHIVE_NEWEST_FIRST).limit(Math.max(1, limit)).lean();
     const n = docs.length;
     return docs.reverse().map((d, i) => ({
         from: d.from || "",
@@ -2066,8 +2193,22 @@ async function claimDmMessage(chatId: string, now: Date = new Date()): Promise<{
 // The timezone a group's schedule should be read in, inferred from its members'
 // phone numbers (same rule the prompts already use for "what time is it there").
 async function groupTimezone(chatId: string): Promise<string> {
-    const group: any = await Group.findOne({ chatId }).lean();
-    return u.inferTimezone(u.stripBot(group?.participants || []));
+    return (await groupZoneOf(chatId)).timezone;
+}
+
+// The group's zone, the one way (util.groupZone): a live set location, else the
+// members' numbers.
+async function groupZoneOf(chatId: string, now: Date = new Date()): Promise<GroupZone> {
+    const group: any = await Group.findOne({ chatId }, { participants: 1, location: 1 }).lean();
+    return u.groupZone(group, now);
+}
+
+// Set (or, with null, clear) where the group is. Validation is the caller's
+// (oai.ts set_group_location): this writes what it is given. Clearing writes
+// null rather than $unset so a read is always null-or-object.
+async function setGroupLocation(chatId: string, loc: { place: string; timezone: string; until?: Date | null } | null, by: string = "", now: Date = new Date()): Promise<void> {
+    const location = loc ? { place: loc.place, timezone: loc.timezone, setAt: now, until: loc.until || null, by: String(by || "").replace(/\D/g, "") } : null;
+    await Group.updateOne({ chatId }, { $set: { location } });
 }
 
 // Who is asking. `admin` is the operator behind Basic auth; `requesterChatId` is
@@ -2164,6 +2305,19 @@ async function createScheduledTask(input: {
         }
     }
     const payload = u.validateTaskPayload(input.kind, input.payload);
+
+    // GEP-135: a one-off text due right now would post at once — if the same
+    // person just posted that text there, refuse it here rather than create a
+    // task that fire time would only refuse. A later one-off is created and
+    // re-checked when it fires.
+    const requester = u.phoneDigits(ctx?.requesterChatId || input.created_by || "");
+    if (input.kind === "text" && runOnDate && requester) {
+        const now = new Date();
+        if (u.isTaskDue({ hour_local: hour, run_on_date: runOnDate, timezone, active: true } as any, now)) {
+            const at = await recentGroupPost(chat_id, requester, u.postKey(payload.text), now);
+            if (at) throw new DuplicatePostError(at);
+        }
+    }
 
     const existing = await ScheduledTask.countDocuments({ chat_id });
     if (existing >= MAX_TASKS_PER_GROUP) {
@@ -2323,29 +2477,68 @@ export type ScheduledTaskDeps = {
     // Off by default, so a test double or an older gateway never sees raw numbers.
     supportsMentions?: boolean;
     // Fresh roster for a group, or null when it can't be read (wa.getGroupInfo
-    // returns null on any gateway error, including a group that is gone — so
-    // null is deliberately inconclusive, never proof of absence).
-    checkGroup: (chatId: string) => Promise<{ participants: string[]; name?: string } | null>;
+    // returns null on any gateway error, so null is deliberately inconclusive,
+    // never proof of absence). `notMember: true` is the exception: the gateway
+    // said plainly he is not in the group (GEP-217), and that is proof.
+    checkGroup: (chatId: string) => Promise<{ participants: string[]; name?: string; notMember?: boolean } | null>;
     // Operator alert for an auto-pause. Must never throw; failures are swallowed here too.
     alertPaused?: (info: { task: any; group: any; reason: string }) => Promise<any>;
 };
 
+// An outgoing group text, tagged and scrubbed (GEP-224). `members` null means
+// the gateway can't render tags: nothing is tagged, only the scrub applies.
+//
+// When a Member-xxx handle survives tagging, the roster is read once more
+// (`refresh`, i.e. wa.getGroupInfo) and the text re-tagged: the handle may
+// belong to someone who joined after the roster was last stored. At most once
+// per send; a failed or doubtful read goes straight on to the scrub, so a send
+// is never held up or refused over it.
+async function tagForGroup(
+    chatId: string,
+    text: string,
+    members: NamedMember[] | null,
+    refresh?: (chatId: string) => Promise<{ participants?: unknown[]; name?: string; notMember?: boolean } | null>,
+): Promise<TaggedText> {
+    if (!members) return u.scrubTagged(chatId, { sent: text, mentions: [], archived: text });
+    let tagged = u.tagMembers(text, members);
+    if (refresh && u.isGroupChatId(chatId) && u.untaggedHandles(tagged.sent).length) {
+        try {
+            const info = await refresh(chatId);
+            const roster = u.refreshedRoster(info);
+            if (roster) {
+                await setParticipants(chatId, roster, info?.name || undefined);
+                tagged = u.tagMembers(text, await getNamedMembers(chatId));
+            }
+        } catch (e) {
+            console.error(`[handles] ${chatId} roster refresh failed:`, (e as any)?.message || e);
+        }
+    }
+    return u.scrubTagged(chatId, tagged);
+}
+
 // Post one scheduled task into its group. Shared by the cron and the "run it
 // now" admin action, so both behave identically — including the silence rules
 // described on fireDueScheduledTasks below.
-async function deliverScheduledTask(t: any, deps: ScheduledTaskDeps): Promise<{ sent: boolean; reason?: string; text?: string }> {
+//
+// opts.requested: the post is on a person's request (send now, run now). With a
+// one-off fired by the cron (t.run_on_date), that is when the duplicate guard
+// (GEP-135) applies to a text post; a recurring fire is never checked.
+// opts.now exists so tests can move time.
+async function deliverScheduledTask(t: any, deps: ScheduledTaskDeps, opts: { requested?: boolean; now?: Date } = {}): Promise<{ sent: boolean; reason?: string; text?: string; already_posted_at?: Date }> {
+    const now = opts.now || new Date();
     let group: any = await Group.findOne({ chatId: t.chat_id }).lean();
     if (!group || group.botPresent === false) {
         // The cached flag is only as good as the last webhook, and a transient
         // gateway hiccup once paused every task at once. Ask again before pausing.
         let info: any = null;
         try { info = await deps.checkGroup(t.chat_id); } catch (e) { info = null; }
-        if (!info || !Array.isArray(info.participants) || info.participants.length === 0) {
+        const notMember = info?.notMember === true;
+        if (!notMember && (!info || !Array.isArray(info.participants) || info.participants.length === 0)) {
             // Couldn't read the roster (error, timeout, empty): inconclusive. Leave
             // the task active and let the next tick retry.
             return { sent: false, reason: "group-check-failed" };
         }
-        const botIn = u.rosterHasBot(info.participants);
+        const botIn = !notMember && u.rosterHasBot(info.participants);
         if (botIn) {
             // Self-heal: we are in the group after all.
             await setBotPresent(t.chat_id, true);
@@ -2368,6 +2561,7 @@ async function deliverScheduledTask(t: any, deps: ScheduledTaskDeps): Promise<{ 
 
     let sentText = "";
     let sentId: any = null;
+    let claimedKey = "";
     if (t.kind === "poll") {
         const question = u.attributeToScheduler("poll", t.payload.question, via);
         const waMessageId = await deps.sendPoll(
@@ -2396,6 +2590,27 @@ async function deliverScheduledTask(t: any, deps: ScheduledTaskDeps): Promise<{ 
             // Nothing worth sending (e.g. no news found today). Not an error.
             return { sent: false, reason: "nothing-to-send" };
         }
+        // The same text, by the same person, into the same group, twice within
+        // minutes is refused — in code, whatever the model decides (GEP-135:
+        // "resend it without the via" posted it again, credit and all). Claimed
+        // here, after every early return, so a check that bails leaves no claim.
+        const requester = u.phoneDigits(t.created_by);
+        const guarded = t.kind === "text" && !!requester && (!!opts.requested || !!t.run_on_date);
+        const source = opts.requested ? (t._id ? "run_now" : "now") : "one_off";
+        if (guarded) {
+            const key = u.postKey(text);
+            const claim = await claimGroupPost(t.chat_id, requester, key, now, source);
+            if (!claim.ok) {
+                console.log(`[post] …${requester.slice(-4)} ${source} held: duplicate`);
+                // A one-off the cron fired has nothing left to do: retire it like a
+                // sent one (its last_fired_at claim stays, so it never fires).
+                if (!opts.requested && t.run_on_date && t._id) {
+                    await ScheduledTask.updateOne({ _id: t._id }, { $set: { active: false } });
+                }
+                return { sent: false, reason: "duplicate", already_posted_at: claim.at };
+            }
+            claimedKey = key;
+        }
         // The "— via" credit goes to the NUMBER of whoever asked, never to a name
         // looked up afterwards: crediting "@George" and then tagging by name once
         // pinged a different George. With a real tag available, the credit is
@@ -2408,11 +2623,20 @@ async function deliverScheduledTask(t: any, deps: ScheduledTaskDeps): Promise<{ 
         const body = u.attributeToScheduler(t.kind, text, creditByNumber ? viaPhone : via);
         // Anyone named in the text becomes a real tag where the gateway renders
         // them; the archived copy keeps full names.
-        const tagged = deps.supportsMentions
-            ? u.tagMembers(body, members)
-            : { sent: body, mentions: [], archived: body };
-        sentId = await deps.sendMessage(t.chat_id, tagged.sent, tagged.mentions);
-        if (!sentId) throw new Error("send failed");
+        // Then no Member-xxx handle left over reaches the group (GEP-224).
+        // A handle nobody in the stored roster owns gets one fresh roster read
+        // before it is scrubbed (tagForGroup).
+        const tagged = await tagForGroup(t.chat_id, body, deps.supportsMentions ? members : null, deps.checkGroup);
+        try {
+            sentId = await deps.sendMessage(t.chat_id, tagged.sent, tagged.mentions);
+            if (!sentId) throw new Error("send failed");
+        } catch (e) {
+            // Nothing went out, so the claim must not block a retry.
+            if (claimedKey) {
+                await GroupPost.deleteOne({ chat_id: t.chat_id, requester: u.phoneDigits(t.created_by), key: claimedKey, at: now }).catch(() => {});
+            }
+            throw e;
+        }
         sentText = tagged.archived;
     }
 
@@ -2474,7 +2698,7 @@ async function groupMessagesSince(chatId: string, since: Date, requesterChatId: 
         throw new Error("they're not a member of that group, so its messages aren't theirs to read");
     }
     const docs: any[] = await MessageArchive.find({ chatId: chat_id, createdAt: { $gte: since } })
-        .sort({ createdAt: 1 }).limit(2000).lean();
+        .sort(ARCHIVE_OLDEST_FIRST).limit(2000).lean();
     return {
         group_name: group.name || "",
         messages: docs.map(d => ({ from: d.from || "", text: String(d.text || "").slice(0, 1500), at: new Date(d.createdAt) })),
@@ -2602,7 +2826,7 @@ async function addMcpConnector(
     await assertConnectorChatAccess(chatId, ctx);
     // Signed in again from a reconnect link: the old one goes, whatever state
     // it is in, and this one takes its name — never a second "Gmail (2)".
-    if (input.replaces) await McpConnector.deleteOne({ chat_id: chatId, connector_id: String(input.replaces) });
+    if (input.replaces) await dropConnector({ chat_id: chatId, connector_id: String(input.replaces) });
     const label = String(input.label || "").trim().slice(0, 80);
     if (!label) throw new Error("the connector needs a name — what do people call this service?");
     const server_url = String(input.server_url || "").trim();
@@ -2622,7 +2846,7 @@ async function addMcpConnector(
     let name = label;
     const clash: any = await McpConnector.findOne({ chat_id: chatId, active: true, server_label }).lean();
     if (clash && (!u.isPrivateChatId(chatId) || clash.needs_reconnect)) {
-        await McpConnector.deleteOne({ _id: clash._id });
+        await dropConnector({ _id: clash._id });
     } else if (clash) {
         const taken = new Set((await McpConnector.find({ chat_id: chatId, active: true }).lean()).map((c: any) => c.server_label));
         for (let n = 2; taken.has(server_label); n++) { name = `${label} (${n})`; server_label = u.mcpServerLabel(name); }
@@ -2729,11 +2953,29 @@ async function listMcpConnectors(chatId: string, ctx: TaskContext) {
 
 // Anyone in the group can disconnect a service — the same people who could add
 // it. A non-member gets the same "not found" as a missing id.
+/**
+ * Delete one connector row. An Apple calendar keeps its login somewhere else
+ * (appleStore.ts), found only by the token this row holds: it goes with the
+ * row, so a connection someone removed leaves no password behind.
+ */
+async function dropConnector(filter: Record<string, any>): Promise<void> {
+    const c: any = await McpConnector.findOneAndDelete(filter).lean();
+    if (!c || c.auth_kind === "oauth" || c.auth_kind === "device") return;
+    try {
+        const url = c.server_url || String(secrets.open(c.server_url_sealed) || "");
+        if (!isAppleCalendarUrl(url)) return;
+        const auth = String(((secrets.open(c.headers_sealed) || {}) as any).Authorization || "");
+        await appleStore.forgetLogin(auth.replace(/^Bearer\s+/i, "").trim());
+    } catch (e: any) {
+        console.error(`forgetting the login of ${c.label}: ${e?.message || e}`);
+    }
+}
+
 async function removeMcpConnector(connectorId: string, ctx: TaskContext) {
     const c: any = await McpConnector.findOne({ connector_id: String(connectorId || "").trim() }).lean();
     if (!c) throw new Error("no connected service with that id");
     await assertConnectorChatAccess(c.chat_id, ctx).catch(() => { throw new Error("no connected service with that id"); });
-    await McpConnector.deleteOne({ _id: c._id });
+    await dropConnector({ _id: c._id });
     // A computer is not just a row in this table: it also holds a token that
     // still opens a socket. Disconnecting here has to revoke that too, or the
     // person has unpaired something that is still connected.
@@ -2933,7 +3175,8 @@ async function sendMessageNow(
     payload: { text: string },
     deps: ScheduledTaskDeps,
     ctx: TaskContext,
-    createdByName = ""
+    createdByName = "",
+    now: Date = new Date()
 ) {
     await assertGroupAccess(chatId, ctx);
     return await deliverScheduledTask({
@@ -2943,15 +3186,17 @@ async function sendMessageNow(
         created_by: ctx?.requesterChatId || "",
         created_by_name: createdByName,
         // No _id and no run_on_date: nothing is stored, nothing to retire.
-    }, deps);
+    }, deps, { requested: true, now });
 }
 
 // Post a task immediately, ignoring its schedule. Used by the admin "run now"
 // button to test a task without waiting for its hour. Deliberately does NOT set
 // last_fired_at, so a manual test never eats the day's real slot.
-async function runScheduledTaskNow(taskId: string, deps: ScheduledTaskDeps, ctx: TaskContext) {
+async function runScheduledTaskNow(taskId: string, deps: ScheduledTaskDeps, ctx: TaskContext, now: Date = new Date()) {
     const task = await getScheduledTask(taskId, ctx);
-    return await deliverScheduledTask(task.toObject(), deps);
+    // A person's request, so a text task is held to the duplicate guard —
+    // recurring or not (GEP-135).
+    return await deliverScheduledTask(task.toObject(), deps, { requested: true, now });
 }
 
 // Fire every scheduled task that is due right now.
@@ -2992,7 +3237,9 @@ async function fireDueScheduledTasks(deps: ScheduledTaskDeps, now: Date = new Da
         };
 
         try {
-            const outcome = await deliverScheduledTask(t, deps);
+            // Not "requested": a one-off is still checked (via run_on_date), a
+            // recurring fire never is.
+            const outcome = await deliverScheduledTask(t, deps, { now });
             if (outcome.sent) fired++; else skipped++;
         } catch (err: any) {
             console.error(`Scheduled task ${t.task_id} failed:`, err?.message || err);
@@ -3046,7 +3293,51 @@ async function alertMissedTasks(candidates: any[], now: Date): Promise<number> {
 // A reminder is only deleted once it has been delivered successfully, so a
 // failed send is retried on the next run instead of being silently dropped.
 const REMINDER_CLAIM_MS = 2 * 60_000;
-async function fireDueReminders(sendFn: (to: string, message: string) => Promise<any>, callFn?: (chatId: string, what: string) => Promise<any>) {
+// A one-off group reminder held on an unreadable roster (GEP-209): asked about
+// again this often, and given up on this long after it was first due.
+const REMINDER_HOLD_RETRY_MS = 60 * 60_000;
+const REMINDER_HOLD_MAX_MS = 24 * 60 * 60_000;
+// A recurring reminder's next occurrence after now.
+function nextFutureOccurrence(from: Date, recurrence: string): Date {
+    let next = u.nextOccurrence(from, recurrence as any);
+    const now = new Date();
+    while (next <= now) next = u.nextOccurrence(next, recurrence as any);
+    return next;
+}
+// Is he really out of a group the flag says he left? true: the roster says so
+// (or there is no way to ask, and the flag stands). false: the roster has him,
+// and the flag is corrected. null: the roster could not be read — nothing is
+// sent, and the caller decides how long to keep asking. A null or empty roster is inconclusive, never proof of absence
+// (the same rule deliverScheduledTask follows) — unless the gateway said plainly
+// he is not a member (`notMember`, GEP-217), which is.
+async function confirmedGone(chatId: string, checkGroup?: (chatId: string) => Promise<{ participants: string[]; notMember?: boolean } | null>): Promise<boolean | null> {
+    if (!checkGroup) return true;
+    let info: any = null;
+    try { info = await checkGroup(chatId); } catch { info = null; }
+    if (info?.notMember === true) return true;
+    if (!info || !Array.isArray(info.participants) || info.participants.length === 0) return null;
+    if (u.rosterHasBot(info.participants)) { await setBotPresent(chatId, true); return false; }
+    return true;
+}
+
+// The group's name for a reminder's log entry; "" when it is not a group or the
+// lookup fails. Never throws: a throw in fireDueReminders' success branch would
+// skip the delete/re-arm and the reminder would go out again a minute later.
+async function reminderGroupName(chatId: string): Promise<string> {
+    if (!u.isGroupChatId(chatId)) return "";
+    try { return (await Group.findOne({ chatId }, { name: 1 }).lean() as any)?.name || ""; }
+    catch { return ""; }
+}
+async function fireDueReminders(
+    // Returns whether it went out — or { ok, archived } (say.sayAndArchive),
+    // and then `archived` is what the interaction log records (GEP-233).
+    sendFn: (to: string, message: string) => Promise<any>,
+    callFn?: (chatId: string, what: string) => Promise<any>,
+    // Fresh roster for a group, or null when it can't be read — the same
+    // contract as ScheduledTaskDeps.checkGroup. Without it the cached
+    // botPresent flag is taken at its word.
+    checkGroup?: (chatId: string) => Promise<{ participants: string[]; notMember?: boolean } | null>,
+) {
     const due = await Reminder.find({ due_date: { $lte: new Date() } }).sort({ due_date: 1 }).limit(100);
     let fired = 0;
     for (const reminder of due) {
@@ -3066,8 +3357,78 @@ async function fireDueReminders(sendFn: (to: string, message: string) => Promise
             { _id: reminder._id, due_date: reminder.due_date, $or: [{ claimed_at: null }, { claimed_at: { $lt: new Date(Date.now() - REMINDER_CLAIM_MS) } }] },
             { $set: { claimed_at: new Date() } });
         if (!mine) continue;
-        const ok = await sendFn(to, `⏰ Reminder: ${reminder.title}`);
+        // A reminder for the whole group, in a group he has left (GEP-209): not
+        // posted. The flag is re-checked against the roster first, as a
+        // scheduled task does, because what happens next is not undone.
+        if (to === reminder.chat_id && await botLeftGroup(to)) {
+            const gone = await confirmedGone(to, checkGroup);
+            if (gone === null) {
+                // Inconclusive — and after a real leave that is the usual
+                // answer: wa-gateway drops a group's cached roster when he is
+                // removed, so the lookup fails from then on. Nothing is sent,
+                // and the row never stays due: left due, it would come back
+                // every time its claim lapsed and sit at the head of the
+                // capped queue, where enough of them starve every other
+                // reminder, private ones included.
+                if (reminder.recurrence) {
+                    // The next firing asks again.
+                    const next = nextFutureOccurrence(reminder.due_date, reminder.recurrence);
+                    await Reminder.updateOne({ _id: reminder._id }, { $set: { due_date: next, claimed_at: null } });
+                    console.log(`Reminder ${reminder._id}: ${to} is marked as left and the roster could not be read — not sent, moved to its next time.`);
+                } else {
+                    const original = (reminder as any).held_from || reminder.due_date;
+                    if (Date.now() - original.getTime() > REMINDER_HOLD_MAX_MS) {
+                        await reminder.deleteOne();
+                        console.log(`Reminder ${reminder._id}: ${to} is marked as left and the roster has not been readable for a day — dropped.`);
+                    } else {
+                        await Reminder.updateOne({ _id: reminder._id },
+                            { $set: { due_date: new Date(Date.now() + REMINDER_HOLD_RETRY_MS), held_from: original, claimed_at: null } });
+                        console.log(`Reminder ${reminder._id}: ${to} is marked as left and the roster could not be read — not sent, asked again in an hour.`);
+                    }
+                }
+                continue;
+            }
+            if (gone) {
+                // Not kept for a re-add: by then it is stale. A recurring one
+                // moves on to its next time, so it carries on if he is added back.
+                if (reminder.recurrence) {
+                    const next = nextFutureOccurrence(reminder.due_date, reminder.recurrence);
+                    await Reminder.updateOne({ _id: reminder._id }, { $set: { due_date: next, claimed_at: null } });
+                } else {
+                    await reminder.deleteOne();
+                }
+                console.log(`Reminder ${reminder._id}: not sent, he is no longer in ${to} (${reminder.recurrence ? "moved to its next time" : "dropped"}).`);
+                continue;
+            }
+            // He is in it after all: the flag was stale, and is now put right.
+        }
+        const text = `⏰ Reminder: ${reminder.title}`;
+        const res = await sendFn(to, text);
+        const ok = res && typeof res === "object" ? !!res.ok : !!res;
+        // The log records what went out, not `text`: tagging and scrubbing
+        // happen inside the send (say.sayAndArchive → tagForGroup), so a title
+        // written with a Member-xxx handle is logged as @<Real Name>, or with
+        // the handle gone — never as the handle, which would read the same
+        // whether it leaked or not (GEP-233).
+        const sentText = res && typeof res === "object" && typeof res.archived === "string" ? res.archived : text;
         if (ok) {
+            // Into the interaction log like any other message he sent (GEP-136).
+            // First, before the call, so a slow call cannot delay the entry; the
+            // claim above already makes this once per firing. The phone number
+            // stays out of it: "sent privately" is decided by the same condition
+            // that chose `to`, and " + call" means a call was attempted, not that
+            // it connected. Neither the helper nor logInteraction can throw, so
+            // this can never skip the delete/re-arm below (that would resend).
+            await logInteraction({
+                chatId: reminder.chat_id,
+                groupName: await reminderGroupName(reminder.chat_id),
+                isGroup: u.isGroupChatId(reminder.chat_id),
+                author: "(reminder)",
+                incoming: (reminder.is_individual && reminder.phone_number ? "(reminder, sent privately)" : "(reminder)")
+                    + (reminder.by_call && callFn ? " + call" : ""),
+                action: "reminder",
+                reply: sentText,
+            });
             // One they asked to be phoned for. After the written one, so it is
             // there whether or not the phone is picked up; and only on its way
             // out, never again on a retry.
@@ -3080,9 +3441,12 @@ async function fireDueReminders(sendFn: (to: string, message: string) => Promise
                 let next = u.nextOccurrence(reminder.due_date, reminder.recurrence as any);
                 const now = new Date();
                 while (next <= now) next = u.nextOccurrence(next, reminder.recurrence as any);
-                reminder.due_date = next;
-                reminder.claimed_at = null;
-                await reminder.save();
+                // One write, straight to the row: the claim was set by the
+                // findOneAndUpdate above, not on this document, whose copy of
+                // claimed_at is still null — so `reminder.claimed_at = null;
+                // save()` is no change to Mongoose and the claim would stay
+                // (GEP-177).
+                await Reminder.updateOne({ _id: reminder._id }, { $set: { due_date: next, claimed_at: null } });
             } else {
                 await reminder.deleteOne();
             }
@@ -3246,7 +3610,7 @@ async function claimDueFollowUps(now = new Date()): Promise<DueFollowUp[]> {
         const previous: any = await FollowUp.findOne({ chat_id: chatId, sent_at: { $ne: null }, answered: false }).lean();
         if (previous) { await FollowUp.deleteOne({ _id: row._id }); continue; }
 
-        const last: any = await MessageArchive.findOne({ chatId }).sort({ createdAt: -1 }).lean();
+        const last: any = await MessageArchive.findOne({ chatId }).sort(ARCHIVE_NEWEST_FIRST).lean();
         const lastAt = last?.createdAt ? new Date(last.createdAt).getTime() : 0;
         const quiet = now.getTime() - lastAt;
         // Mid-conversation, or right after something of his: not the moment.
@@ -3261,7 +3625,7 @@ async function claimDueFollowUps(now = new Date()): Promise<DueFollowUp[]> {
         const person: any = await Person.findOne({ phoneNumber: digits }).lean();
         // The language they actually write in, not the one their phone's country
         // code implies. A Dutch number writing English got answered in Dutch.
-        const theirs: any[] = await MessageArchive.find({ chatId, from: { $ne: "Gepetel" } }).sort({ createdAt: -1 }).limit(6).lean();
+        const theirs: any[] = await MessageArchive.find({ chatId, from: { $ne: "Gepetel" } }).sort(ARCHIVE_NEWEST_FIRST).limit(6).lean();
         const language = u.conversationLanguage(theirs.map(x => String(x.text || "")), chatId);
         // What happened between deciding to come back and coming back. Without
         // it the question is written from the moment it was thought of: "did you
@@ -3269,7 +3633,7 @@ async function claimDueFollowUps(now = new Date()): Promise<DueFollowUp[]> {
         // an afternoon IN that group with the person he was asking (2026-11-19).
         const setAt = row.created_at ? new Date(row.created_at) : null;
         const after: any[] = setAt
-            ? await MessageArchive.find({ chatId, createdAt: { $gt: setAt } }).sort({ createdAt: 1 }).limit(40).lean()
+            ? await MessageArchive.find({ chatId, createdAt: { $gt: setAt } }).sort(ARCHIVE_OLDEST_FIRST).limit(40).lean()
             : [];
         const since = after.map(x => `${x.from === "Gepetel" ? "Gepetel" : "them"}: ${String(x.text || "").replace(/\s+/g, " ").slice(0, 300)}`);
         const facts: string[] = [];
@@ -3372,7 +3736,7 @@ async function claimDueCapabilityNudges(
         if (already.some(r => now.getTime() - new Date(r.sent_at).getTime() < CAPABILITY_NUDGE_COOLDOWN_MS)) continue;
 
         // Mid-conversation, or right after something of his: not the moment.
-        const last: any = await MessageArchive.findOne({ chatId }).sort({ createdAt: -1 }).lean();
+        const last: any = await MessageArchive.findOne({ chatId }).sort(ARCHIVE_NEWEST_FIRST).lean();
         const lastAt = last?.createdAt ? new Date(last.createdAt).getTime() : 0;
         const quiet = now.getTime() - lastAt;
         if (lastAt && quiet < FOLLOW_UP_QUIET_MS) continue;
@@ -3383,7 +3747,7 @@ async function claimDueCapabilityNudges(
             chatId,
             from: { $ne: "Gepetel" },
             createdAt: { $gte: new Date(now.getTime() - CAPABILITY_EVIDENCE_WINDOW_MS) },
-        }).sort({ createdAt: -1 }).limit(200).lean();
+        }).sort(ARCHIVE_NEWEST_FIRST).limit(200).lean();
         if (theirs.length < CAPABILITY_MIN_THEIR_MESSAGES) continue;
 
         const connectors: any[] = await McpConnector.find({ chat_id: chatId, active: true }).lean();
@@ -3462,6 +3826,7 @@ export default {
     markMessageProcessed: dedup.markMessageProcessed,
     markMessageDone: dedup.markMessageDone,
     TAKEOVER_AFTER_MS: dedup.TAKEOVER_AFTER_MS,
+    GROWTH_MAX_NUDGES,
     toolFunctions,
     updatePeople,
     cachedFirstName,
@@ -3504,8 +3869,9 @@ export default {
     getMcpConnectorsForGroup,
     updateMcpOAuthTokens,
     setMcpNeedsReconnect,
+    assertConnectorChatAccess,
     setGroupNoFilter,
-    groupsHeIsIn, claimNameDay, releaseNameDay,
+    groupsHeIsIn, groupZoneOf, setGroupLocation, claimNameDay, releaseNameDay,
     mcpConnectorForReauth, claimReauthAsk, releaseReauthAsk, mcpReconnectToken, mcpConnectorByReconnectToken,
     startMcpOAuth,
     pendingAuthorizeUrl,
@@ -3517,6 +3883,7 @@ export default {
     mcpOAuthDone,
     fireDueScheduledTasks,
     runScheduledTaskNow,
+    DuplicatePostError,
     listScheduledTasks,
     getScheduledTask,
     updateScheduledTask,
@@ -3529,9 +3896,11 @@ export default {
     getCachedMessages,
     getKnownMembers,
     getNamedMembers,
+    tagForGroup,
     setMemberName,
     setBotPresent,
     confirmBotPresent,
+    botLeftGroup,
     setLastImage,
     getLastImage,
     rememberVoiceNote,

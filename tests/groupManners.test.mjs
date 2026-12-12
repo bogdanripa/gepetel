@@ -70,11 +70,14 @@ test("he is told what he can have seen, and since when", () => {
 test("he is told how many replies he has left, because he does have a counter", () => {
   const now = new Date("2026-11-18T14:03:00Z");
   const s = u.groupStanding({ addedAt: new Date("2026-11-18T12:52:00Z"), dailyReplyCount: 17, dailyReplyLimit: 20, dailyResetDate: "2026-11-18" }, now);
-  assert.match(s, /Replies left today in this group: 3 of 20/);
+  assert.match(s, /Replies you still have LEFT today in this group: 3 \(your daily limit is 20/);
+  assert.match(s, /the answer is 3 — what remains, not what you have used/);
+  // "3 of 20" was read as 3 used and answered as 17 (GEP-184): no used count to repeat.
+  assert.doesNotMatch(s, /\b17\b|3 of 20/);
   assert.match(s, /real counter/);
   assert.match(s, /nearly out/);
   // Yesterday's count is not today's.
-  assert.match(u.groupStanding({ dailyReplyCount: 20, dailyReplyLimit: 20, dailyResetDate: "2026-11-17" }, now), /left today in this group: 20 of 20/);
+  assert.match(u.groupStanding({ dailyReplyCount: 20, dailyReplyLimit: 20, dailyResetDate: "2026-11-17" }, now), /LEFT today in this group: 20 \(your daily limit is 20/);
   assert.doesNotMatch(u.groupStanding({ dailyReplyCount: 2, dailyReplyLimit: 20, dailyResetDate: "2026-11-18" }, now), /nearly out/);
 });
 
@@ -107,4 +110,20 @@ test("the greeting says what he is, and leaves a group's own dark joke alone", (
 test("the voice does not decide the language", () => {
   assert.match(prompts.loadPrompt("voice"), /NOTHING about which language to write in/);
   assert.match(prompts.loadPrompt("daily-limit", { language: "Hebrew" }), /language of the group's last lines/);
+});
+
+// GEP-144: asked to phone and book, he improvised "nothing is connected here, my
+// boss sold the feature". The errand lives in a 1:1, so the group is told where.
+const outbound = (await import("../dist/voiceOutbound.js")).default;
+test("a group asked to phone a business is pointed to the private chat, or told plainly calls are off", () => {
+  const on = outbound.groupCallsLine(true), off = outbound.groupCallsLine(false);
+  assert.match(on, /private chat/);
+  assert.match(on, /Never say you have no phone, can't call, or that nothing is connected/);
+  assert.doesNotMatch(off, /private chat/, "with calls off there is nothing to send them to");
+  assert.match(off, /You can't phone places/);
+  assert.match(off, /nothing about what is or isn't connected/);
+  const g = prompts.loadPrompt("group-reply", { groupname: "x", numberofparticipants: "3", pollvotes: "", businesscalls: on });
+  assert.ok(g.includes(on) && !g.includes("{{businesscalls}}"));
+  assert.match(g, /Never a joke at the expense of the person who built you or of whoever added you/);
+  assert.match(g, /A limitation is said plainly, in one line, about you/);
 });

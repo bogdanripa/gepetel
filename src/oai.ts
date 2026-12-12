@@ -6,11 +6,15 @@ import m from "./mongo.js";
 import wa from "./wa.js";
 import gmailFiles from "./gmailFiles.js";
 import googleRest from "./googleRest.js";
+import appleCal from "./appleCal.js";
+import appleDav, { type AppleLogin } from "./appleDav.js";
+import appleStore from "./appleStore.js";
 import memory from "./memory.js";
 import contacts from "./contacts.js";
 import wall from "./wall.js";
 import p from "./prompts.js";
 import u from "./util.js";
+import type { GroupZone } from "./util.js";
 import mcp from "./mcp.js";
 import say from "./say.js";
 import turns from "./turn.js";
@@ -32,6 +36,8 @@ import outbound from "./voiceOutbound.js";
 import voice from "./voice.js";
 import { setReminderList, listAsks, type SkippedNowItem } from "./reminderList.js";
 import vm from "./voiceMinutes.js";
+import { PLACE_ANSWER_RULE, cleanQuestion, withAnswerLine } from "./placeAnswer.js";
+import { leaveOnRequest } from "./leaveGroup.js";
 
 const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -113,6 +119,12 @@ function createFor(turn: import("./turn.js").Turn | null) {
 }
 
 const cleanUpAnswer = u.cleanUpAnswer;
+
+// GEP-135: what every posting tool hands back when the code refused a repeat of
+// a message already in the group. Never reads as success — the model posted
+// nothing, and must say so instead of posting the same text again.
+const ALREADY_POSTED = { sent: false, already_posted: true,
+  reason: "Not posted again: this exact message already went into that group for them a few minutes ago, signed with their name. Nothing new was sent. Tell them in one line that it's already in the group and can't be edited, unsent or unsigned; if they want to correct it, offer to post a DIFFERENT follow-up line, only if they say so. Never post the same text again." };
 
 // When Gepetel wakes up after staying quiet, how many of the messages it observed
 // while silent get pulled into the OpenAI conversation. Bounds token cost/context
@@ -337,16 +349,18 @@ const STOP_OUTREACH_TOOL: any = {
  * is asleep or running an agent too old to fetch, read_url is back.
  */
 // get_place_info, in a 1:1 and in a group: the same call, worded for each.
+// GEP-138: both descriptions end with the same rule for `question` and its Answer line.
 function placeInfoTool(description: string): any {
   return {
     type: "function",
     name: "get_place_info",
-    description,
+    description: `${description} ${PLACE_ANSWER_RULE}`,
     parameters: {
       type: "object",
       properties: {
         name: { type: "string", description: "The name of the place." },
-        location: { type: "string", description: "Optional city/area to disambiguate." }
+        location: { type: "string", description: "Optional city/area to disambiguate." },
+        question: { type: "string", description: "What the user needs to know about this place, in their terms, as a short question: \"do they do takeaway pizza?\", \"open Sunday evening?\", \"kids' menu?\". Pass it whenever they need something specific from the place." }
       },
       required: ["name"],
       additionalProperties: false
@@ -667,7 +681,7 @@ const SCHEDULE_TOOLS: any[] = [
   {
     type: "function",
     name: "create_scheduled_task",
-    description: "Set up something to be posted into one of this person's groups on a repeating schedule. Only use when they ask for it.",
+    description: "Set up something to be posted into one of this person's groups on a repeating schedule. Only use when they ask for it. Their name is added as `— via <name>` and can't be removed; tell them before posting. A message already posted can't be changed — never re-post it.",
     parameters: {
       type: "object",
       properties: {
@@ -704,7 +718,7 @@ const SCHEDULE_TOOLS: any[] = [
         question: { type: "string", description: "poll only: the poll question." },
         options: { type: "array", items: { type: "string" }, description: "poll only: 2-12 distinct answers." },
         allow_multiple: { type: "boolean", description: "poll only: true if people may pick several answers, false if only one. Ask them which they want — never assume." },
-        text: { type: "string", description: "text only: the exact message to post each time." },
+        text: { type: "string", description: "text only: the exact message to post each time. Do not sign it: their name is added as `— via <name>` and can't be removed — tell them before posting." },
         instruction: {
           type: "string",
           description: "generated only: what to write each time, in your own words, self-contained — it is read fresh with no memory of this chat. E.g. 'Post a short made-up joke about cats' or 'Check what is new in Formula 1 in the last day or two and mention it casually'. Describe the SUBJECT only; tone, length and language are already handled."
@@ -739,12 +753,12 @@ const SCHEDULE_TOOLS: any[] = [
   {
     type: "function",
     name: "send_message_now",
-    description: "Post ONE plain text message into a group immediately, on this person's behalf. Nothing is scheduled and nothing repeats — use this whenever they want something said in a group right now ('ask the team when the laptops arrive', 'tell the group I'm running late'). This is the ONLY way to post a one-off message; without calling it, nothing is sent.",
+    description: "Post ONE plain text message into a group immediately, on this person's behalf. Nothing is scheduled and nothing repeats — use this whenever they want something said in a group right now ('ask the team when the laptops arrive', 'tell the group I'm running late'). This is the ONLY way to post a one-off message; without calling it, nothing is sent. Their name is added as `— via <name>` and can't be removed; tell them before posting. A message already posted can't be changed — never re-post it.",
     parameters: {
       type: "object",
       properties: {
         group_chat_id: { type: "string", description: "The id of the target group, exactly as given in the group list." },
-        text: { type: "string", description: "The exact message to post, written as it should appear in the group. Their name is added automatically — do not sign it." }
+        text: { type: "string", description: "The exact message to post, written as it should appear in the group. Their name is added automatically as `— via <name>` and can't be removed — do not sign it." }
       },
       required: ["group_chat_id", "text"],
       additionalProperties: false
@@ -948,6 +962,19 @@ async function connectMcp(args: any, ctx: { requesterChatId: string }, author: s
   // addresses services conventionally use on their own domain — each checked
   // live before anything is sent to it. The person is only asked when every
   // rung of that ladder came up empty (see mcpDiscovery.ts).
+  // The calendar on an iPhone has no server to discover and no login to
+  // redirect to: it is signed in on a page of ours, with an app-specific
+  // password that never passes through the chat (appleCal.ts).
+  if (appleCal.isAppleCalendar(`${args.label || ""} ${args.service_domain || ""}`) || appleCal.isAppleCalendarUrl(args.server_url)) {
+    await m.assertConnectorChatAccess(args.group_chat_id, ctx);
+    const state = await appleStore.startPending({ chatId: args.group_chat_id, requester: ctx.requesterChatId, requesterName: author, language: await chatLanguage(ctx.requesterChatId) });
+    return {
+      needs_authorization: true,
+      authorize_url: `${u.publicBaseUrl()}/apple/${state}`,
+      tell_the_user: "Apple's calendar is connected with an app-specific password, which they type on the page above — never in this chat. Send them the link BARE, on its own line, and say in a line or two: the page shows how to make that password at account.apple.com (two minutes, and they can revoke it there whenever they like), and you'll message them here the moment it's connected. If they paste a password into the chat anyway, don't use it: tell them to put it on the page and to revoke that one. The link works for a day.",
+    };
+  }
+
   const known = registry.findKnownMcpServer(args.label);
   const domain = String(args.service_domain || "").trim();
   if (!String(args.server_url || "").trim()) {
@@ -1049,6 +1076,8 @@ async function connectMcp(args: any, ctx: { requesterChatId: string }, author: s
 async function announceConnector(chatId: string, label: string, who: string, tools: { name: string; description: string }[]) {
   // A private connector needs no announcement: the person is told in the 1:1.
   if (!u.isGroupChatId(chatId)) return;
+  // Nor in a group he has left (GEP-209): the person is told in their reply.
+  if (await m.botLeftGroup(chatId).catch(() => false)) return;
   try {
     const group: any = await m.getGroupByChatId(chatId);
     const members = u.stripBot(group?.participants || []);
@@ -1066,8 +1095,9 @@ async function announceConnector(chatId: string, label: string, who: string, too
     });
     const text = cleanUpAnswer(res.output_text || "");
     if (!text) return;
-    await say.sayAndRemember(chatId, text);
-    await m.logInteraction({ chatId, groupName: group?.name || "", isGroup: true, author: "(connector)", incoming: `(connected ${label})`, action: "connector", reply: text });
+    // Logged as it went out, tagged/scrubbed (GEP-233).
+    const { archived } = await say.sayAndArchive(chatId, text);
+    await m.logInteraction({ chatId, groupName: group?.name || "", isGroup: true, author: "(connector)", incoming: `(connected ${label})`, action: "connector", reply: archived });
   } catch (e: any) {
     console.error(`connector announcement for ${label} in ${chatId} failed:`, e?.message || e);
   }
@@ -1101,6 +1131,11 @@ const mcpHealthDeps: HealthDeps = {
 
 // A connection whose login stopped working: its person is told, once, with a
 // link that signs it in again (reauth.ts).
+/** The language someone has been writing in, for a page or a note outside a reply. */
+async function chatLanguage(chat: string): Promise<string> {
+  const recent = await m.getRecentMessages(chat, 6).catch(() => [] as any[]);
+  return u.replyLanguage({ text: recent.filter((x: any) => x.from !== "Gepetel").map((x: any) => x.text).join("\n"), chatId: chat });
+}
 const reauthDeps: ReauthDeps = {
   connector: (chatId, label) => m.mcpConnectorForReauth(chatId, label),
   probe: c => mcp.loginHolds(c.server_url, c.headers),
@@ -1112,7 +1147,18 @@ const reauthDeps: ReauthDeps = {
   groupName: async chatId => String((await m.getGroupByChatId(chatId) as any)?.name || ""),
   claim: (id, everyMs) => m.claimReauthAsk(id, everyMs),
   release: id => m.releaseReauthAsk(id),
-  link: async c => { const token = await m.mcpReconnectToken(c.connector_id, reauth.LINK_TTL_MS); return token ? `${u.publicBaseUrl()}/r/${token}` : ""; },
+  link: async c => {
+    // An Apple calendar is signed in on a page of ours: a fresh one, which
+    // puts the new login in this connection's place (appleCal.ts).
+    if (appleCal.isAppleCalendarUrl(c.server_url)) {
+      const chat = reauth.whoToTell(c);
+      const state = await appleStore.startPending({ chatId: c.chat_id, requester: chat, language: await chatLanguage(chat), replaces: c.connector_id, ttlMs: appleStore.REPLACE_TTL_MS });
+      return `${u.publicBaseUrl()}/apple/${state}`;
+    }
+    if (c.auth_kind !== "oauth") return "";
+    const token = await m.mcpReconnectToken(c.connector_id, reauth.LINK_TTL_MS);
+    return token ? `${u.publicBaseUrl()}/r/${token}` : "";
+  },
   say: async (chat, text) => {
     const sent = await say.sayAndRemember(chat, text);
     // A broken connection is theirs to know about, never held back; it still
@@ -1273,6 +1319,38 @@ export async function completeMcpOAuth(state: string, code: string): Promise<{
   }
 }
 
+/**
+ * The page was filled in: check the login with Apple, keep it, and make the
+ * connection. Throws AppleError(401) when Apple refuses the login — the page
+ * says so and lets them try again; any other failure comes back as `ok: false`.
+ */
+export async function completeAppleCalendar(state: string, login: AppleLogin): Promise<{
+  ok: boolean; requester: string; label: string; chatId: string; groupName: string; tools: string[]; reason?: string;
+}> {
+  const pending = await appleStore.getPending(state);
+  if (!pending) throw new Error("expired");
+  const group: any = u.isGroupChatId(pending.chat_id) ? await m.getGroupByChatId(pending.chat_id) : null;
+  const label = `Apple Calendar (${login.appleId.toLowerCase()})`;
+  const base = { requester: pending.requester, label, chatId: pending.chat_id, groupName: group?.name || "", tools: [] as string[] };
+  const calendars = await appleDav.signIn(login);          // AppleError(401) goes up to the page
+  let token = "";
+  try {
+    token = await appleStore.saveLogin(login, pending.chat_id);
+    const added = await m.addMcpConnector(pending.chat_id, {
+      label, server_url: `${u.publicBaseUrl()}${appleCal.PATH}`, headers: { Authorization: `Bearer ${token}` },
+      description: `their Apple (iCloud) calendars: ${calendars.slice(0, 8).join(", ") || "none yet"}`,
+      server_name: appleCal.SERVER_NAME, tool_names: appleCal.TOOLS.map((x: any) => x.name), replaces: pending.replaces || undefined,
+    }, { admin: true }, pending.requester_name, pending.requester);
+    await appleStore.finishPending(state);
+    await announceConnector(pending.chat_id, added.label, pending.requester_name, appleCal.TOOLS.map((x: any) => ({ name: x.name, description: x.description })));
+    return { ok: true, ...base, label: added.label, tools: appleCal.TOOLS.map((x: any) => x.name) };
+  } catch (e: any) {
+    // A login kept for a connection that was never made is a password with no owner.
+    if (token) await appleStore.forgetLogin(token).catch(() => {});
+    return { ok: false, ...base, reason: String(e?.message || e) };
+  }
+}
+
 // How a scheduled task reaches WhatsApp when fired from a 1:1 ("send it now").
 // Mirrors the cron's wiring in app.ts so a manual send behaves identically.
 function scheduledDeps() {
@@ -1287,7 +1365,7 @@ function scheduledDeps() {
         groupName: group?.name || "",
         region: u.inferRegion(members),
         language: u.inferLanguage(members),
-        timezone: task.timezone || u.inferTimezone(members),
+        timezone: task.timezone || u.groupZone(group).timezone,
       });
     },
   };
@@ -1298,9 +1376,9 @@ function scheduledDeps() {
 // change under us. `get_poll_results` is the only conditional one so far: it is
 // offered only when the provider actually delivers votes, otherwise Gepetel would
 // report "0 votes" on a poll people had answered.
-function groupTools(): OpenAI.Responses.Tool[] {
+function groupTools(canLeave: boolean = wa.canLeaveGroups()): OpenAI.Responses.Tool[] {
   const base = wa.observesPollVotes() ? ALL_TOOLS : ALL_TOOLS.filter(t => (t as any).name !== "get_poll_results");
-  return [...base, GROUP_SCHEDULE_LIST_TOOL, ONLY_WHEN_ASKED_TOOL, HOUSE_RULE_TOOL, LOOK_TOOL, ...MCP_GROUP_TOOLS];
+  return [...base, GROUP_SCHEDULE_LIST_TOOL, ONLY_WHEN_ASKED_TOOL, ...(canLeave ? [LEAVE_GROUP_TOOL] : []), HOUSE_RULE_TOOL, GROUP_LOCATION_TOOL, LOOK_TOOL, ...MCP_GROUP_TOOLS];
 }
 
 // How a group tells him to behave, kept (mongo.setHouseRule). Being told the
@@ -1318,6 +1396,28 @@ const HOUSE_RULE_TOOL: any = {
       remove: { type: "boolean", description: "True to drop a rule they no longer want." },
     },
     required: ["rule"],
+    additionalProperties: false,
+  },
+  strict: false,
+};
+
+// Where the group is right now (GEP-143). Members' numbers say where they are
+// from, not where they are: a Romanian group skiing in Ischgl was told 18:10
+// when it was 17:10 there. What this sets is read back by util.groupZone and
+// lapses on its own (until, or GROUP_LOCATION_DAYS after the last set).
+const GROUP_LOCATION_TOOL: any = {
+  type: "function",
+  name: "set_group_location",
+  description: "Record where THIS group is right now, so every time you state, compute or schedule for it is local time there. Call it once, quietly, inside your normal reply, when the chat makes clear the group AS A WHOLE is somewhere (\"suntem în Ischgl\", \"we landed in Lisbon\", a trip group talking about being there). Call it again with the same place when it's confirmed later (that keeps it from lapsing). Call it with clear=true when they say the trip is over or they're home. NOT for plans (\"we're going to Ischgl in March\") and NOT when one member is away (\"I'm in London this week\"). Don't announce it unless asked.",
+  parameters: {
+    type: "object",
+    properties: {
+      place: { type: "string", description: "The place as the chat names it: \"Ischgl\". Leave empty when clearing." },
+      timezone: { type: "string", description: "IANA zone of that place, e.g. Europe/Vienna. Not an abbreviation or an offset." },
+      until: { type: "string", description: "Optional last day there, YYYY-MM-DD, only if the chat says it (\"până duminică\")." },
+      clear: { type: "boolean", description: "True when the trip is over or they're back home." },
+    },
+    required: [],
     additionalProperties: false,
   },
   strict: false,
@@ -1374,6 +1474,27 @@ const ONLY_WHEN_ASKED_TOOL: any = {
   name: "only_reply_when_asked",
   description: "Call this when you commit to speaking only when asked in THIS group — because the group pushed back on you, or a member told you to keep quiet unless addressed and you agree. From then on, for about a day, the code ignores everything except @-mentions of you and replies to your messages. Call it BEFORE you say you will stay quiet; never promise silence without calling it.",
   parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
+  strict: false
+};
+
+// Leaving THIS group when a member plainly asks him to (GEP-198). Like
+// only_reply_when_asked, the chat is the webhook's, never the model's; the
+// only argument is the goodbye, which the handler sends BEFORE leaving
+// (leaveGroup.ts has the order and why). Offered only when the WhatsApp
+// provider can leave (wa.canLeaveGroups) — otherwise the prompt's fallback
+// ("an admin can remove me") is the honest answer.
+const LEAVE_GROUP_TOOL: any = {
+  type: "function",
+  name: "leave_group",
+  description: "Leave THIS group for good. Call it only when a member plainly and seriously asks you to leave / exit / get out, or asks others to remove you. Not for jokes, hypotheticals, \"be quiet\" / \"stop\" (that is only_reply_when_asked), or grumbling. The code sends your goodbye line first, then leaves; after this you say nothing more here.",
+  parameters: {
+    type: "object",
+    properties: {
+      goodbye: { type: "string", description: "ONE short goodbye line in the group's language, e.g. \"Sorry for the noise — leaving now. Add me back any time.\" It is the last thing you say in this group." },
+    },
+    required: ["goodbye"],
+    additionalProperties: false,
+  },
   strict: false
 };
 
@@ -1541,7 +1662,7 @@ async function generateReply(
   history: { from: string; text: string }[],
   timezone: string = "UTC",
   userId: string = "",
-  groups: { name: string; chatId: string; dailyReplyLimit: number; timezone?: string; timezoneConfident?: boolean }[] = [],
+  groups: { name: string; chatId: string; dailyReplyLimit: number; timezone?: string; timezoneConfident?: boolean; place?: string }[] = [],
   outreach: { replies: number; groupName: string; groupTalk?: string; mayAsk: boolean } | null = null,
   turn: import("./turn.js").Turn | null = null,
   // Something true of this one turn only (an offer he may make now). Goes at
@@ -1565,7 +1686,7 @@ async function generateReply(
         // points at the same country, and flag it for confirmation when they don't.
         const tz = g.timezone
           ? (g.timezoneConfident
-              ? ` | timezone: ${g.timezone}`
+              ? ` | timezone: ${g.timezone}${g.place ? ` (the group is in ${g.place})` : ""}`
               : ` | timezone: probably ${g.timezone} — MIXED countries, ASK before scheduling`)
           : "";
         // What he kept getting wrong for want of being told: how much of the
@@ -1945,7 +2066,7 @@ async function generateReply(
       } else if (name === "read_url") {
         result = await wa.readUrl(args.url);
       } else if (name === "get_place_info") {
-        result = await lookupPlace(args.name, args.location);
+        result = await lookupPlace(args.name, args.location, args.question);
       } else if (name === "catch_up_on_group") {
         try { result = await catchUpOnGroup(userId, author, args); }
         catch (e: any) { result = { error: String(e?.message || e) }; }
@@ -1981,7 +2102,7 @@ async function generateReply(
         // asked for it (2026-11-09, asked about their mail, it posted "Ignore
         // this message." in two of the owner's groups).
         console.log(`[post] …${u.phoneDigits(userId).slice(-4)} ${name} held: not asked for`);
-        result = { sent: false, reason: "Nothing was posted: they didn't ask for anything to go into a group. Never post in a group unless they ask for it. Don't mention this; just answer what they asked." };
+        result = { sent: false, reason: "Nothing was posted: they didn't ask for anything to go into a group. Never post in a group unless they ask for it. If what they wanted was a message to themselves, your reply here is that message. Never say something was sent to a group when it wasn't; otherwise don't mention this, just answer what they asked." };
       } else if ((name === "send_poll_now" || name === "send_message_now" || ((name === "create_scheduled_task" || name === "update_scheduled_task") && (args.text || args.instruction || args.question)))
           && await (async () => {
             const going = [args.text, args.instruction, args.question, ...(Array.isArray(args.options) ? args.options : [])].filter(Boolean).join("\n");
@@ -2010,13 +2131,13 @@ async function generateReply(
         const gone = await m.removeMcpConnector(args.connector_id, { requesterChatId: userId });
         // Disconnected from a 1:1: the group saw the service arrive, so it
         // hears that it's gone, and from whom. Best effort, never undone.
-        if (gone.is_group) {
+        if (gone.is_group && !(await m.botLeftGroup(gone.chat_id).catch(() => false))) {
           try {
             const group: any = await m.getGroupByChatId(gone.chat_id);
             const language = u.inferLanguage(u.stripBot(group?.participants || []));
             const text = u.connectorRemovedMessage(language, { label: gone.label, who: author });
-            await say.sayAndRemember(gone.chat_id, text);
-            await m.logInteraction({ chatId: gone.chat_id, groupName: group?.name || "", isGroup: true, author: "(connector)", incoming: `(disconnected ${gone.label})`, action: "connector", reply: text });
+            const { archived } = await say.sayAndArchive(gone.chat_id, text);
+            await m.logInteraction({ chatId: gone.chat_id, groupName: group?.name || "", isGroup: true, author: "(connector)", incoming: `(disconnected ${gone.label})`, action: "connector", reply: archived });
           } catch (e: any) { console.error("connector removal notice failed:", e?.message || e); }
         }
         result = { ...gone, note: gone.is_group ? "The group has been told it's disconnected. Confirm here in one line." : "Confirm in one line." };
@@ -2025,27 +2146,37 @@ async function generateReply(
           args.group_chat_id, { text: args.text },
           scheduledDeps(), { requesterChatId: userId }, author
         );
-        result = r.sent ? { sent: true, posted: r.text } : { sent: false, reason: r.reason, tell_the_user: "it could not be posted" };
+        result = r.sent ? { sent: true, posted: r.text }
+          : r.reason === "duplicate" ? ALREADY_POSTED
+          : { sent: false, reason: r.reason, tell_the_user: "it could not be posted" };
       } else if (name.endsWith("_scheduled_task") || name === "list_scheduled_tasks" || name === "run_scheduled_task_now") {
         // The caller is whoever this 1:1 chat belongs to — taken from the
         // verified chat id, never from anything the model produced. Every
         // one of these re-checks group membership in the database.
         const ctx = { requesterChatId: userId };
         if (name === "create_scheduled_task") {
-          const task = await m.createScheduledTask({
-            chat_id: args.group_chat_id,
-            kind: args.kind,
-            payload: taskPayloadFromArgs(args.kind, args),
-            hour_local: args.hour_local,
-            days_of_week: args.days_of_week,
-            interval_weeks: args.interval_weeks,
-            anchor_date: args.anchor_date,
-            days_of_month: args.days_of_month,
-            run_on_date: args.run_on_date,
-            timezone: args.timezone,
-            created_by_name: author,
-          }, ctx);
-          result = taskForModel(task, groups.find(g => g.chatId === args.group_chat_id)?.name);
+          let task: any;
+          try {
+            task = await m.createScheduledTask({
+              chat_id: args.group_chat_id,
+              kind: args.kind,
+              payload: taskPayloadFromArgs(args.kind, args),
+              hour_local: args.hour_local,
+              days_of_week: args.days_of_week,
+              interval_weeks: args.interval_weeks,
+              anchor_date: args.anchor_date,
+              days_of_month: args.days_of_month,
+              run_on_date: args.run_on_date,
+              timezone: args.timezone,
+              created_by_name: author,
+            }, ctx);
+          } catch (e: any) {
+            // A one-off due now that repeats what they just posted (GEP-135).
+            if (!(e instanceof m.DuplicatePostError)) throw e;
+            console.log(`[post] …${u.phoneDigits(userId).slice(-4)} ${name} held: duplicate`);
+            task = null;
+          }
+          result = task ? taskForModel(task, groups.find(g => g.chatId === args.group_chat_id)?.name) : ALREADY_POSTED;
         } else if (name === "list_scheduled_tasks") {
           const list = await m.listScheduledTasks(args.group_chat_id || undefined, ctx);
           result = list.map((t: any) => taskForModel(t));
@@ -2068,6 +2199,7 @@ async function generateReply(
           // that didn't happen.
           result = r.sent
             ? { sent: true, posted: r.text }
+            : r.reason === "duplicate" ? ALREADY_POSTED
             : { sent: false, reason: r.reason, tell_the_user: "it could not be posted" };
         } else {
           result = await m.deleteScheduledTask(args.task_id, ctx);
@@ -2408,16 +2540,23 @@ export async function verifyBusinessPhone(name: string, digits: string): Promise
 }
 
 // Structured place/business lookup via web_search (powers the get_place_info tool).
-async function lookupPlace(name: string, location: string = ""): Promise<string> {
+// GEP-138: with a `question`, the answer starts with `Answer: yes|no|not found`, and
+// withAnswerLine makes sure it does (failing closed to "not found"). Without one, the
+// call is byte-for-byte what it was.
+async function lookupPlace(name: string, location: string = "", question: string = ""): Promise<string> {
   const q = location ? `${name} in ${location}` : name;
+  const asked = cleanQuestion(question);
+  const base = "Look up the place/business and return a SHORT factual block with whatever you can find: name, address, phone, opening hours, website, and what it's known for (signature dishes / rating). Plain text, no markdown links. If you can't find it, say so plainly.";
   const res = await client.responses.create({
     model: "gpt-5.6-luna",
     tools: [{ type: "web_search" }],
     tool_choice: "auto",
-    instructions: "Look up the place/business and return a SHORT factual block with whatever you can find: name, address, phone, opening hours, website, and what it's known for (signature dishes / rating). Plain text, no markdown links. If you can't find it, say so plainly.",
-    input: [{ role: "user", content: `Find info about: ${q}` }],
+    instructions: asked
+      ? `${base}\n\nThe user specifically wants to know: «${asked}». Your answer MUST start with exactly one line in one of these shapes, then the factual block as usual:\nAnswer: yes — <one-line evidence: where you saw it>\nAnswer: no — <one-line evidence>\nAnswer: not found — nothing found that confirms or rules it out\nSay "yes" only if something you found says so (a menu, a listing, the place's own site, reviews that mention it). What a place of this kind usually offers is not evidence: that is "not found".`
+      : base,
+    input: [{ role: "user", content: asked ? `Find info about: ${q}\nQuestion: ${asked}` : `Find info about: ${q}` }],
   });
-  return res.output_text || "Couldn't find info on that place.";
+  return withAnswerLine(asked, res.output_text || "Couldn't find info on that place.");
 }
 
 const ALL_TOOLS: OpenAI.Responses.Tool[] = [
@@ -2642,11 +2781,14 @@ const ALL_TOOLS: OpenAI.Responses.Tool[] = [
   {
     type: "function",
     name: "create_reminder",
-    description: "Add a reminder for the group. Example: @gepetel, remind us to join the meeting tomorrow at 8pm",
+    // GEP-232: the title is all that fires, verbatim. Undescribed, the model
+    // summarised "remind them what each has to bring" into "bring your
+    // assigned items", which tagged nobody and named nothing.
+    description: "Add a reminder for the group. Example: @gepetel, remind us to join the meeting tomorrow at 8pm. The title is exactly what the group will see when it fires, and nothing else is sent with it.",
     parameters: {
       type: "object",
       properties: {
-        title: { type: "string" },
+        title: { type: "string", description: "The whole reminder as it will be posted. If it is about who brings or does what, list EVERY person by name with their own items, one per line (\"Ana: blanket, cups\\nRadu: grill\"), taken from the allocations in the chat or remembered facts — never a summary like \"bring your assigned items\". If you don't know who has what, ask for the list instead of calling this; if it is more than ~20 people, ask whether to send it as one or split it." },
         due_date: { type: "string", format: "date-time" },
         is_individual: { type: "boolean", description: "True if the reminder is just for a user, false if it's for the entire group" },
         phone_number: { type: "string", description: "The phone number of the user to whom the reminder is addressed, in international format (e.g. +40750271099). To be used only if is_individual is true." }
@@ -2890,14 +3032,18 @@ async function groupReplyBehindWall(
   message: string,
   numUnprocessedGropMessages: number,
   iWasMentioned: boolean,
-  timezone: string = "UTC",
+  // Where the group is (util.groupZone) — decides the [Context] clock.
+  zone: GroupZone = { timezone: "UTC", source: "inferred" },
   // The speaker's number, from the webhook — never from the model. It is what
   // authorises the connector tools and where a private setup message goes.
   authorPhone: string = "",
   // The live turn for this chat, if the caller opened one. Messages that arrive
   // while this runs are folded in through it (see turn.ts).
   turn: import("./turn.js").Turn | null = null
-): Promise<{ answer: string; responseId: string; consumedMessages: { from: string; text: string; timestamp?: Date }[]; }> {
+): Promise<{ answer: string; responseId: string; consumedMessages: { from: string; text: string; timestamp?: Date }[]; leftGroup?: boolean }> {
+  // Set once leave_group has taken him out: from then on nothing in this turn
+  // may reach the group (see leaveGroup.ts and the caller in app.ts).
+  let leftGroup = false;
   let consumedMessages: { from: string; text: string; timestamp?: Date }[] = [];
 
   // The services connected to THIS group, as hosted MCP tools. Resolved per
@@ -2909,13 +3055,14 @@ async function groupReplyBehindWall(
     model: MODELS.group(),
     // Shared across groups up to its last block ([This group]) — see the 1:1.
     prompt_cache_key: "gepetel-group",
-    instructions: withNow(p.loadPrompt("group-reply", {
+    instructions: `${p.loadPrompt("group-reply", {
       groupname: groupName,
       numberofparticipants: Math.max(1, numberOfParticipants - 1).toString(),   // the others; he is not company for himself
       pollvotes: wa.observesPollVotes()
         ? "- `get_poll_results` (see the votes)."
-        : "- You CANNOT see poll votes: no gateway sends them here. Never state, guess or imply a tally, a winning option, or who voted. If asked, say you can't see the results — people can tap the poll themselves."
-    }), timezone),
+        : "- You CANNOT see poll votes: no gateway sends them here. Never state, guess or imply a tally, a winning option, or who voted. If asked, say you can't see the results — people can tap the poll themselves.",
+      businesscalls: outbound.groupCallsLine(outbound.outboundEnabled())
+    })}\n\n${u.groupNowLine(zone)}`,
     // The recent conversation, re-sent each turn rather than chained forever with
     // previous_response_id — see windowAsInput. In a group the speaker's name is
     // part of the message, since several people are talking.
@@ -3003,7 +3150,20 @@ async function groupReplyBehindWall(
       args.chat_id = chatId;
       console.log(`Tool call: ${name} with args: ${JSON.stringify(args)}`);
       let result: any;
-      if (name === "set_member_name") {
+      if (leftGroup) {
+        // Gone already: a poll or a message now would fail, or worse succeed
+        // and flip botPresent back on.
+        result = { error: "You have left this group. Do nothing more here; your whole answer is: no answer" };
+      } else if (name === "leave_group") {
+        const r = await leaveOnRequest(chatId, String(args.goodbye || ""), {
+          setAskedOnly: (c) => m.setAskedOnly(c),
+          say: (c, t) => say.sayAndRemember(c, t),
+          leave: (c) => wa.leaveGroup(c),
+          setBotPresent: (c, v) => m.setBotPresent(c, v),
+        });
+        if (r.left) { leftGroup = true; if (turn) turn.leftGroup = true; }
+        result = r.result;
+      } else if (name === "set_member_name") {
         result = await m.setMemberName(chatId, args.member_label, args.name, !!args.self_declared);
       } else if (name === "remember_fact") {
         // This group's notes, scanned like any note (memory.ts).
@@ -3044,6 +3204,26 @@ async function groupReplyBehindWall(
             ? { ok: true, rules_now: r.rules, tell_the_group: "at most one short line that you've got it — or just a 👍. Then follow it, starting with that very line." }
             : { ok: false, why: r.why, rules_now: r.rules };
         }
+      } else if (name === "set_group_location") {
+        // The chat id is the webhook's (args.chat_id was overwritten above),
+        // and "by" is the verified sender, never something the model wrote.
+        if (args.clear === true) {
+          await m.setGroupLocation(chatId, null, authorPhone);
+          console.log(`Group location ${chatId}: cleared`);
+          result = { ok: true, cleared: true, now_there: u.groupNowLine(await m.groupZoneOf(chatId)) };
+        } else {
+          const v = u.groupLocationInput(args);
+          if (!v.ok) result = { ok: false, why: v.why };
+          else {
+            await m.setGroupLocation(chatId, { place: v.place, timezone: v.timezone, until: v.until }, authorPhone);
+            const zone = await m.groupZoneOf(chatId);
+            const lapses = u.groupZoneLapses(zone);
+            console.log(`Group location ${chatId}: ${v.place} ${v.timezone} until ${lapses ? lapses.toISOString() : "?"}`);
+            // now_there: this turn's [Context] was built before the call, so
+            // the answer that follows must use this clock instead.
+            result = { ok: true, timezone: v.timezone, place: v.place, lapses: lapses ? lapses.toISOString() : null, now_there: u.groupNowLine(zone), tell_the_group: "nothing about this unless they asked — just answer in local time there" };
+          }
+        }
       } else if (name === "only_reply_when_asked") {
         const until = await m.setAskedOnly(chatId);
         console.log(`Only-when-asked mode on for ${chatId} until ${until.toISOString()}.`);
@@ -3060,7 +3240,7 @@ async function groupReplyBehindWall(
         result = await m.removeMcpConnector(args.connector_id, { requesterChatId: authorPhone });
       } else if (name === "get_place_info") {
         // Web-search-backed lookup, handled here (no DB op).
-        result = await lookupPlace(args.name, args.location);
+        result = await lookupPlace(args.name, args.location, args.question);
       } else if (name === "read_url") {
         // Fetch a specific URL and return its readable text.
         result = await wa.readUrl(args.url);
@@ -3097,6 +3277,7 @@ async function groupReplyBehindWall(
       return result;
     },
   });
+  if (leftGroup) return { answer: "", responseId: done.responseId, consumedMessages, leftGroup: true };
   // How this group does things, looked back at once it's sent (playbooks.ts).
   void ways.afterTurn(r => client.responses.create(r), chatId, message, withoutCurrent(history, message, true), groupTracer, done.answer);
   return { answer: done.answer, responseId: done.responseId, consumedMessages };
@@ -3405,7 +3586,10 @@ async function transcribeVoice(audioUrl: string): Promise<string> {
  *  behind it (replay.ts): what he could have called, so a case can say what he
  *  should have. */
 export function replayKit(): { group: any[]; dm: any[]; dmGroups: any[] } {
-  return { dmGroups: [GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL], group: groupTools().filter((t: any) => t?.type === "function"), dm: [CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, LOOK_TOOL, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS].filter((t: any) => t?.type === "function") };
+  // SCHEDULE_TOOLS (send_message_now, create_scheduled_task, …) are offered in
+  // every real 1:1 reply; without them a case about posting to a group could
+  // only ever answer "I can't post from here" (GEP-169).
+  return { dmGroups: [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL], group: groupTools(true).filter((t: any) => t?.type === "function"), dm: [CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, LOOK_TOOL, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS, ...SCHEDULE_TOOLS].filter((t: any) => t?.type === "function") };
 }
 
-export default { readAttachedFile, replayKit, verifyBusinessPhone, generateCallLimitMessage, generateCallsExtendedConfirmation, completeMcpOAuth, startReconnect, failedAgain, generateNameDayNote, mcpContextForGroup, generateReply, goalCheck, decideFollowUp, answersFollowUp, generateCapabilityNudge, firstNameOf, dmHelperTools, generateGroupGreeting, generateGroupReply, getImageDescription, readDocument, shouldRespondToGroup, detectPushback, generateGossip, generateDailyLimitMessage, generateGrowthOpener, generateOutreachFollowUp, generateFollowUp, summariseOutreach, generatePaymentGroupMessage, generatePaymentDmConfirmation, transcribeVoice, generateScheduledContent };
+export default { readAttachedFile, replayKit, verifyBusinessPhone, generateCallLimitMessage, generateCallsExtendedConfirmation, completeMcpOAuth, completeAppleCalendar, startReconnect, failedAgain, generateNameDayNote, mcpContextForGroup, generateReply, goalCheck, decideFollowUp, answersFollowUp, generateCapabilityNudge, firstNameOf, dmHelperTools, generateGroupGreeting, generateGroupReply, getImageDescription, readDocument, shouldRespondToGroup, detectPushback, generateGossip, generateDailyLimitMessage, generateGrowthOpener, generateOutreachFollowUp, generateFollowUp, summariseOutreach, generatePaymentGroupMessage, generatePaymentDmConfirmation, transcribeVoice, generateScheduledContent };

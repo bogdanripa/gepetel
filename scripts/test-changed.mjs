@@ -25,7 +25,8 @@ const sh = c => execSync(c, { cwd: root, encoding: "utf8" }).trim();
 const EXT_ALL = ["1c", "1d", "1d2", "1d3", "1e", "1f", "1g", "1h", "1i", "1j", "1l", "1m", "1n"];
 
 /** [path pattern, suites]. Suites: server, agent, chrome (build), ext:<sections|all>,
- *  devicejobs, device, heartbeat, file:<test file>. First match wins per file,
+ *  devicejobs, device, heartbeat, db (the Mongo suites against a throwaway
+ *  mongod: scripts/with-mongo.mjs), file:<test file>. First match wins per file,
  *  so the specific come before the general. */
 const MAP = [
     [/^agent\/src\/human\.ts$/, ["agent", "ext:1i,1j,1l,1m"]],
@@ -39,7 +40,17 @@ const MAP = [
     [/^agent\/tests\/(heartbeat)\.e2e\.mjs$/, ["heartbeat"]],
     [/^agent\/tests\/.*\.test\.mjs$/, ["agent"]],
     [/^chrome\/(src|guard|manifest\.json|vite|package)/, ["chrome", "ext:all"]],
-    [/^src\/device\/takeover\.ts$/, ["server", "devicejobs"]],
+    // The DB suites (DB_SUITES in scripts/with-mongo.mjs), by what they import
+    // from dist/. Before the general src/tests lines: first match wins.
+    [/^src\/(mongo|util|say|whapi|goals|reminderList|pulse)\.ts$/, ["server", "db"]],
+    [/^src\/usermcp\/store\.ts$/, ["server", "db"]],
+    [/^src\/appleStore\.ts$/, ["server", "db"]],
+    [/^src\/device\/signin\.ts$/, ["server", "devicejobs", "device", "db"]],
+    [/^tests\/(testDb\.test|helpers\/testDb)\.mjs$/, ["server", "db"]],   // the guard: unit-tested, and in every DB suite
+    [/^tests\/(mongo|\w+Db)\.test\.mjs$/, ["db"]],
+    [/^package(-lock)?\.json$/, ["server", "db"]],   // mongoose, mongodb-memory-server
+    [/^scripts\/with-mongo\.mjs$/, ["db"]],
+    [/^src\/device\/takeover\.ts$/, ["server", "devicejobs", "db"]],
     [/^src\/device\//, ["server", "devicejobs", "device"]],
     [/^tests\/device-jobs\.e2e\.mjs$/, ["devicejobs"]],
     [/^tests\/device\.e2e\.mjs$/, ["device"]],
@@ -61,7 +72,7 @@ const add = (s, f) => {
     if (s.startsWith("ext:")) { for (const x of s.slice(4) === "all" ? EXT_ALL : s.slice(4).split(",")) ext.add(x); s = "ext"; }
     suites.add(s); if (!why.has(s)) why.set(s, []); if (f) why.get(s).push(f);
 };
-if (all) for (const s of ["chrome", "server", "agent", "ext:all", "devicejobs", "device", "heartbeat"]) add(s);
+if (all) for (const s of ["chrome", "server", "agent", "ext:all", "devicejobs", "device", "heartbeat", "db"]) add(s);
 for (const f of files) {
     const hit = MAP.find(([re]) => re.test(f));
     if (hit) hit[1].forEach(s => add(s, f)); else unmatched.push(f);
@@ -71,6 +82,7 @@ for (const f of files) {
 const plan = [];
 if (suites.has("chrome")) plan.push(["chrome build", "npm run build", "chrome"]);
 if (suites.has("server") || suites.has("devicejobs") || suites.has("device")) plan.push(["server build + unit tests", "npm test", "."]);
+if (suites.has("db")) plan.push(["db suites (throwaway mongod)", "npm run test:db", "."]);
 if (suites.has("agent") || suites.has("ext") || suites.has("devicejobs") || suites.has("heartbeat")) plan.push(["agent build + unit tests", "npm test", "agent"]);
 if (suites.has("heartbeat")) plan.push(["heartbeat e2e", "node tests/heartbeat.e2e.mjs", "agent"]);
 if (suites.has("ext")) plan.push([`extension e2e (${ext.size === EXT_ALL.length ? "all" : [...ext].join(",")})`, "node tests/extension.e2e.mjs", "agent", ext.size === EXT_ALL.length ? {} : { ONLY: [...ext].join(",") }]);
@@ -91,7 +103,7 @@ for (const [name, cmd, dir, env] of plan) {
     const r = spawnSync(cmd, { cwd: path.join(root, dir), shell: true, encoding: "utf8", env: { ...process.env, ...(env || {}) }, maxBuffer: 64 * 1024 * 1024 });
     const out = (r.stdout || "") + (r.stderr || "");
     // The lines that say how it went: failures, and the totals.
-    const lines = out.split("\n").filter(l => /^(FAIL |not ok|✖|ℹ (pass|fail) )|all green|\d+ FAILED/.test(l.trim()));
+    const lines = out.split("\n").filter(l => /^(FAIL |not ok|✖|[ℹ#] (pass|fail) )|all green|\d+ FAILED/.test(l.trim()));
     console.log(lines.slice(-12).join("\n") || out.split("\n").slice(-6).join("\n"));
     results.push([name, r.status === 0, Math.round((Date.now() - t0) / 1000)]);
     if (r.status !== 0 && /build/.test(name) && !/unit/.test(name)) break;

@@ -15,7 +15,7 @@
 //     observesPollVotes reports
 import axios from "axios";
 import u from "./util.js";
-import type { WaEvents, WaIncomingMessage, WaProvider } from "./watypes.js";
+import type { GroupInfo, WaEvents, WaIncomingMessage, WaProvider } from "./watypes.js";
 
 const DEFAULT_BASE = "https://wa-gateway-coolify.bogdanripa.com/api";
 
@@ -58,9 +58,19 @@ async function postMessage(payload: Record<string, any>): Promise<any> {
     return res.data;
 }
 
+// wa-gateway's answer, on GET /groups/:id, for a group the number is not in
+// (GEP-216). Any other lookup failure is a 404 too, so the message — not the
+// status — is what says "not a member".
+export const NOT_MEMBER_MESSAGE = "not a member of this group";
+export function isNotMemberAnswer(error: any): boolean {
+    return error?.response?.status === 404 && error?.response?.data?.error?.message === NOT_MEMBER_MESSAGE;
+}
+
 // Fetch a group's authoritative roster AND its subject.
-// Returns { participants, name }; an empty result for non-group ids; null on error.
-async function getGroupInfo(groupId: string): Promise<{ participants: string[]; name: string } | null> {
+// Returns { participants, name }; an empty result for non-group ids;
+// { participants: [], name: "", notMember: true } when the gateway says he is
+// not in the group; null on any other error (inconclusive).
+async function getGroupInfo(groupId: string): Promise<GroupInfo | null> {
     if (!groupId.match(/^[\d-]{10,31}@g\.us$/)) return { participants: [], name: "" };
 
     try {
@@ -70,6 +80,10 @@ async function getGroupInfo(groupId: string): Promise<{ participants: string[]; 
         const name = response.data.name || response.data.subject || "";
         return { participants, name };
     } catch (error: any) {
+        if (isNotMemberAnswer(error)) {
+            console.log(`Group ${groupId}: not a member.`);
+            return { participants: [], name: "", notMember: true };
+        }
         console.error("Error retrieving group metadata for group " + groupId + ":", describeError(error));
         return null;
     }
@@ -406,9 +420,25 @@ async function fetchDocument(mediaId: string): Promise<{ data: Buffer; mimetype:
     }
 }
 
+/** Leave a group (POST /groups/:id/leave, GEP-207). 404 is the gateway's
+ *  "not a member of this group": as good as left. Anything else is a failure
+ *  the caller must not report as a leave. */
+async function leaveGroup(groupId: string): Promise<{ ok: true } | { ok: false; notMember: boolean; error: string }> {
+    if (!/^[\d-]{10,31}@g\.us$/.test(groupId)) return { ok: false, notMember: false, error: `not a group id: ${groupId}` };
+    try {
+        const res = await axios.post(`${baseUrl()}/groups/${groupId}/leave`, {}, { headers: headers(), timeout: 30_000 });
+        if (res.data?.left === true) return { ok: true };
+        return { ok: false, notMember: false, error: `unexpected answer: ${JSON.stringify(res.data).slice(0, 200)}` };
+    } catch (e: any) {
+        const status = e?.response?.status;
+        return { ok: false, notMember: status === 404, error: `${status || ""} ${describeError(e)}`.trim() };
+    }
+}
+
 const provider: WaProvider = {
     name: "wa-gateway",
     fetchDocument,
+    leaveGroup,
     observesPollVotes: true,
     supportsMentions,
     getGroupInfo,

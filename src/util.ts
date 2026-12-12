@@ -28,8 +28,42 @@ export function normalizeMentions(text: string): string {
 }
 
 // Treat any mention of his name as a wake word — with or without the "@".
+//
+// People call him the way they call a person: drawn out ("Gepeteeeeel ajută
+// mă", Genezio TEAM 2026-12-08, missed and left silent) and in the Romanian
+// vocative ("Gepetele", "Gepetelule"). Runs of a repeated letter are collapsed
+// first, case-insensitively — "Gepetel" has no double letters, so the plain
+// name is unchanged — then the name, optionally with a vocative ending, must
+// still stand as a whole word: "gepetelescu" or "telegepetelish" are not him.
+// Third-person forms ("Gepetelului") talk about him, not to him, and stay out.
+//
+// GEP-223: one letter wrong wakes him too. "Gepetal find shops nearby…"
+// (Hydrabrew, 2026-12-09) went silent until the sender answered himself with
+// "@gepetel" — people type his name by ear on a phone keyboard. The rule is
+// deliberately narrow so ordinary words stay out: a whole word whose 7-letter
+// stem differs from "gepetel" in at most one position (substitution only, no
+// inserted or dropped letters), starting with g or j (so "Jepetel" counts and
+// "Repetel" does not), optionally with the same vocative "e"/"ule". "Gepeto" /
+// "Geppetto" — the carpenter in Pinocchio — is a dropped letter and stays out
+// on purpose, as do "Gepetalescu", "Gepetalului" and two letters off.
+const HIS_NAME = "gepetel";
+function nearName(stem: string): boolean {
+    if (stem.length !== HIS_NAME.length || !/^[gj]/.test(stem)) return false;
+    let diff = 0;
+    for (let i = 0; i < HIS_NAME.length; i++) if (stem[i] !== HIS_NAME[i] && ++diff > 1) return false;
+    return true;
+}
 export function isMentioned(text: string): boolean {
-    return /\bgepetel\b/i.test(normalizeMentions(text || ""));
+    const collapsed = normalizeMentions(text || "").replace(/(\p{L})\1+/giu, "$1");
+    if (/\bgepetel(?:e|ule)?\b/i.test(collapsed)) return true;
+    // Whole words only: letters, digits and "_" all join a word, as \b treats
+    // them, so "gepetal2" is not a call any more than "gepetel2" is.
+    for (const word of collapsed.toLowerCase().match(/[\p{L}\p{N}_]+/gu) || []) {
+        if (!/^\p{L}+$/u.test(word)) continue;
+        if (nearName(word) || (word.endsWith("e") && nearName(word.slice(0, -1)))
+            || (word.endsWith("ule") && nearName(word.slice(0, -3)))) return true;
+    }
+    return false;
 }
 
 // --- Outbound text cleanup (WhatsApp has no markdown links, uses *bold*) ---
@@ -149,8 +183,12 @@ export const CALLING_CODES: Record<string, { country: string; language: string }
     "84": { country: "Vietnam", language: "Vietnamese" },
     "86": { country: "China", language: "Chinese" },
     "90": { country: "Turkey", language: "Turkish" },
-    "91": { country: "India", language: "Hindi" },
-    "92": { country: "Pakistan", language: "Urdu" },
+    // English, not Hindi/Urdu, on purpose (GEP-200): Indian and Pakistani groups
+    // mostly type English or romanised Hinglish/Urdu, and "Hindi" got a +91 group
+    // (Hydrabrew) greeted in Devanagari. The country stays, so region, timezone
+    // (Asia/Kolkata) and countryOf are unchanged. Don't revert to Hindi/Urdu.
+    "91": { country: "India", language: "English" },
+    "92": { country: "Pakistan", language: "English" },
     "212": { country: "Morocco", language: "Arabic" },
     "213": { country: "Algeria", language: "Arabic" },
     "216": { country: "Tunisia", language: "Arabic" },
@@ -617,6 +655,83 @@ export function currentTimeString(timezone: string, date: Date = new Date()): st
     }
 }
 
+// --- Where a group is (GEP-143) ---
+//
+// A group's zone is decided here and nowhere else: from what is stored on the
+// group, at read time. Members' phone numbers give a guess; a location the
+// chat set (set_group_location) wins while it is live. Expiry is enforced on
+// read, not by a TTL or a cron, so an expired location simply stops counting.
+
+export const GROUP_LOCATION_DAYS = 10;
+export type GroupZone = { timezone: string; source: "set" | "inferred"; place?: string; setAt?: Date; until?: Date | null };
+
+// An IANA zone name, and one Intl knows. The pattern refuses abbreviations Intl
+// happens to accept ("EST", "CET") and offsets ("+01:00"): both are wrong
+// across DST, which is exactly when a trip group would notice.
+export function isTimeZone(z: any): boolean {
+    if (typeof z !== "string" || !/^[A-Za-z]+(\/[A-Za-z0-9_+\-]+)+$|^UTC$/.test(z)) return false;
+    try { new Intl.DateTimeFormat("en", { timeZone: z }); return true; } catch { return false; }
+}
+
+// The zone as Intl spells it ("europe/vienna" → "Europe/Vienna"). Call only after isTimeZone.
+export function canonicalZone(z: string): string {
+    return new Intl.DateTimeFormat("en", { timeZone: z }).resolvedOptions().timeZone;
+}
+
+export function groupZone(g: { participants?: any[]; location?: any } | null | undefined, now: Date = new Date()): GroupZone {
+    const inferred: GroupZone = { timezone: inferTimezone(stripBot(g?.participants || [])), source: "inferred" };
+    const loc = g?.location;
+    if (!loc || !isTimeZone(loc.timezone)) return inferred;
+    const setAt = loc.setAt ? new Date(loc.setAt) : null;
+    const until = loc.until ? new Date(loc.until) : null;
+    const lapses = until && !isNaN(until.getTime())
+        ? until
+        : (setAt && !isNaN(setAt.getTime()) ? new Date(setAt.getTime() + GROUP_LOCATION_DAYS * 86400000) : null);
+    if (!lapses || !(now.getTime() < lapses.getTime())) return inferred;
+    return { timezone: loc.timezone, source: "set", place: String(loc.place || ""), setAt: setAt!, until };
+}
+
+// When a set location stops counting: `until` when given, else setAt + GROUP_LOCATION_DAYS.
+export function groupZoneLapses(zone: GroupZone): Date | null {
+    if (zone.source !== "set") return null;
+    if (zone.until) return zone.until;
+    return zone.setAt ? new Date(zone.setAt.getTime() + GROUP_LOCATION_DAYS * 86400000) : null;
+}
+
+// set_group_location's arguments, checked. Nothing is written unless this says ok.
+// `until` is the last day there, stored as the end of that day in the place's
+// zone; it may not be in the past there, nor more than 60 days ahead.
+export function groupLocationInput(args: any, now: Date = new Date()):
+    { ok: false; why: string } | { ok: true; place: string; timezone: string; until: Date | null } {
+    const place = String(args?.place ?? "").trim();
+    if (!place || place.length > 60) return { ok: false, why: "\"place\" must be the place's name, 1 to 60 characters." };
+    const tz = String(args?.timezone ?? "").trim();
+    if (!isTimeZone(tz)) return { ok: false, why: `"${tz}" is not an IANA time zone. Use one like Europe/Vienna.` };
+    const timezone = canonicalZone(tz);
+    let until: Date | null = null;
+    const raw = String(args?.until ?? "").trim();
+    if (raw) {
+        if (!isValidLocalDate(raw)) return { ok: false, why: `"until" must be a real date, YYYY-MM-DD; got "${raw}".` };
+        if (raw < localParts(now, timezone).ymd) return { ok: false, why: `"until" ${raw} is already over in ${timezone}.` };
+        if (raw > localParts(new Date(now.getTime() + 60 * 86400000), timezone).ymd) return { ok: false, why: `"until" ${raw} is more than 60 days away; leave it out instead.` };
+        const lastMinute = localTimeToDate(`${raw} 23:59`, timezone);
+        if (!lastMinute) return { ok: false, why: `"until" ${raw} could not be read.` };
+        until = new Date(lastMinute.getTime() + 59999);
+    }
+    return { ok: true, place, timezone, until };
+}
+
+// The group reply's [Context] sentence. The live reply and replay.ts both build
+// it here, so the model is tested on the words it is actually given.
+export function groupNowLine(zone: GroupZone, now: Date = new Date()): string {
+    const day = (d: Date) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: zone.timezone }).format(d);
+    const clock = currentTimeString(zone.timezone, now).replace(/ \([^()]*\)$/, "");
+    const where = zone.source === "set"
+        ? `${zone.timezone}, where the group is: ${zone.place}${zone.setAt ? `, set ${day(zone.setAt)}` : ""}${zone.until ? `, until ${day(zone.until)}` : ""}`
+        : `${zone.timezone}, guessed from the members' phone numbers; if the chat shows the group is somewhere else, use the local time there`;
+    return `[Context] Right now it is ${clock} (${where}). Use this for any date/time reasoning.`;
+}
+
 // --- Activity histogram analysis (UTC hour-of-day) ---
 
 export function activeHoursFromHistogram(hist: any): {
@@ -873,7 +988,10 @@ export function groupStanding(g: { addedAt?: Date | string | null; dailyReplyCou
     const today = now.toISOString().slice(0, 10);
     const used = g?.dailyResetDate === today ? Math.max(0, Number(g?.dailyReplyCount || 0)) : 0;
     const left = Math.max(0, limit - used);
-    lines.push(`- Replies left today in this group: ${left} of ${limit} (a lone emoji reaction costs none). This is a real counter: if someone asks how many you have left, that is the number. Each line you send spends one, so a line that only keeps banter going is one you won't have when somebody needs you.${left <= 5 ? " You are nearly out — spend what is left only on a real request." : ""}`);
+    // "3 of 20" was read as 3 USED, and the answer came out as 17 — 4 runs in
+    // 10 (GEP-184). So the line is shaped as the answer, says which way the
+    // number points, and gives no used count to repeat.
+    lines.push(`- Replies you still have LEFT today in this group: ${left} (your daily limit is ${limit}; a lone emoji reaction costs none). This is a real counter: if someone asks how many you have left, the answer is ${left} — what remains, not what you have used. A count someone in the chat makes is a guess; this is the number. Each line you send spends one, so a line that only keeps banter going is one you won't have when somebody needs you.${left <= 5 ? " You are nearly out — spend what is left only on a real request." : ""}`);
     return `[Where you stand in this group]\n${lines.join("\n")}`;
 }
 
@@ -1358,6 +1476,30 @@ export function attributeToScheduler(kind: string, text: string, schedulerName?:
     return kind === "poll" ? `${text} (via ${handle})` : `${text}\n\n— via ${handle}`;
 }
 
+// GEP-135: the same text posted twice into a group for the same person within
+// this window is refused (mongo.deliverScheduledTask). Ten minutes covers "send
+// it again without the via" without blocking a line repeated on purpose later.
+export const DUPLICATE_POST_WINDOW_MS = 10 * 60 * 1000;
+
+// What makes two posts "the same message": equal once the "— via" credit is
+// dropped, punctuation ignored, whitespace collapsed and case folded. Diacritics
+// are kept on purpose ("când" and "cand" are different texts). Returned as a
+// sha256 so the store holds no message content, only its fingerprint.
+//
+// Punctuation (GEP-194): a model retyping a person's line adds or drops a final
+// "." / "…" / "!" and swaps „“ for "" all the time, and that retype is the
+// likeliest real duplicate. \p{P} is punctuation only — letters (diacritics
+// included), digits and symbols survive. Symbols (\p{S}) are deliberately kept:
+// that is where emoji live, and "👍" and "👎" are different messages. Each run
+// becomes a space, not nothing, so "1.5" and "15" stay apart. A text that is
+// nothing but punctuation keeps it, rather than every such post hashing alike.
+export function postKey(text: string): string {
+    const bare = String(text || "").replace(/\s*[—–-]\s*via\s+@?[^\n]*$/i, "");
+    const fold = (s: string) => s.replace(/\s+/g, " ").trim().toLocaleLowerCase();
+    const norm = fold(bare.replace(/\p{P}+/gu, " ")) || fold(bare);
+    return crypto.createHash("sha256").update(norm).digest("hex");
+}
+
 // WhatsApp itself refuses polls with more than 12 options.
 export const MAX_POLL_OPTIONS = 12;
 
@@ -1466,12 +1608,31 @@ export function rosterHasBot(ids: unknown[] | null | undefined): boolean {
 // can't be read we fall back to the event payload's ids — which list only the
 // members the event is about, so a payload without him is NOT proof he left:
 // "inconclusive", and the botPresent flag is left as it was (GEP-92).
-export function groupMembership(info: { participants?: unknown[] } | null | undefined, payload: unknown[]):
+//
+// The event's own `change` outranks both (GEP-213). A removal that names him —
+// wa-gateway's "remove_self", or a "remove"/"leave" listing his number — is the
+// removal itself, and authoritative. It has to be checked first: after a
+// removal the roster can no longer be read, and the payload then falls back to
+// the roster the gateway had cached a moment before, which still lists him, so
+// the payload test below read his own removal as "present".
+export function groupMembership(info: { participants?: unknown[] } | null | undefined, payload: unknown[],
+    change?: { action?: string; participants?: unknown[] } | null):
     { participantIds: string[]; authoritative: boolean; verdict: "present" | "removed" | "inconclusive" } {
+    if (removesBot(change)) {
+        const roster = info && Array.isArray(info.participants) && info.participants.length > 0 ? info.participants : [];
+        return { participantIds: stripBot(roster.map(id => String(id))), authoritative: true, verdict: "removed" };
+    }
     const authoritative = !!info && Array.isArray(info.participants) && info.participants.length > 0;
     const participantIds = (authoritative ? info!.participants! : (Array.isArray(payload) ? payload : [])).map(id => String(id));
     const verdict = rosterHasBot(participantIds) ? "present" : (authoritative ? "removed" : "inconclusive");
     return { participantIds, authoritative, verdict };
+}
+// Is this group change his own removal? "remove_self" is wa-gateway's name for
+// exactly that; a plain "remove" (or "leave") counts when it lists his number.
+export function removesBot(change?: { action?: string; participants?: unknown[] } | null): boolean {
+    const action = String(change?.action || "");
+    if (action === "remove_self") return true;
+    return (action === "remove" || action === "leave") && rosterHasBot(change?.participants);
 }
 // The dialable WhatsApp number people add to a group to invite Gepetel.
 export const BOT_PHONE_DISPLAY = "+40750271099";
@@ -1505,6 +1666,12 @@ const OUT_OF_CREDITS: Record<string, (who: string) => string> = {
     French: w => `Oups... je n'ai plus de crédits 😅 Dites à ${w} de recharger.`,
     German: w => `Ups... meine Credits sind alle 😅 Sagt ${w}, er soll aufladen.`,
 };
+
+// Kept beside that line in the archive. Read back later, "out of credits" was
+// taken for their own daily replies: on 2026-12-07, asked on a call about it,
+// he looked at their allowance (20 left) and said the line "was wrong" — it
+// was his own OpenAI balance, empty for hours, and true when sent.
+export const OUT_OF_CREDITS_NOTE = "[note for you, not sent: this was true when sent. Your own AI balance was empty and the owner had to top it up; nothing to do with their daily replies or plan. If they ask, it's fixed now that you're answering.]";
 
 export function outOfCreditsMessage(language: string = "English", creator: string = CREATOR_NAME): string {
     return (OUT_OF_CREDITS[language] || OUT_OF_CREDITS.English)(creator);
@@ -1591,7 +1758,10 @@ export function dmUnlimited(chatId: string, env: Record<string, string | undefin
 
 // A group member Gepetel knows by name: the digits of their number and the name
 // as it was learned (a WhatsApp profile name, so often a full name).
-export type NamedMember = { phone: string; name: string };
+// `aliases` are other labels the model may have used for the same person —
+// their Member-xxx handle, once they have a real name (GEP-224): a reminder
+// written while they were nameless still names them by the handle.
+export type NamedMember = { phone: string; name: string; aliases?: string[] };
 
 // One outbound group message in its two forms.
 //   sent     — what goes to WhatsApp: every named member becomes `@<digits>`,
@@ -1623,10 +1793,18 @@ export type TaggedText = { sent: string; mentions: string[]; archived: string };
 //     "Anastasia", and nothing is touched inside an email address.
 //   • A tag already written as `@<digits>` is kept, and declared, if it's a
 //     member's number.
+//   • An alias (a Member-xxx handle) counts as a whole, with or without `@`,
+//     and only with its exact capitalisation — it is never an ordinary word.
+//     It is not split into tokens. It tags the member, so `archived` shows
+//     their real name, not the handle.
 export function tagMembers(text: string, members: NamedMember[]): TaggedText {
     const body = String(text || "");
     const clean = (members || [])
-        .map(m => ({ phone: phoneDigits(m.phone), name: String(m.name || "").trim().replace(/\s+/g, " ") }))
+        .map(m => ({
+            phone: phoneDigits(m.phone),
+            name: String(m.name || "").trim().replace(/\s+/g, " "),
+            aliases: (m.aliases || []).map(a => String(a || "").trim()).filter(Boolean),
+        }))
         .filter(m => m.phone && m.name);
     if (!body || !clean.length) return { sent: body, mentions: [], archived: body };
 
@@ -1642,10 +1820,11 @@ export function tagMembers(text: string, members: NamedMember[]): TaggedText {
         }
     }
 
-    type Candidate = { needle: string; member: typeof clean[number] };
+    type Candidate = { needle: string; member: typeof clean[number]; exact?: boolean };
     const candidates: Candidate[] = [];
     for (const m of clean) {
         if (hasLetter(m.name)) candidates.push({ needle: m.name, member: m });
+        for (const a of new Set(m.aliases)) if (a !== m.name) candidates.push({ needle: a, member: m, exact: true });
         for (const tok of new Set(m.name.split(" "))) {
             if (!hasLetter(tok) || tok === m.name) continue;
             if (tokenOwners.get(tok.toLowerCase())!.size !== 1) continue;   // ambiguous
@@ -1677,6 +1856,7 @@ export function tagMembers(text: string, members: NamedMember[]): TaggedText {
         const re = new RegExp(`(?<![\\p{L}\\p{N}_@])(@?)${esc(c.needle)}(?![\\p{L}\\p{N}_@])`, "giu");
         out = out.replace(re, (whole, at) => {
             const written = whole.slice(at.length);
+            if (c.exact) return written === c.needle ? slot(c.member) : whole;
             if (!at) {
                 // Bare: exact capitalisation, and long enough to be a name, not a word.
                 if (written !== c.needle || c.needle.length < 3) return whole;
@@ -1699,6 +1879,76 @@ export function tagMembers(text: string, members: NamedMember[]): TaggedText {
         mentions,
         archived: expand(s => `@${s.name}`),
     };
+}
+
+// The last line of defence on the way out of a group (GEP-224): a Member-xxx
+// handle is an internal pseudonym and means nothing to the people reading.
+// Whatever tagMembers could not turn into a real tag is removed — a missing
+// word is better than a pseudonym — and what was removed is returned so the
+// caller can log it (the handle only; never a number, never the text).
+// A dangling "and" is left as it is, on purpose: the warning is what gets the
+// cause fixed, not a prettier sentence.
+//
+// `only`, when given, limits the scrub to those handles: the archived copy
+// legitimately reads "@Member-xxx" for a nameless member who WAS tagged.
+export function scrubHandles(text: string, only?: string[]): { text: string; removed: string[] } {
+    const body = String(text || "");
+    if (only && !only.length) return { text: body, removed: [] };
+    const re = /(?<![\p{L}\p{N}_@-])@?Member-[0-9a-z]{3}(?![\p{L}\p{N}_-])/gu;
+    const removed: string[] = [];
+    // Only the lines a handle was removed from are tidied; everything else,
+    // including indentation, is left exactly as it was written.
+    const lines = body.split("\n").map(line => {
+        let hit = false;
+        const stripped = line.replace(re, whole => {
+            const h = whole.replace(/^@/, "");
+            if (only && !only.includes(h)) return whole;
+            hit = true;
+            if (!removed.includes(h)) removed.push(h);
+            return "";
+        });
+        if (!hit) return line;
+        const indent = (line.match(/^[ \t]*/) || [""])[0];
+        const rest = stripped.slice(indent.length)
+            .replace(/[ \t]{2,}/g, " ")
+            .replace(/[ \t]+([,.;:!?])/g, "$1")
+            .trim();
+        return rest ? indent + rest : "";
+    });
+    if (!removed.length) return { text: body, removed };
+    const tidy = lines.join("\n");
+    return { text: tidy, removed };
+}
+
+// scrubHandles over an outgoing group message, logging what had to be removed
+// — chat id and handles only. Whatever is left in `sent` was not tagged; the
+// same handles go from `archived`, so the model reads back what the group got.
+// Private chats never carry handles to scrub, and are returned untouched.
+export function scrubTagged(chatId: string, tagged: TaggedText): TaggedText {
+    if (!isGroupChatId(chatId)) return tagged;
+    const sent = scrubHandles(tagged.sent);
+    if (!sent.removed.length) return tagged;
+    const archived = scrubHandles(tagged.archived, sent.removed);
+    console.warn(`[handles] ${chatId} left untagged: ${sent.removed.join(", ")}`);
+    return { sent: sent.text, mentions: tagged.mentions, archived: archived.text };
+}
+
+// GEP-224 B: the roster refresh before the scrub, its pure half.
+// Does an outgoing group text still carry a Member-xxx handle after tagging?
+// Same pattern as scrubHandles, so the two never disagree about what a handle is.
+export function untaggedHandles(text: string): string[] {
+    return scrubHandles(text).removed;
+}
+
+// What a fresh roster read (wa.getGroupInfo) is good for before a send: the
+// participant ids to store, or null when the answer is not a usable roster —
+// a failed read (null), "not a member", an empty list, or a roster without
+// Gepetel in it. Those are left to the paths that own the presence flag; here a
+// doubtful answer just means "don't re-tag, go on to the scrub".
+export function refreshedRoster(info: { participants?: unknown[]; notMember?: boolean } | null | undefined): string[] | null {
+    if (!info || info.notMember) return null;
+    const ms = groupMembership(info, []);
+    return ms.authoritative && ms.verdict === "present" ? ms.participantIds : null;
 }
 
 // --- MCP connector helpers (pure) ---
@@ -2000,6 +2250,31 @@ export function gapMarker(prev: Date | null | undefined, next: Date | null | und
     return `[${humanGap(ms)} of silence]`;
 }
 
+// The transcript an unprompted post reads (prompts/gossip.txt): each line as
+// "from: text" (cut at 300), a gap marker between two lines an hour or more
+// apart, and a closing OLD marker when the room has been quiet that long. One
+// function so the cron and the replays (src/replay.ts, kind "gossip") hand the
+// model the same thing — a replay that formats its own transcript tests a
+// prompt nobody sends.
+export function gossipConversation(recent: { from?: any; text?: any; timestamp?: any }[], now: number = Date.now()): string {
+    const lines: string[] = [];
+    let prevAt: Date | undefined;
+    for (const msg of recent) {
+        const at = msg.timestamp ? new Date(msg.timestamp) : undefined;
+        const gap = gapMarker(prevAt, at);
+        if (gap) lines.push(gap);
+        prevAt = at || prevAt;
+        lines.push(`${msg.from}: ${String(msg.text).slice(0, 300)}`);
+    }
+    // How stale the room is at the moment of speaking. This is the line
+    // that stops him treating an old plan as something happening today.
+    if (prevAt) {
+        const since = now - prevAt.getTime();
+        if (since >= CONVERSATION_GAP_MS) lines.push(`[nobody has said anything for ${humanGap(since)} — everything above is OLD]`);
+    }
+    return lines.join("\n");
+}
+
 // Deliberately coarse — the model needs "days ago", not a stopwatch.
 export function humanGap(ms: number): string {
     const mins = Math.round(ms / 60000);
@@ -2233,19 +2508,20 @@ export function redactSecrets(value: any): any {
 
 export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, markForwarded, acceptFirstName, normalizePhone,
     publicBaseUrl, localTimeToDate, looksLikeExtractionAttempt,
-    gapMarker, humanGap, CONVERSATION_GAP_MS,
+    gapMarker, humanGap, CONVERSATION_GAP_MS, gossipConversation,
     isGroupChatId, isPrivateChatId, normalizeMentions, isMentioned, anonymousHandle, isAnonymousHandle, isPlaceholderName,
     cleanWhatsAppText, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, overTalking, BURST_WINDOW_MS, BURST_REPLIES, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
     CALLING_CODES, dominantBy, countryOf, inferRegion, inferLanguage, replyLanguage, secretEquals, basicAuthPassword, inferTimezone, currentTimeString,
+    GROUP_LOCATION_DAYS, isTimeZone, canonicalZone, groupZone, groupZoneLapses, groupNowLine, groupLocationInput,
     activeHoursFromHistogram, pickSendHourUTC, computeNextUnpromptedAt,
     UNPROMPTED_COOLDOWN_MS, UNPROMPTED_WINDOW_MS, foldName, addressedNames, unknownAddressedName, withinWindow, UNPROMPTED_WATCH_MESSAGES, UNPROMPTED_WATCH_MS, inUnpromptedCooldown, unpromptedWatchOpen, unpromptedWatchExhausted, parsePushbackVerdict,
     CONTINUATION_WINDOW_MS, replyGateDecision, answersHisQuestion, reactionOnly, looksReadOnlyTool, ASKED_ONLY_MS, askedOnlyUntil, isAskedOnly,
-    BOT_PHONE_DIGITS, BOT_PHONE_DISPLAY, rosterHasBot, groupMembership, stripBot, phoneDigits, isParticipant, firstName, shouldGreetGroup, REJOIN_SILENCE_MS,
-    CREATOR_NAME, isOutOfCredits, outOfCreditsMessage, dmLimitMessage, dmUnlimited, memoryArgsBrief,
+    BOT_PHONE_DIGITS, BOT_PHONE_DISPLAY, rosterHasBot, groupMembership, removesBot, stripBot, phoneDigits, isParticipant, firstName, shouldGreetGroup, REJOIN_SILENCE_MS,
+    CREATOR_NAME, isOutOfCredits, outOfCreditsMessage, OUT_OF_CREDITS_NOTE, dmLimitMessage, dmUnlimited, memoryArgsBrief,
     splitBill, nextOccurrence, htmlToText, parseSince, timeAgo, formatQuotedContext, formatReaction,
     splitEvenly, computeBalances, settleUp, formatAmount, currencyForRegion, convertBook,
     localParts, isTaskDue, isTaskMissed, CATCHUP_HOURS, normalizeDaysOfWeek, normalizeDaysOfMonth, describeSchedule, weeksBetween, WORKDAYS,
-    TASK_KINDS, MAX_POLL_OPTIONS, validateTaskPayload, attributeToScheduler, isValidLocalDate, tagMembers,
+    TASK_KINDS, MAX_POLL_OPTIONS, validateTaskPayload, attributeToScheduler, postKey, DUPLICATE_POST_WINDOW_MS, isValidLocalDate, tagMembers, scrubHandles, scrubTagged, untaggedHandles, refreshedRoster,
     parseJsonRpcResponse, mcpServerLabel, hostOf, normalizeHeaders, redactSecrets,
     resourceMetadataUrlFrom, protectedResourceMetadataUrls, authServerMetadataUrls, preRegisteredClient,
     connectorSetupMessage, connectorConnectedMessage, connectorFailedMessage, connectorRemovedMessage,
