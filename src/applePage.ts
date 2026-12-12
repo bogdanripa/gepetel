@@ -42,9 +42,10 @@ const EN: Words = {
 const RO: Words = {
     title: "Conectează-ți calendarul Apple",
     lead: "Apple îți dă o parolă separată, doar pentru Gepetel. Durează un minut.",
-    make: "Fă parola la Apple", open: "Deschide account.apple.com", nameIt: "Numește-o „Gepetel” și copiaz-o.",
-    bring: "Adu-o aici",
-    appleId: "Apple ID (emailul de iCloud)", password: "Parola de la Apple", passwordHint: "abcd-efgh-ijkl-mnop", paste: "Lipește",
+    make: "Fă parola la Apple", open: "Deschide account.apple.com", // "Copy" and "paste" as people here say them, and as the phone itself labels them.
+    nameIt: "Numește-o „Gepetel” și dă-i copy.",
+    bring: "Dă-i paste aici",
+    appleId: "Apple ID (emailul de iCloud)", password: "Parola de la Apple", passwordHint: "abcd-efgh-ijkl-mnop", paste: "Paste",
     submit: "Conectează calendarul",
     why: "De ce așa? E sigur?",
     whyText: "Apple nu oferă alt mod de a conecta calendarul la o altă aplicație. Parola ta reală de Apple nu ți se cere niciodată aici. Cea făcută pentru Gepetel e ținută criptat, folosită doar ca să-ți citească și să-ți scrie calendarul, și o poți șterge oricând din account.apple.com: accesul se oprește pe loc.",
