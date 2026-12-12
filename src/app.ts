@@ -399,7 +399,12 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
     const timezone = groupZone ? groupZone.timezone : u.inferTimezone([chatId]);
 
     let reply: {answer: string; responseId: string; waits?: string; leftGroup?: boolean; consumedMessages?: {from: string; text: string; timestamp?: Date}[]};
-    const {numberOfParticipants} = await m.newMessage(chatId, author, text, wa.getGroupInfo, groupName);
+    const {numberOfParticipants, name: storedGroupName} = await m.newMessage(chatId, author, text, wa.getGroupInfo, groupName);
+    // wa-gateway sends no subject (chatName is ""), so without this every group
+    // reply was told the group has no name (GEP-240). A chatName that came with
+    // the message (whapi) still wins; the stored one is read after newMessage's
+    // refresh, so a group named since he joined is right on the next message.
+    if (isGroupMessage && !groupName) groupName = storedGroupName || groupName;
     // If they are asking about something said out loud, it becomes words before
     // the history is read — otherwise this reply sees "a voice message" and
     // says exactly that.

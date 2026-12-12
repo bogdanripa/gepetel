@@ -821,6 +821,10 @@ async function newMessage(chatId: string, from: string, text: string, cb: Functi
     return {
         numberOfParticipants: group.numParticipants,
         previousMessageId: group.previousMessageId,
+        // The stored name, read after the refresh above (GEP-240). wa-gateway
+        // never puts a subject on a message, so this is the only place a group
+        // reply can learn what the group is called.
+        name: group.name || "",
     };
 }
 
