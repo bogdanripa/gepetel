@@ -61,7 +61,11 @@ export function icloudDav(login: AppleLogin, serverUrl: string = ICLOUD_CALDAV, 
             if (!kept && entry) entry.calendars = { at: now(), list };
             raw.clear();
             for (const x of list) raw.set(x.url, x);
-            return list.map((x: any): DavCalendar => ({ url: x.url, name: typeof x.displayName === "string" && x.displayName.trim() ? x.displayName.trim() : "Calendar", components: x.components }));
+            return list.map((x: any): DavCalendar => ({
+                url: x.url, name: typeof x.displayName === "string" && x.displayName.trim() ? x.displayName.trim() : "Calendar", components: x.components,
+                // The server keeps a calendar's zone as a whole VTIMEZONE; its name is what is wanted.
+                timeZone: (/^TZID:(.+)$/m.exec(typeof x.timezone === "string" ? x.timezone : "")?.[1] || "").trim() || undefined,
+            }));
         }),
         objects: (calendar, range) => run(async c => (await c.fetchCalendarObjects({ calendar: raw.get(calendar.url) || { url: calendar.url }, timeRange: range }))
             .filter((o: any) => typeof o?.data === "string" && o.data.includes("BEGIN:VEVENT")).map((o: any): DavObject => ({ url: o.url, etag: o.etag, data: o.data }))),
