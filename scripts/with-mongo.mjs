@@ -32,6 +32,7 @@ export const DB_SUITES = [
     "tests/goalsDb.test.mjs",
     "tests/groupCatchUpDb.test.mjs",
     "tests/groupLocationDb.test.mjs",
+    "tests/groupNameDb.test.mjs",
     "tests/houseRulesDb.test.mjs",
     "tests/leftGroupDb.test.mjs",
     "tests/noFilterDb.test.mjs",
