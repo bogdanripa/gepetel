@@ -1081,6 +1081,30 @@ export function overTalking(hisRecentReplies: number): boolean {
     return hisRecentReplies >= BURST_REPLIES;
 }
 
+// The brake is for a group talking among itself, not for one person who is
+// asking him things. Those five lines may all be answers to the same member,
+// with nobody else speaking in between — a one-on-one exchange that happens to
+// sit in a group (Hydrabrew, 2026-12-12: four questions in two minutes, four
+// answers, then "reply!" and silence). So: the first of his lines the brake
+// counted (words, not reactions, at or after `since`), the human line just
+// before it if the archive has one, and every human line after it must all be
+// the author's, and the last line — the one being decided on — theirs too.
+// Anything short of that, including no counted line at all, keeps the brake.
+export function oneOnOne(recent: { from: string; text: string; at?: Date | string }[], author: string, since: Date): boolean {
+    if (!author || author === "Gepetel" || !recent.length) return false;
+    if (recent[recent.length - 1].from !== author) return false;
+    const counted = (m: { from: string; text: string; at?: Date | string }) =>
+        m.from === "Gepetel" && !/^\[reacted /.test(String(m.text || "")) && !!m.at && new Date(m.at).getTime() >= since.getTime();
+    const first = recent.findIndex(counted);
+    if (first < 0) return false;
+    for (let i = first - 1; i >= 0; i--) {
+        if (recent[i].from === "Gepetel") continue;
+        if (recent[i].from !== author) return false;
+        break;
+    }
+    return recent.slice(first + 1).every(m => m.from === "Gepetel" || m.from === author);
+}
+
 /** How long ago, for a person: "20 minutes", "5 hours", "3 days". */
 function agoWords(ms: number): string {
     const min = Math.max(1, Math.round(ms / 60000));
@@ -2660,7 +2684,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     publicBaseUrl, localTimeToDate, looksLikeExtractionAttempt,
     gapMarker, humanGap, CONVERSATION_GAP_MS, gossipConversation,
     isGroupChatId, isPrivateChatId, normalizeMentions, isMentioned, anonymousHandle, isAnonymousHandle, isPlaceholderName,
-    cleanWhatsAppText, productLink, urlsIn, toolUrlsOf, productKeys, guardProductLinks, logLinkFix, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, overTalking, BURST_WINDOW_MS, BURST_REPLIES, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
+    cleanWhatsAppText, productLink, urlsIn, toolUrlsOf, productKeys, guardProductLinks, logLinkFix, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, overTalking, oneOnOne, BURST_WINDOW_MS, BURST_REPLIES, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
     CALLING_CODES, dominantBy, countryOf, inferRegion, inferLanguage, replyLanguage, secretEquals, basicAuthPassword, inferTimezone, currentTimeString,
     GROUP_LOCATION_DAYS, isTimeZone, canonicalZone, groupZone, groupZoneLapses, groupNowLine, groupLocationInput,
     activeHoursFromHistogram, pickSendHourUTC, computeNextUnpromptedAt,

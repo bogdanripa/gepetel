@@ -59,6 +59,78 @@ test("five lines of his in ten minutes, and only his name wakes him", () => {
   assert.equal(u.BURST_WINDOW_MS, 10 * 60 * 1000);
 });
 
+// One member asking him things, one after another, is a conversation, not him
+// over-talking a group (Hydrabrew, 2026-12-12: four questions, four answers,
+// then "reply!" logged as talked-enough). Names changed.
+{
+  const now = new Date("2026-12-12T10:10:00Z");
+  const since = new Date(now.getTime() - u.BURST_WINDOW_MS);
+  const at = min => new Date(now.getTime() - min * 60_000);
+  const exchange = (asker = "Ravi") => [
+    { from: "Meera", text: "morning all", at: at(30) },
+    { from: asker, text: "which grinder for the cold brew?", at: at(9) },
+    { from: "Gepetel", text: "A burr grinder on its coarsest setting.", at: at(8.8) },
+    { from: asker, text: "how long to steep?", at: at(8.5) },
+    { from: "Gepetel", text: "16 to 18 hours in the fridge.", at: at(8.3) },
+    { from: asker, text: "ratio?", at: at(8) },
+    { from: "Gepetel", text: "1 part coffee to 8 parts water.", at: at(7.8) },
+    { from: "Gepetel", text: "[reacted 👍 to Ravi]", at: at(7.7) },
+    { from: asker, text: "and to dilute after?", at: at(7.5) },
+    { from: "Gepetel", text: "Half and half with water or milk.", at: at(7.3) },
+    { from: "Gepetel", text: "Taste it before diluting the whole batch.", at: at(7.2) },
+  ];
+  test("(a) one asker, many questions: the brake spares the prod", () => {
+    const recent = [...exchange(), { from: "Ravi", text: "reply!", at: at(0) }];
+    assert.equal(recent.filter(m => m.from === "Gepetel" && !m.text.startsWith("[reacted ")).length >= u.BURST_REPLIES, true);
+    assert.equal(u.oneOnOne(recent, "Ravi", since), true);
+  });
+  test("(b) a group talking among itself, him chiming in: still braked", () => {
+    const recent = [
+      { from: "Meera", text: "dinner at 8?", at: at(9) },
+      { from: "Gepetel", text: "8 works for the restaurant, they close at 11.", at: at(8.9) },
+      { from: "Arjun", text: "I can do 8:30", at: at(8) },
+      { from: "Gepetel", text: "Booking for 8:30 is still open.", at: at(7.9) },
+      { from: "Ravi", text: "who's driving", at: at(7) },
+      { from: "Gepetel", text: "It's 20 minutes by car.", at: at(6.9) },
+      { from: "Meera", text: "I'll drive", at: at(6) },
+      { from: "Gepetel", text: "Parking is free after 7.", at: at(5.9) },
+      { from: "Arjun", text: "nice", at: at(5) },
+      { from: "Gepetel", text: "Enjoy!", at: at(4.9) },
+      { from: "Ravi", text: "see you all there", at: at(0) },
+    ];
+    for (const who of ["Ravi", "Meera", "Arjun"]) {
+      const r = who === "Ravi" ? recent : [...recent, { from: who, text: "ok", at: now }];
+      assert.equal(u.oneOnOne(r, who, since), false, who);
+    }
+  });
+  test("(c) someone else writes in between: braked", () => {
+    const recent = exchange();
+    recent.splice(6, 0, { from: "Meera", text: "same question here", at: at(8.1) });
+    assert.equal(u.oneOnOne([...recent, { from: "Ravi", text: "reply!", at: at(0) }], "Ravi", since), false);
+  });
+  test("(d) his first counted line answered somebody else: braked", () => {
+    const recent = [
+      { from: "Meera", text: "is the shop open today?", at: at(9.5) },
+      { from: "Gepetel", text: "Until 18:00 today.", at: at(9) },
+      ...exchange().slice(3),
+      { from: "Ravi", text: "reply!", at: at(0) },
+    ];
+    assert.equal(u.oneOnOne(recent, "Ravi", since), false);
+  });
+  test("(e) the prod comes from someone else: braked", () => {
+    const recent = [...exchange(), { from: "Meera", text: "reply!", at: at(0) }];
+    assert.equal(u.oneOnOne(recent, "Meera", since), false);
+    assert.equal(u.oneOnOne(recent, "Ravi", since), false, "and it is not Ravi's message being decided");
+  });
+  test("only lines inside the window count, and none at all keeps the brake", () => {
+    // His lines before the window are not the burst: the exchange inside it
+    // starts at its first counted line, and an empty window is not an exception.
+    assert.equal(u.oneOnOne([{ from: "Gepetel", text: "old", at: at(30) }, { from: "Ravi", text: "hi", at: now }], "Ravi", since), false);
+    assert.equal(u.oneOnOne([], "Ravi", since), false);
+    assert.equal(u.oneOnOne(exchange(), "", since), false);
+  });
+}
+
 test("he is told what he can have seen, and since when", () => {
   const now = new Date("2026-11-19T12:35:00Z");
   const s = u.groupStanding({ addedAt: new Date("2026-11-18T12:52:00Z"), dailyReplyCount: 0, dailyReplyLimit: 20, dailyResetDate: "2026-11-19" }, now);
