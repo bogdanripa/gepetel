@@ -233,13 +233,32 @@ export function guardProductLinks(text: string, fromTools?: Set<string> | null, 
 export const logLinkFix = (where: string) => (f: LinkFix) =>
     console.log(`[links] ${where}: ${f.action === "search" ? "replaced" : "dropped"} a product link on ${f.host} (${f.reason})`);
 
+// Web-search citations tag every link with utm_source=openai, which tells the
+// reader which vendor wrote the reply. Drop that one parameter wherever it sits
+// in the query. The query is split on "&" and rejoined rather than parsed with
+// URLSearchParams, which would re-encode the other values (%2C -> ",", "+" ->
+// "%20"): everything else in the URL stays byte-identical. Punctuation glued to
+// the end of the URL (a closing bracket, a full stop) is set aside first so it
+// is neither mistaken for part of the value nor lost.
+function stripOpenAiUtm(match: string): string {
+    const [, url, trail] = match.match(/^(.*?)([)\].,;:!?'"*_~]*)$/s)!;
+    const q = url.indexOf("?");
+    if (q < 0) return match;
+    const h = url.indexOf("#", q);
+    const end = h < 0 ? url.length : h;
+    const params = url.slice(q + 1, end).split("&");
+    const kept = params.filter((p) => p !== "utm_source=openai");
+    if (kept.length === params.length) return match;
+    const query = kept.filter((p) => p !== "").length ? "?" + kept.join("&") : "";
+    return url.slice(0, q) + query + url.slice(end) + trail;
+}
+
 export function cleanWhatsAppText(message: string): string {
     const text = plainDashes(message || "")
         .replace(/\[[^\]]+\]\((http[^\)]+)\)/g, "$1")   // [text](url) -> url
         .replace(/^\s*#{1,6}\s*(.+)$/gm, "*$1*")          // # heading -> *heading*
         .replace(/(\*\*)(.*?)\1/g, "*$2*")                // **bold** -> *bold*
-        .replace(/\?utm_source=openai&/g, "?")
-        .replace(/\?utm_source=openai/g, "")
+        .replace(/(?:https?:\/\/|www\.)[^\s<>]+/g, stripOpenAiUtm)
         // A URL must stand alone. WhatsApp's linkifier and the gateway's link
         // preview both grab the first URL-looking run in the text, punctuation
         // included: "(https://x.com/en/)" previews https://x.com/en/) — a 404
