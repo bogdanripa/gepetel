@@ -81,6 +81,75 @@ describe("normalizeMentions / isMentioned", () => {
   });
 });
 
+describe("product links (GEP-244)", () => {
+  const quiet = fn => () => { const l = console.log; console.log = () => {}; try { fn(); } finally { console.log = l; } };
+  const fixes = [];
+  const guard = (t, keys) => { fixes.length = 0; return u.guardProductLinks(t, keys, f => fixes.push(f)); };
+  const keys = urls => u.productKeys(urls);
+
+  test("a 9-character ASIN becomes a search link built from the line's text", () => {
+    assert.equal(guard("Kettles: https://www.amazon.in/dp/B00PNQXCY"), "Kettles: https://www.amazon.in/s?k=Kettles");
+    assert.deepEqual(fixes, [{ host: "www.amazon.in", reason: "bad-id", action: "search" }]);
+  });
+  test("…on every send path, through cleanWhatsAppText", quiet(() => {
+    assert.equal(u.cleanWhatsAppText("Kettles: https://www.amazon.in/dp/B00PNQXCY"), "Kettles: https://www.amazon.in/s?k=Kettles");
+    assert.equal(u.cleanWhatsAppText("- *Kettle* (₹479): https://www.amazon.in/dp/B00PNQXCY"), "- *Kettle* (₹479): https://www.amazon.in/s?k=Kettle");
+  }));
+  test("the slug is the query when the URL has one", () => {
+    assert.equal(guard("Grinder https://www.amazon.de/Some-Burr-Grinder/dp/B0BAD"), "Grinder https://www.amazon.de/s?k=Some+Burr+Grinder");
+  });
+  test("with nothing to search for, the link is removed and the line tidied", () => {
+    assert.equal(guard("https://www.amazon.in/dp/B00PNQXCY"), "");
+    assert.equal(guard("Line one\n(https://www.amazon.in/dp/12) — here:"), "Line one\n— here");
+    assert.equal(fixes[0].action, "dropped");
+  });
+  test("a valid id that a tool returned that turn is sent unchanged, tracking params or not", () => {
+    const k = keys(["https://www.amazon.com/Some-Kettle/dp/B00PNQXCY1?utm_source=openai&ref=sr_1_1"]);
+    assert.equal(guard("Kettle: https://www.amazon.com/Some-Kettle/dp/B00PNQXCY1", k), "Kettle: https://www.amazon.com/Some-Kettle/dp/B00PNQXCY1");
+    assert.equal(guard("Kettle: https://amazon.com/dp/B00PNQXCY1/ref=x?tag=y", k), "Kettle: https://amazon.com/dp/B00PNQXCY1/ref=x?tag=y");
+    assert.deepEqual(fixes, []);
+  });
+  test("the same valid link that no tool returned becomes a search link", () => {
+    assert.equal(guard("Kettle: https://www.amazon.com/Some-Kettle/dp/B00PNQXCY1", keys([])), "Kettle: https://www.amazon.com/s?k=Some+Kettle");
+    assert.deepEqual(fixes, [{ host: "www.amazon.com", reason: "not-from-tool", action: "search" }]);
+    // Another TLD is another shop: amazon.de's page does not vouch for amazon.com's.
+    assert.match(guard("x https://www.amazon.com/dp/B00PNQXCY1", keys(["https://www.amazon.de/dp/B00PNQXCY1"])), /\/s\?k=x$/);
+  });
+  test("without a tool set (send paths) a valid id is left alone", () => {
+    assert.equal(guard("Kettle: https://www.amazon.com/dp/B00PNQXCY1"), "Kettle: https://www.amazon.com/dp/B00PNQXCY1");
+  });
+  test("search links, home pages and other links are never changed", () => {
+    const none = keys([]);
+    for (const t of ["https://www.amazon.in/s?k=electric+kettle", "https://www.amazon.in/", "https://amazon.co.uk", "https://www.flipkart.com/x/p/itm123",
+      "https://pricedecode.in/kettle/dp/B00PNQXCY", "https://www.amazon.in/gp/help/customer/display.html", "see https://example.com/dp/123"]) {
+      assert.equal(guard(t, none), t);
+    }
+    assert.deepEqual(fixes, []);
+  });
+  test(".de, .co.uk, .com and the /gp/product/ form are handled the same way", () => {
+    assert.equal(guard("Waage: https://www.amazon.de/dp/B0SHORT"), "Waage: https://www.amazon.de/s?k=Waage");
+    assert.equal(guard("Scale: https://amazon.co.uk/gp/product/B0SHORT"), "Scale: https://www.amazon.co.uk/s?k=Scale");
+    assert.equal(guard("Scale: https://www.amazon.com/gp/product/b0lowercase"), "Scale: https://www.amazon.com/s?k=Scale");
+    assert.equal(guard("Scale: https://www.amazon.co.uk/gp/product/B012345678", keys(["https://www.amazon.co.uk/dp/B012345678"])), "Scale: https://www.amazon.co.uk/gp/product/B012345678");
+    assert.equal(guard("Scale: https://www.amazon.com.au/gp/product/B012345678", keys([])), "Scale: https://www.amazon.com.au/s?k=Scale");
+  });
+  test("code blocks are left alone", () => {
+    const t = "```\nhttps://www.amazon.in/dp/B00PNQXCY\n```";
+    assert.equal(guard(t), t);
+  });
+  test("punctuation glued to the link stays where it was", () => {
+    assert.equal(guard("Kettle (https://www.amazon.in/dp/B00PNQXCY)."), "Kettle (https://www.amazon.in/s?k=Kettle).");
+  });
+  test("tool URLs: hosted items whole, a message only through its url_citation annotations", () => {
+    const out = { output: [
+      { type: "mcp_call", output: "{\"link\":\"https:\\/\\/www.amazon.in\\/dp\\/B0FROMMCP1\"}" },
+      { type: "message", content: [{ text: "https://www.amazon.in/dp/B0MADEUP12", annotations: [{ type: "url_citation", url: "https://www.amazon.in/dp/B0CITED123" }] }] },
+    ] };
+    assert.deepEqual(u.toolUrlsOf(out), ["https://www.amazon.in/dp/B0FROMMCP1", "https://www.amazon.in/dp/B0CITED123"]);
+    assert.deepEqual(u.urlsIn({ a: ["see https://x.com/a.", { b: "https://y.com/b)" }] }), ["https://x.com/a", "https://y.com/b"]);
+  });
+});
+
 describe("cleanWhatsAppText", () => {
   test("markdown link -> bare url", () => {
     assert.equal(u.cleanWhatsAppText("see [ITV](https://itv.com/x)"), "see https://itv.com/x");

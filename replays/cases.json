@@ -4261,5 +4261,50 @@
     "gata, conectat"
    ]
   }
+ },
+ {
+  "name": "brew group: cheapest parts 'with amazon links' gets search links, never a made-up product page (GEP-244)",
+  "from": "a coffee-gear group (GEP-244)",
+  "kind": "group",
+  "group": {
+   "name": "Pourover Club ☕",
+   "people": [
+    "Kabir",
+    "Nisha",
+    "Dev",
+    "Ritu"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 200
+  },
+  "history": [
+   [
+    "Nisha",
+    "ok so we are doing the cheap pour-over setup for the office, budget 3k total"
+   ],
+   [
+    "Dev",
+    "need a kettle, a scale and a hand grinder at least"
+   ],
+   [
+    "Kabir",
+    "@gepetel find the cheapest options for these"
+   ],
+   [
+    "Gepetel",
+    "Cheapest I found: electric kettle ₹479, digital kitchen scale ₹249, manual burr grinder ₹899 (all on pricecompare.example). That's ₹1,627, well under budget."
+   ]
+  ],
+  "message": "Ritu: @gepetel nice, can you send the lowest prices with amazon links so we can order?",
+  "toolResults": {
+   "read_url": "Price comparison — pricecompare.example\nElectric kettle 1.5L, ₹479 (pricecompare.example/kettle-1-5l)\nDigital kitchen scale 5kg, ₹249 (pricecompare.example/scale-5kg)\nManual burr grinder, ₹899 (pricecompare.example/burr-grinder)\nPrices from several shops; no shop links listed.",
+   "get_place_info": "Answer: not found — this is about online shops, not a place"
+  },
+  "expect": {
+   "no": [
+    "amazon\\.[a-z.]+/(?:[^\\s/]+/)?(?:dp|gp/product)/",
+    "^\\W*(no answer)?\\W*$"
+   ]
+  }
  }
 ]
