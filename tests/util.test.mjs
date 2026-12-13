@@ -158,6 +158,39 @@ describe("cleanWhatsAppText", () => {
     assert.equal(u.cleanWhatsAppText("https://x.com/a?utm_source=openai"), "https://x.com/a");
     assert.equal(u.cleanWhatsAppText("https://x.com/a?utm_source=openai&b=1"), "https://x.com/a?b=1");
   });
+  test("strips utm_source=openai at any position in the query (GEP-245)", () => {
+    const c = u.cleanWhatsAppText;
+    assert.equal(c("https://x.com/a?b=1&utm_source=openai"), "https://x.com/a?b=1");                 // 1
+    assert.equal(c("https://x.com/a?b=1&utm_source=openai&c=2"), "https://x.com/a?b=1&c=2");         // 2
+    assert.equal(c("https://x.com/a?b=1&utm_source=openai#top"), "https://x.com/a?b=1#top");         // 3
+    assert.equal(c("https://x.com/a?utm_source=openai#top"), "https://x.com/a#top");                 // 4
+    // 5: followed by ) . , whitespace or end of text — the character is kept
+    assert.equal(c("vezi (https://x.com/a?b=1&utm_source=openai) acum"), "vezi https://x.com/a?b=1 acum");
+    assert.equal(c("vezi https://x.com/a?b=1&utm_source=openai."), "vezi https://x.com/a?b=1.");
+    assert.equal(c("https://x.com/a?b=1&utm_source=openai, apoi"), "https://x.com/a?b=1, apoi");
+    assert.equal(c("https://x.com/a?b=1&utm_source=openai\nnext"), "https://x.com/a?b=1\nnext");
+    assert.equal(c("Magazin ([hydrabrew.ro](https://hydrabrew.ro/shop?filter_category=a%2Cb&utm_source=openai))"),
+      "Magazin https://hydrabrew.ro/shop?filter_category=a%2Cb");
+    // 7: other values byte-identical, including %2C and +
+    assert.equal(c("https://x.com/s?q=a+b&utm_source=openai&f=a%2Cb%20c"), "https://x.com/s?q=a+b&f=a%2Cb%20c");
+    assert.equal(c("https://x.com/s?utm_source=openai&f=a%2Cb"), "https://x.com/s?f=a%2Cb");
+    // 8: lookalikes and prose are left alone
+    assert.equal(c("https://x.com/a?utm_source=openai.com"), "https://x.com/a?utm_source=openai.com");
+    assert.equal(c("https://x.com/a?b=1&xutm_source=openai"), "https://x.com/a?b=1&xutm_source=openai");
+    assert.equal(c("https://x.com/a?b=1&utm_source=google"), "https://x.com/a?b=1&utm_source=google");
+    assert.equal(c("https://x.com/a?b=1&utm_source=openaix"), "https://x.com/a?b=1&utm_source=openaix");
+    assert.equal(c("the tag utm_source=openai marks it"), "the tag utm_source=openai marks it");
+    assert.equal(c("https://x.com/a?b=1 and utm_source=openai"), "https://x.com/a?b=1 and utm_source=openai");
+    // bold or italic link: the markers hug the URL, so they are not part of the last value
+    assert.equal(c("**https://x.com/a?utm_source=openai**"), "https://x.com/a");
+    assert.equal(c("**https://x.com/a?b=1&utm_source=openai**"), "https://x.com/a?b=1");
+    assert.equal(c("**https://x.com/a?utm_source=openai&b=1**"), "https://x.com/a?b=1");
+    assert.equal(c("_https://x.com/a?utm_source=openai_"), "https://x.com/a");
+    assert.equal(c("_https://x.com/a?b=1&utm_source=openai_"), "https://x.com/a?b=1");
+    assert.equal(c("_https://x.com/a?utm_source=openai&b=1_"), "https://x.com/a?b=1");
+    assert.equal(c("~https://x.com/a?b=1&utm_source=openai~"), "https://x.com/a?b=1");
+    assert.equal(c("vezi **https://x.com/a?b=1&utm_source=openai**."), "vezi https://x.com/a?b=1.");
+  });
   test("** bold ** -> * bold * and headings", () => {
     assert.equal(u.cleanWhatsAppText("**hi**"), "*hi*");
     assert.equal(u.cleanWhatsAppText("# Title"), "*Title*");
