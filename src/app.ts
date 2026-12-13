@@ -306,6 +306,20 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
             if (u.overTalking(lines)) {
                 const recent = await m.getRecentMessages(chatId, 10).catch(() => [] as { from: string; text: string }[]);
                 braked = !u.answersHisQuestion(recent, author);
+                if (braked) {
+                    // All of those lines to one person still talking to him, nobody
+                    // else in between, is a conversation, not over-talking (GEP-246).
+                    // Not braking hands the message to the gate below; it doesn't
+                    // force a reply.
+                    const since = new Date(Date.now() - u.BURST_WINDOW_MS);
+                    const window = await m.getMessagesSince(chatId, since).catch(() => ({ messages: [] as { from: string; text: string; at?: Date }[], complete: false }));
+                    const msgs = window.messages;
+                    if (!msgs.length || msgs[msgs.length - 1].text !== text) msgs.push({ from: author, text, at: new Date() });
+                    if (window.complete && u.oneOnOne(msgs, author, since)) {
+                        braked = false;
+                        console.log(`Reply gate: ${lines} lines of his, all to ${author} one-on-one — not braking.`);
+                    }
+                }
                 if (braked) console.log(`Reply gate: ${lines} lines of his in the last ${u.BURST_WINDOW_MS / 60000} min — only his name wakes him now.`);
             }
         }

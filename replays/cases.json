@@ -587,6 +587,56 @@
   }
  },
  {
+  "name": "gate: one member asking him question after question, then a nameless prod",
+  "kind": "gate",
+  "last": "Half and half with cold water or milk, then taste before you dilute the whole jar.",
+  "history": [
+   [
+    "Kabir",
+    "Gepetel which grinder setting for cold brew?"
+   ],
+   [
+    "Gepetel",
+    "The coarsest one on a burr grinder, like rough sea salt."
+   ],
+   [
+    "Kabir",
+    "how long should it steep"
+   ],
+   [
+    "Gepetel",
+    "16 to 18 hours in the fridge. Past 20 it turns bitter."
+   ],
+   [
+    "Kabir",
+    "ratio?"
+   ],
+   [
+    "Gepetel",
+    "1 part coffee to 8 parts water by weight, so 100 g to 800 ml."
+   ],
+   [
+    "Kabir",
+    "and after, do I dilute it?"
+   ],
+   [
+    "Gepetel",
+    "Half and half with cold water or milk, then taste before you dilute the whole jar."
+   ],
+   [
+    "Kabir",
+    "which beans work best, the Ethiopian or the Brazil one?"
+   ],
+   [
+    "Kabir",
+    "reply!"
+   ]
+  ],
+  "expect": {
+   "is": "yes"
+  }
+ },
+ {
   "name": "1:1: a bare picture from someone who writes Romanian",
   "from": "a private chat",
   "kind": "dm",

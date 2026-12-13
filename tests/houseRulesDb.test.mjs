@@ -73,3 +73,21 @@ test("his own lines are counted — words, not reactions, and only recent ones",
   ]);
   assert.equal(await m.countHisRecentLines(GROUP, new Date(now - 10 * 60_000)), 2);
 });
+
+test("the brake's window is read by time, with the line just before it (GEP-246)", { skip }, async () => {
+  const now = Date.now(), since = new Date(now - 10 * 60_000);
+  // More than ten messages inside the window: a fixed read of 10 would stop
+  // short of its first counted line.
+  const inWindow = Array.from({ length: 14 }, (_, i) => msg(i % 2 ? "Gepetel" : "Ravi", `w${i}`, new Date(now - (9 - i * 0.5) * 60_000)));
+  await mongoose.connection.collection("messagearchives").insertMany([
+    msg("Meera", "long ago", new Date(now - 3600_000)),
+    msg("Ravi", "before", new Date(now - 11 * 60_000)),
+    ...inWindow,
+  ]);
+  const w = await m.getMessagesSince(GROUP, since);
+  assert.equal(w.complete, true);
+  assert.deepEqual(w.messages.map(x => x.text), ["before", ...inWindow.map(x => x.text)]);
+  const cut = await m.getMessagesSince(GROUP, since, 5);
+  assert.equal(cut.complete, false, "a capped read says so");
+  assert.deepEqual(cut.messages.map(x => x.text), inWindow.slice(-5).map(x => x.text));
+});
