@@ -167,6 +167,9 @@ async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Prom
         input: [...asInput(c.history, group), { role: "user", content: asked(c) }],
     });
     let out: any = await client.responses.create(first as any);
+    // What a tool or search returned, as the live loop collects it (toolLoop.ts):
+    // a product link the reply makes up is rewritten the way production would.
+    const fromTools: string[] = [...u.urlsIn(c.message || ""), ...u.toolUrlsOf(out)];
     const calls: string[] = [];
     const args: Record<string, any>[] = [];
     for (let round = 0; round < 7; round++) {
@@ -176,10 +179,16 @@ async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Prom
         args.push(...asked.map((i: any) => ({ tool: String(i.name), ...u.parseToolArgs(i.arguments) })));
         out = await client.responses.create({
             model, previous_response_id: out.id, instructions: first.instructions, tools,
-            input: asked.map((i: any) => ({ type: "function_call_output" as const, call_id: i.call_id, output: JSON.stringify(c.toolResults?.[i.name] ?? CANNED[i.name] ?? { ok: true }) })),
+            input: asked.map((i: any) => {
+                const result = c.toolResults?.[i.name] ?? CANNED[i.name] ?? { ok: true };
+                fromTools.push(...u.urlsIn(result));
+                return { type: "function_call_output" as const, call_id: i.call_id, output: JSON.stringify(result) };
+            }),
         } as any);
+        fromTools.push(...u.toolUrlsOf(out));
     }
-    return { text: u.dropRepeatedEmoji(u.cleanWhatsAppText(String(out.output_text || "").trim()), [...(c.history || [])].reverse().find(([f]) => f === "Gepetel")?.[1] || ""), calls, args };
+    const guarded = u.guardProductLinks(String(out.output_text || "").trim(), u.productKeys(fromTools), u.logLinkFix("replay"));
+    return { text: u.dropRepeatedEmoji(u.cleanWhatsAppText(guarded), [...(c.history || [])].reverse().find(([f]) => f === "Gepetel")?.[1] || ""), calls, args };
 }
 
 const one = async (client: OpenAI, instructions: string, content: string, effort: "low" | "medium" = "low") =>

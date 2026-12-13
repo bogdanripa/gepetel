@@ -164,3 +164,36 @@ test("without a prompt to resend, a round is sent as before", quiet(async () => 
   await runToolLoop(base(s, { first: { id: "r1", output: [call("x", {}, "c1")] }, dispatch: async () => 1 }));
   assert.ok(!("instructions" in s.reqs[0]));
 }));
+
+// GEP-244: a specific product link in the answer must have come from a tool or
+// search this turn; otherwise it goes out as the shop's search link.
+test("a product link a tool returned goes out as is; one it made up becomes a search link", quiet(async () => {
+  const s = stub([{ id: "r2", output: [], output_text: "Kettle: https://www.amazon.com/Some-Kettle/dp/B00PNQXCY1\nScale: https://www.amazon.com/dp/B0SCALE123" }]);
+  const r = await runToolLoop(base(s, {
+    first: { id: "r1", output: [call("read_url", { url: "x" }, "c1")] },
+    dispatch: async () => ({ text: "Kettle ₹479 https://www.amazon.com/Some-Kettle/dp/B00PNQXCY1?utm_source=x&ref=sr_1_1" }),
+  }));
+  assert.equal(r.answer, "Kettle: https://www.amazon.com/Some-Kettle/dp/B00PNQXCY1\nScale: https://www.amazon.com/s?k=Scale");
+}));
+
+test("web search url_citation annotations count as tool results; the message text does not vouch for itself", quiet(async () => {
+  const text = "Grinder: https://www.amazon.in/dp/B0GRIND123 and kettle: https://www.amazon.in/dp/B0KETTL123";
+  const r = await runToolLoop(base(s0(), {
+    first: { id: "r1", output: [
+      { type: "web_search_call", id: "ws1", status: "completed" },
+      { type: "message", content: [{ type: "output_text", text, annotations: [{ type: "url_citation", url: "https://www.amazon.in/dp/B0GRIND123?utm_source=openai" }] }] },
+    ], output_text: text },
+    dispatch: async () => 0,
+  }));
+  assert.equal(r.answer, "Grinder: https://www.amazon.in/dp/B0GRIND123 and kettle: https://www.amazon.in/s?k=Grinder+and+kettle");
+}));
+function s0() { return stub([]); }
+
+test("a product link the person sent may be echoed back", quiet(async () => {
+  const r = await runToolLoop(base(s0(), {
+    first: { id: "r1", output: [], output_text: "That one: https://www.amazon.de/dp/B0PASTED12" },
+    knownUrls: ["https://www.amazon.de/dp/B0PASTED12"],
+    dispatch: async () => 0,
+  }));
+  assert.equal(r.answer, "That one: https://www.amazon.de/dp/B0PASTED12");
+}));

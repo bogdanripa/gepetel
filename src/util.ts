@@ -85,8 +85,156 @@ export function plainDashes(text: string): string {
     ).join("");
 }
 
+// --- Product links (GEP-244) ---
+//
+// A link to one specific product says "this exact item, at this price". The
+// prompts already say "only paste a URL a tool returned", and the model broke
+// it anyway: "Kettles: https://www.amazon.in/dp/B00PNQXCY" (Hydrabrew,
+// 2026-12-12) — nine characters where an ASIN has ten, and the price beside it
+// came from another site. So, like plainDashes, it is enforced on the way out.
+//
+// A small table so another shop is one row: which hosts, where the id sits in
+// the path (and the slug, when the shop puts a product name there), what a
+// real id looks like, and the shop's own search link to fall back to.
+type ProductSite = {
+    name: string;
+    host: RegExp;
+    paths: RegExp[];       // groups: slug (optional), id
+    id: RegExp;
+    search: (host: RegExpMatchArray, query: string) => string;
+};
+const PRODUCT_SITES: ProductSite[] = [{
+    name: "amazon",
+    // amazon.in, www.amazon.com, amazon.co.uk, smile./m. — the TLD is kept.
+    host: /^(?:(?:www|smile|m)\.)?amazon\.((?:com?\.)?[a-z]{2,3})$/i,
+    paths: [
+        /^\/(?:(?<slug>[^/?#]+)\/)?dp\/(?<id>[^/?#]*)/i,
+        /^\/(?:(?<slug>[^/?#]+)\/)?gp\/product\/(?<id>[^/?#]*)/i,
+    ],
+    // An ASIN is exactly ten capitals and digits.
+    id: /^[A-Z0-9]{10}$/,
+    search: (h, q) => `https://www.amazon.${h[1].toLowerCase()}/s?k=${encodeURIComponent(q).replace(/%20/g, "+")}`,
+}];
+
+export type ProductLink = { site: ProductSite; host: string; hostMatch: RegExpMatchArray; slug: string; id: string; valid: boolean; key: string };
+
+/** The product a URL points at, or null when it is not a known shop's product page. */
+export function productLink(url: string): ProductLink | null {
+    let parsed: URL;
+    try { parsed = new URL(url); } catch { return null; }
+    if (!/^https?:$/.test(parsed.protocol)) return null;
+    const host = parsed.hostname.toLowerCase();
+    for (const site of PRODUCT_SITES) {
+        const hostMatch = host.match(site.host);
+        if (!hostMatch) continue;
+        for (const re of site.paths) {
+            const m = parsed.pathname.match(re);
+            if (!m) continue;
+            const id = decodeURIComponent(m.groups?.["id"] || "");
+            const slug = m.groups?.["slug"] || "";
+            // The same product on the same shop, however it is dressed
+            // (utm_*, ref=, /ref=sr_1_1, a slug or none): that is "the same link".
+            return { site, host, hostMatch, slug: /^(gp|dp|-)$/i.test(slug) ? "" : slug, id, valid: site.id.test(id), key: `${site.name}.${hostMatch[1].toLowerCase()}/${id.toUpperCase()}` };
+        }
+    }
+    return null;
+}
+
+// A URL as it sits in text: up to whitespace, minus the punctuation a sentence
+// glues on the end.
+const URL_IN_TEXT = /https?:\/\/[^\s<>"'`]+/g;
+// trimUrl (below) keeps a ")" that closes a "(" inside the URL; bold/italic
+// markers hugging it go first, since the model's raw text still has them.
+const trimLink = (raw: string) => trimUrl(raw.replace(/[*_~]+$/, ""));
+
+/** Every URL mentioned anywhere in a value (a tool result, a response item), any depth. */
+export function urlsIn(value: any): string[] {
+    const text = typeof value === "string" ? value : (() => { try { return JSON.stringify(value) ?? ""; } catch { return ""; } })();
+    // JSON may write "/" as "\/"; undo that, and let an escaped quote or newline end a URL.
+    // A tool's output is often JSON inside JSON, so escapes can be doubled.
+    return (text.replace(/\\+\//g, "/").replace(/\\+["nrt]/g, " ").match(URL_IN_TEXT) || []).map(trimLink);
+}
+
+/**
+ * The URLs one model response got from a tool, never from its own writing: the
+ * hosted items (web_search_call, mcp_call output, …) whole, and of a message
+ * only its url_citation annotations — the message TEXT is what is being
+ * checked, so it cannot vouch for itself.
+ */
+export function toolUrlsOf(out: any): string[] {
+    const urls: string[] = [];
+    for (const item of out?.output || []) {
+        if (item?.type === "message") {
+            for (const part of item.content || []) for (const a of part?.annotations || []) if (a?.url) urls.push(String(a.url));
+        } else if (item?.type !== "reasoning" && item?.type !== "function_call") {
+            urls.push(...urlsIn(item));
+        }
+    }
+    return urls;
+}
+
+/** The set a reply's product links are checked against, keyed per product. */
+export function productKeys(urls: Iterable<string>): Set<string> {
+    const keys = new Set<string>();
+    for (const url of urls) { const p = productLink(url); if (p?.valid) keys.add(p.key); }
+    return keys;
+}
+
+export type LinkFix = { host: string; reason: "bad-id" | "not-from-tool"; action: "search" | "dropped" };
+
+/** What a search should look for, from the words on the line before the link. */
+function searchWords(before: string): string {
+    const words = before
+        .replace(URL_IN_TEXT, " ")
+        .replace(/^\s*(?:[-*•·]+|\d+[.)])\s*/, "")               // a bullet or "1."
+        .replace(/[^\p{L}\p{N}\s'&+-]+/gu, " ")                  // *, :, (, prices' symbols
+        .replace(/(?:^|\s)[-+&']+(?=\s|$)/g, " ")
+        .trim().split(/\s+/).filter(w => /\p{L}/u.test(w));        // no bare prices or counts
+    return words.slice(-8).join(" ");
+}
+
+/**
+ * Product links checked on the way out.
+ *  - a link whose id has the wrong shape (bad-id) is never sent;
+ *  - with `fromTools` given (the reply paths), a well-formed one that no tool
+ *    returned this turn (not-from-tool) is not sent either.
+ * Either becomes the same shop's search link — for the slug if the URL had one,
+ * else for the words on the line before it — or, with nothing to search for, is
+ * removed and the line tidied. Search links, home pages and every other URL are
+ * left alone, as is anything inside ``` blocks.
+ */
+export function guardProductLinks(text: string, fromTools?: Set<string> | null, onFix?: (fix: LinkFix) => void): string {
+    return String(text || "").split(/(```[\s\S]*?```)/g).map((part, i) => i % 2 ? part : part.split("\n").map(line => {
+        let changed = false;
+        const fixed = line.replace(URL_IN_TEXT, (raw, offset: number) => {
+            const url = trimLink(raw), tail = raw.slice(url.length);
+            const p = productLink(url);
+            if (!p) return raw;
+            const reason = !p.valid ? "bad-id" : fromTools && !fromTools.has(p.key) ? "not-from-tool" : null;
+            if (!reason) return raw;
+            changed = true;
+            const query = p.slug ? decodeURIComponent(p.slug).replace(/[-_+]+/g, " ").trim() : searchWords(line.slice(0, offset));
+            onFix?.({ host: p.host, reason, action: query ? "search" : "dropped" });
+            return query ? p.site.search(p.hostMatch, query) + tail : tail.replace(/^[.,;:!?]+/, "");
+        });
+        if (!changed) return line;
+        // What a removed link leaves behind: "Kettle: " / "()" / doubled spaces.
+        const tidied = fixed
+            .replace(/\(\s*\)|\[\s*\]/g, "")
+            .replace(/[ \t]{2,}/g, " ")
+            .replace(/\s+([,.;!?])/g, "$1")
+            .replace(/[ \t]*[:\-–—][ \t]*$/, "")
+            .replace(/[ \t]+$/, "");
+        return /^\s/.test(line) ? tidied : tidied.trimStart();
+    }).join("\n")).join("");
+}
+
+/** The log line for one fixed link: host and reason, never the URL's query or the text. */
+export const logLinkFix = (where: string) => (f: LinkFix) =>
+    console.log(`[links] ${where}: ${f.action === "search" ? "replaced" : "dropped"} a product link on ${f.host} (${f.reason})`);
+
 export function cleanWhatsAppText(message: string): string {
-    return plainDashes(message || "")
+    const text = plainDashes(message || "")
         .replace(/\[[^\]]+\]\((http[^\)]+)\)/g, "$1")   // [text](url) -> url
         .replace(/^\s*#{1,6}\s*(.+)$/gm, "*$1*")          // # heading -> *heading*
         .replace(/(\*\*)(.*?)\1/g, "*$2*")                // **bold** -> *bold*
@@ -99,7 +247,9 @@ export function cleanWhatsAppText(message: string): string {
         // So unwrap a URL that sits alone in brackets, and strip bold/italic
         // markers hugging a URL or bare domain.
         .replace(/[\(\[<]\s*((?:https?:\/\/|www\.)[^\s\)\]>]+)\s*[\)\]>]/g, " $1 ")
-        .replace(/([*_~])((?:https?:\/\/|www\.)[^\s*_~]+|[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.[a-z]{2,}(?:\/[^\s*_~]*)?)\1/gu, "$2")
+        .replace(/([*_~])((?:https?:\/\/|www\.)[^\s*_~]+|[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.[a-z]{2,}(?:\/[^\s*_~]*)?)\1/gu, "$2");
+    // A product link with a made-up id never goes out, on any path (GEP-244).
+    return guardProductLinks(text, null, logLinkFix("send"))
         .replace(/[ \t]{2,}/g, " ")
         .replace(/ +([,.;:!?])(?=\s|$)/g, "$1")
         .replace(/[ \t]+$/gm, "");
@@ -2510,7 +2660,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     publicBaseUrl, localTimeToDate, looksLikeExtractionAttempt,
     gapMarker, humanGap, CONVERSATION_GAP_MS, gossipConversation,
     isGroupChatId, isPrivateChatId, normalizeMentions, isMentioned, anonymousHandle, isAnonymousHandle, isPlaceholderName,
-    cleanWhatsAppText, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, overTalking, BURST_WINDOW_MS, BURST_REPLIES, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
+    cleanWhatsAppText, productLink, urlsIn, toolUrlsOf, productKeys, guardProductLinks, logLinkFix, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, overTalking, BURST_WINDOW_MS, BURST_REPLIES, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
     CALLING_CODES, dominantBy, countryOf, inferRegion, inferLanguage, replyLanguage, secretEquals, basicAuthPassword, inferTimezone, currentTimeString,
     GROUP_LOCATION_DAYS, isTimeZone, canonicalZone, groupZone, groupZoneLapses, groupNowLine, groupLocationInput,
     activeHoursFromHistogram, pickSendHourUTC, computeNextUnpromptedAt,

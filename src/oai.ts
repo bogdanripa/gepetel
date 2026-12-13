@@ -1828,6 +1828,7 @@ async function generateReply(
     turn,
     label: `dm ${userId}`,
     audience: "the user",
+    knownUrls: u.urlsIn(message),
     // Nobody types on a call, and a second look at a draft costs a model call
     // while they wait.
     stalls: onCall ? undefined : (a: string) => announcesWork(a, message),
@@ -3142,6 +3143,7 @@ async function groupReplyBehindWall(
     tools,
     turn,
     label: `group ${chatId}`,
+    knownUrls: u.urlsIn(message),
     stalls: (a: string) => announcesWork(a, message),
     audience: "the group",
     onResponse: o => { logMcpItems(o.output || [], chatId); groupTracer.onResponse(o); },
