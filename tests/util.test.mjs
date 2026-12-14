@@ -79,6 +79,23 @@ describe("normalizeMentions / isMentioned", () => {
   test("addressedToSomeoneElse is false when he is named in the vocative", () => {
     assert.equal(u.addressedToSomeoneElse("@Dan Gepetele, zi-i și lui"), false);
   });
+
+  // GEP-256: his Hebrew and Cyrillic names wake him, as whole words, exact spellings only.
+  test("isMentioned wakes on his name in Hebrew and Cyrillic", () => {
+    for (const t of ["גפטל", "גפטלללל", "גפטל?", "היי גפטל, מה קורה", "ג׳פטל", "ג'פטל", "ג’פטל", "גʼפטל",
+                     "גפטל תקשיב", "\u200Fגפטל\u200F", "\u2067גפטל\u2069!", "גַּפְטֵל", "גגפטל", "גפטל!!",
+                     "Гепетел", "гепетел помоги", "Гепетеле!", "ГЕПЕТЕЕЛ", "Гепетеееел"]) {
+      assert.equal(u.isMentioned(t), true, t);
+    }
+    for (const t of ["גפטלים", "לגפטל", "וגפטל", "שגפטל", "גפטל2", "פטל", "ג פטל", "סתם הודעה",
+                     "Гепетелу", "аГепетел", "גפיטל", "Гепетела", ""]) {
+      assert.equal(u.isMentioned(t), false, t);
+    }
+  });
+
+  test("addressedToSomeoneElse is false when he is named in Hebrew", () => {
+    assert.equal(u.addressedToSomeoneElse("@דן גפטל מה דעתך"), false);
+  });
 });
 
 describe("product links (GEP-244)", () => {

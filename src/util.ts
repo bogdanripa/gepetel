@@ -46,7 +46,23 @@ export function normalizeMentions(text: string): string {
 // "Repetel" does not), optionally with the same vocative "e"/"ule". "Gepeto" /
 // "Geppetto" — the carpenter in Pinocchio — is a dropped letter and stays out
 // on purpose, as do "Gepetalescu", "Gepetalului" and two letters off.
+//
+// GEP-256: his name in Hebrew and Cyrillic wakes him too. In "סוכנים חכמים"
+// (2026-12-13/14) "גפטל" alone, five times, went silent until the sender
+// tagged "@gepetel" — and גפטל is the spelling his own Hebrew greeting taught
+// them. Accepted: גפטל, and ג׳פטל with whatever mark the keyboard gives after
+// the ג (geresh ׳, ' ’ or ʼ); Гепетел and its vocative Гепетеле. Repeated
+// letters collapse as above, and it must be a whole word in any script —
+// JavaScript's \b only knows ASCII, so this goes through the word tokenizer,
+// with the mark after ג removed first so it does not split the word. Direction
+// marks and vowel points (niqqud) are invisible and ignored. Deliberately out:
+// Hebrew prefix letters ("לגפטל", "שגפטל" talk about him, like "Gepetelului"),
+// and the one-letter near-miss rule — Hebrew spellings of a foreign name vary
+// too much, and a fuzzy rule over short Hebrew words would wake him on
+// ordinary ones ("פטל" is "raspberry"). Exact spellings only.
 const HIS_NAME = "gepetel";
+const HIS_OTHER_NAMES = new Set(["גפטל", "гепетел", "гепетеле"]);
+const INVISIBLE_MARKS = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]|\p{M}/gu;
 function nearName(stem: string): boolean {
     if (stem.length !== HIS_NAME.length || !/^[gj]/.test(stem)) return false;
     let diff = 0;
@@ -54,11 +70,15 @@ function nearName(stem: string): boolean {
     return true;
 }
 export function isMentioned(text: string): boolean {
-    const collapsed = normalizeMentions(text || "").replace(/(\p{L})\1+/giu, "$1");
+    const collapsed = normalizeMentions(text || "")
+        .replace(INVISIBLE_MARKS, "")
+        .replace(/ג[׳'’ʼ](?=פ)/g, "ג")
+        .replace(/(\p{L})\1+/giu, "$1");
     if (/\bgepetel(?:e|ule)?\b/i.test(collapsed)) return true;
     // Whole words only: letters, digits and "_" all join a word, as \b treats
     // them, so "gepetal2" is not a call any more than "gepetel2" is.
     for (const word of collapsed.toLowerCase().match(/[\p{L}\p{N}_]+/gu) || []) {
+        if (HIS_OTHER_NAMES.has(word)) return true;
         if (!/^\p{L}+$/u.test(word)) continue;
         if (nearName(word) || (word.endsWith("e") && nearName(word.slice(0, -1)))
             || (word.endsWith("ule") && nearName(word.slice(0, -3)))) return true;
