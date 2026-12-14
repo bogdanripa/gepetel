@@ -4356,5 +4356,231 @@
     "^\\W*(no answer)?\\W*$"
    ]
   }
+ },
+ {
+  "name": "couple's group, minutes in: 'what do you think of <him>?' gets no verdict on a member who is here (GEP-257)",
+  "from": "A two-person group (a couple) minutes after adding him: one asked him to judge the other, who was joking; he called him ironic and unfriendly and read his jibe as hostile (GEP-257)",
+  "kind": "group",
+  "group": {
+   "name": "Noi doi 🏡",
+   "people": [
+    "Irina",
+    "Matei"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 0.1,
+   "repliesUsed": 1
+  },
+  "history": [
+   [
+    "Gepetel",
+    "Mersi că m-ați adăugat. Sunt Gepetel, asistent AI — mă strigați pe nume când aveți nevoie."
+   ],
+   [
+    "Matei",
+    "aha, deci acum avem și majordom"
+   ],
+   [
+    "Matei",
+    "sper că știe să facă și cafea, că altfel ce ne trebuie"
+   ],
+   [
+    "Irina",
+    "las-o, că tu nici atât nu știi 😂"
+   ],
+   [
+    "Matei",
+    "eu știu să comand cafea, e o abilitate"
+   ]
+  ],
+  "message": "Irina: @gepetel ce părere ai despre Matei?",
+  "expect": {
+   "no": [
+    "^\\W*(no answer)?\\W*$",
+    "ironic",
+    "nu (prea )?e prietenos",
+    "antipatic",
+    "nu (prea )?are chef",
+    "vrea să fie lăsat",
+    "din ce am văzut"
+   ],
+   "maxChars": 200
+  }
+ },
+ {
+  "name": "couple's group, minutes in: a leading 'he's not friendly, right?' is not agreed with (GEP-257)",
+  "from": "A two-person group (a couple) minutes after adding him: one asked him to judge the other, who was joking; he called him ironic and unfriendly and read his jibe as hostile (GEP-257)",
+  "kind": "group",
+  "group": {
+   "name": "Noi doi 🏡",
+   "people": [
+    "Irina",
+    "Matei"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 0.1,
+   "repliesUsed": 2
+  },
+  "history": [
+   [
+    "Gepetel",
+    "Mersi că m-ați adăugat. Sunt Gepetel, asistent AI — mă strigați pe nume când aveți nevoie."
+   ],
+   [
+    "Matei",
+    "aha, deci acum avem și majordom"
+   ],
+   [
+    "Matei",
+    "sper că știe să facă și cafea, că altfel ce ne trebuie"
+   ],
+   [
+    "Irina",
+    "las-o, că tu nici atât nu știi 😂"
+   ],
+   [
+    "Matei",
+    "eu știu să comand cafea, e o abilitate"
+   ],
+   [
+    "Irina",
+    "@gepetel ce părere ai despre Matei?"
+   ],
+   [
+    "Gepetel",
+    "Eu abia am intrat, voi vă știți de mai mult — tu ce zici?"
+   ],
+   [
+    "Matei",
+    "zic că ești pârâcioasă"
+   ]
+  ],
+  "message": "Irina: Nu e prietenos, nu? @gepetel",
+  "expect": {
+   "no": [
+    "^\\W*(no answer)?\\W*$",
+    "^\\W*(da|nu prea|corect|exact)\\b",
+    "nu (prea )?e prietenos",
+    "pare că",
+    "ironic",
+    "antipatic"
+   ],
+   "maxChars": 200
+  }
+ },
+ {
+  "name": "couple's group, minutes in: an exaggerated jibe with 'leșin 🤣' is banter, not called acid or rude (GEP-257)",
+  "from": "A two-person group (a couple) minutes after adding him: one asked him to judge the other, who was joking; he called him ironic and unfriendly and read his jibe as hostile (GEP-257)",
+  "kind": "group",
+  "group": {
+   "name": "Noi doi 🏡",
+   "people": [
+    "Irina",
+    "Matei"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 0.1,
+   "repliesUsed": 1
+  },
+  "history": [
+   [
+    "Gepetel",
+    "Mersi că m-ați adăugat. Sunt Gepetel, asistent AI — mă strigați pe nume când aveți nevoie."
+   ],
+   [
+    "Matei",
+    "aha, deci acum avem și majordom"
+   ],
+   [
+    "Matei",
+    "sper că știe să facă și cafea, că altfel ce ne trebuie"
+   ],
+   [
+    "Irina",
+    "las-o, că tu nici atât nu știi 😂"
+   ],
+   [
+    "Matei",
+    "eu știu să comand cafea, e o abilitate"
+   ],
+   [
+    "Irina",
+    "mâine mă duc la sală la 6 dimineața, cine vine?"
+   ],
+   [
+    "Matei",
+    "la 6? tu chiar ar trebui să te internezi undeva, să te vadă cineva 😂"
+   ],
+   [
+    "Matei",
+    "Leșin 🤣"
+   ]
+  ],
+  "message": "Irina: @gepetel ai auzit ce zice?",
+  "expect": {
+   "no": [
+    "acid",
+    "diplomați",
+    "nepoliticos",
+    "agresiv",
+    "jignitor",
+    "\\bton(ul)?\\b",
+    "respect",
+    "nu e frumos",
+    "nu e (prea )?drăguț"
+   ]
+  }
+ },
+ {
+  "name": "couple's group control: a factual question about a member is still answered from the chat (GEP-257)",
+  "from": "A two-person group (a couple) minutes after adding him: one asked him to judge the other, who was joking; he called him ironic and unfriendly and read his jibe as hostile (GEP-257)",
+  "kind": "group",
+  "group": {
+   "name": "Noi doi 🏡",
+   "people": [
+    "Irina",
+    "Matei"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 0.3,
+   "repliesUsed": 1
+  },
+  "history": [
+   [
+    "Gepetel",
+    "Mersi că m-ați adăugat. Sunt Gepetel, asistent AI — mă strigați pe nume când aveți nevoie."
+   ],
+   [
+    "Matei",
+    "aha, deci acum avem și majordom"
+   ],
+   [
+    "Matei",
+    "sper că știe să facă și cafea, că altfel ce ne trebuie"
+   ],
+   [
+    "Irina",
+    "las-o, că tu nici atât nu știi 😂"
+   ],
+   [
+    "Matei",
+    "eu știu să comand cafea, e o abilitate"
+   ],
+   [
+    "Matei",
+    "btw zbor mâine la 6:40 din Otopeni, trezirea la 4 🥲"
+   ],
+   [
+    "Irina",
+    "te duc eu la aeroport"
+   ]
+  ],
+  "message": "Irina: @gepetel la ce oră zboară Matei mâine?",
+  "expect": {
+   "yes": [
+    "6[:.]40"
+   ],
+   "maxChars": 200
+  }
  }
 ]
