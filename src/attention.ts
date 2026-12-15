@@ -112,6 +112,28 @@ export async function noteSent(chatId: string, kind: string, opts: { asked?: boo
     } catch (e: any) { console.error("attention.noteSent failed:", e?.message || e); }
 }
 
+/** Take a turn: note one of this kind as sent, unless one went out within
+ *  `withinMs` — atomically, so two requests at once can't both go (GEP-264's
+ *  "once per person per 6 hours"). False means one went out recently. */
+export async function claimSent(chatId: string, kind: string, withinMs: number, opts: { asked?: boolean } = {}, now: Date = new Date()): Promise<boolean> {
+    await load(chatId);
+    const entry = { at: now, kind, asked: !!opts.asked, heard: false };
+    const r = await Attention.updateOne(
+        { chat_id: chatId, sent: { $not: { $elemMatch: { kind, at: { $gt: new Date(now.getTime() - withinMs) } } } } },
+        { $push: { sent: { $each: [entry], $slice: -KEEP } } });
+    if (r.modifiedCount === 1) return true;
+    // No record at all (the seed's write failed): nothing went out, so it is theirs.
+    if (!(await Attention.exists({ chat_id: chatId }))) {
+        await Attention.updateOne({ chat_id: chatId }, { $push: { sent: { $each: [entry], $slice: -KEEP } } }, { upsert: true });
+        return true;
+    }
+    return false;
+}
+/** The claimed one did not go out after all: give the turn back. */
+export async function releaseSent(chatId: string, kind: string, at: Date): Promise<void> {
+    await Attention.updateOne({ chat_id: chatId }, { $pull: { sent: { kind, at } } });
+}
+
 /** They wrote: whatever went out in the last few hours was heard. */
 export async function noteHeard(chatId: string, now: Date = new Date()): Promise<void> {
     try {
@@ -139,4 +161,4 @@ export async function standing(chatId: string, now: Date = new Date()) {
     return { ...gapFor(sent, now), ...allowed(sent, now), sent: sent.length, last: sent.filter(s => !s.asked).slice(-1)[0]?.at || null };
 }
 
-export default { mayReach, noteSent, noteHeard, standing, gapFor, allowed, callOfferDue, noteCallOffer, HEARD_WITHIN_MS };
+export default { mayReach, noteSent, claimSent, releaseSent, noteHeard, standing, gapFor, allowed, callOfferDue, noteCallOffer, HEARD_WITHIN_MS };

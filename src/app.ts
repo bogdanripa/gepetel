@@ -180,7 +180,7 @@ const connectedLinks = new Map<string, { label: string; at: number }>();
 // `loggedAs` is what the admin log shows instead of the raw text — used to mark a
 // voice note, whose transcription is otherwise indistinguishable from something
 // typed. The model still receives `text`; only the review log differs.
-async function processIncomingMessage(chatId: string, text: string, author: string, groupName: string | undefined, messageId: string, authorPhone: string = "", loggedAs: string = "", repliedToBot: boolean = false, quotedId: string = "") {
+async function processIncomingMessage(chatId: string, text: string, author: string, groupName: string | undefined, messageId: string, authorPhone: string = "", loggedAs: string = "", repliedToBot: boolean = false, quotedId: string = "", authorLid: string = "") {
     const incoming = loggedAs || text;
     turns.heard(chatId);
     text = u.normalizeMentions(text);
@@ -469,7 +469,7 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
     const stopWaiting = () => { if (ackTimer) clearTimeout(ackTimer); if (typingTimer) clearInterval(typingTimer); ackTimer = typingTimer = null; };
     try {
         if (isGroupMessage) {
-            reply = await oai.generateGroupReply(chatId, groupName || '', numberOfParticipants, history, `${author}: ${text}`, numUnsentMessages, mentioned, groupZone!, authorPhone, turn);
+            reply = await oai.generateGroupReply(chatId, groupName || '', numberOfParticipants, history, `${author}: ${text}`, numUnsentMessages, mentioned, groupZone!, authorPhone, turn, authorLid);
         } else {
             const userGroups = await m.getGroupsByParticipant(chatId);
             // If Gepetel opened this chat himself, this is a reply inside that
@@ -1005,7 +1005,7 @@ async function handleIncomingMessage(message: WaIncomingMessage) {
     }
 
     try {
-        await processIncomingMessage(chatId, text, author, message.chatName, message.id, message.from, loggedAs, repliedToBot, message.quoted?.id || "");
+        await processIncomingMessage(chatId, text, author, message.chatName, message.id, message.from, loggedAs, repliedToBot, message.quoted?.id || "", message.fromLid || "");
         if (message.fromName) await m.updatePeople({ phoneNumber: message.from, name: message.fromName });
     } catch (error) {
         console.error(`Error processing message from ${author} in chat ${chatId}:`, error);

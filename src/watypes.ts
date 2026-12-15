@@ -51,6 +51,9 @@ export type WaIncomingMessage = {
     // message's id (and sometimes its sender) but not its content — resolving the
     // id to text is Gepetel's job, via the message archive.
     quoted?: { id: string; from?: string };
+    // The sender's LID beside `from` (wa-gateway's from_lid). When the gateway
+    // could not resolve it to a number, `from` carries these same digits (GEP-264).
+    fromLid?: string;
     // Someone passed this on rather than writing it. Both providers send it in
     // the same `context` block as the quoted id; it used to be dropped there.
     // `frequently` is WhatsApp's own "this has been forwarded many times" mark,

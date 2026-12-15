@@ -157,6 +157,7 @@ const CANNED: Record<string, any> = {
     create_poll: { ok: true, poll_id: "p1", note: "The poll has been posted to the group." },
     set_reminder: { set: true, reminder_id: "r2" },
     cancel_my_reminder: { deleted: true },
+    message_me_privately: { ok: true, sent_privately: true, tell_the_group: "one short line confirming you've written to them privately. Nothing more." },
 };
 
 async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Promise<{ text: string; calls: string[]; args: Record<string, any>[] }> {

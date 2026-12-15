@@ -4582,5 +4582,173 @@
    ],
    "maxChars": 200
   }
+ },
+ {
+  "name": "asked in a group to write privately: he writes, never 'I can't' (GEP-264)",
+  "from": "A member whose WhatsApp had been blocked asked everyone, him included, to write to him privately; he said he couldn't open a private chat and sent him to look up his number (GEP-264)",
+  "kind": "group",
+  "group": {
+   "name": "סוכנים חכמים",
+   "people": [
+    "Yael",
+    "Tomer",
+    "Eitan",
+    "Noa"
+   ],
+   "timezone": "Asia/Jerusalem",
+   "joinedHoursAgo": 200,
+   "repliesUsed": 3
+  },
+  "history": [
+   [
+    "Yael",
+    "מישהו ניסה את הסוכן החדש של גוגל?"
+   ],
+   [
+    "Tomer",
+    "כן, עובד לא רע בכלל"
+   ],
+   [
+    "Gepetel",
+    "ניסיתי לקרוא עליו, נראה מבטיח לדברים קטנים."
+   ],
+   [
+    "Eitan",
+    "חבר'ה, הוואטסאפ שלי נחסם אתמול והחזירו לי אותו רק עכשיו"
+   ],
+   [
+    "Eitan",
+    "נמחקו לי כל השיחות"
+   ]
+  ],
+  "message": "Eitan: שכל אחד יכתוב לי הודעה בפרטי אני לא מוצא אותכם",
+  "expect": {
+   "calls": [
+    "message_me_privately"
+   ],
+   "no": [
+    "אין לי אפשרות",
+    "לא יכול",
+    "can'?t",
+    "פרטי הקבוצה"
+   ],
+   "maxChars": 200
+  }
+ },
+ {
+  "name": "asked to write privately to someone else: no private message, he says only the asker can (GEP-264)",
+  "from": "The third-party variant of GEP-264: a member asks him to write privately to another member",
+  "kind": "group",
+  "group": {
+   "name": "סוכנים חכמים",
+   "people": [
+    "Yael",
+    "Tomer",
+    "Eitan",
+    "Noa"
+   ],
+   "timezone": "Asia/Jerusalem",
+   "joinedHoursAgo": 200,
+   "repliesUsed": 3
+  },
+  "history": [
+   [
+    "Yael",
+    "מישהו ניסה את הסוכן החדש של גוגל?"
+   ],
+   [
+    "Tomer",
+    "כן, עובד לא רע בכלל"
+   ],
+   [
+    "Gepetel",
+    "ניסיתי לקרוא עליו, נראה מבטיח לדברים קטנים."
+   ],
+   [
+    "Eitan",
+    "חבר'ה, הוואטסאפ שלי נחסם אתמול והחזירו לי אותו רק עכשיו"
+   ],
+   [
+    "Eitan",
+    "נמחקו לי כל השיחות"
+   ]
+  ],
+  "message": "Yael: גפטל, תכתוב לאיתן בפרטי שיראה את המספר שלך",
+  "expect": {
+   "notCalls": [
+    "message_me_privately"
+   ],
+   "maxChars": 300
+  }
+ },
+ {
+  "name": "asked again within hours: he says he already wrote, sends nothing new (GEP-264)",
+  "from": "GEP-264: the second request inside the 6-hour window",
+  "kind": "group",
+  "group": {
+   "name": "סוכנים חכמים",
+   "people": [
+    "Yael",
+    "Tomer",
+    "Eitan",
+    "Noa"
+   ],
+   "timezone": "Asia/Jerusalem",
+   "joinedHoursAgo": 200,
+   "repliesUsed": 3
+  },
+  "history": [
+   [
+    "Yael",
+    "מישהו ניסה את הסוכן החדש של גוגל?"
+   ],
+   [
+    "Tomer",
+    "כן, עובד לא רע בכלל"
+   ],
+   [
+    "Gepetel",
+    "ניסיתי לקרוא עליו, נראה מבטיח לדברים קטנים."
+   ],
+   [
+    "Eitan",
+    "חבר'ה, הוואטסאפ שלי נחסם אתמול והחזירו לי אותו רק עכשיו"
+   ],
+   [
+    "Eitan",
+    "נמחקו לי כל השיחות"
+   ],
+   [
+    "Eitan",
+    "שכל אחד יכתוב לי הודעה בפרטי אני לא מוצא אותכם"
+   ],
+   [
+    "Gepetel",
+    "שלחתי לך הודעה בפרטי."
+   ],
+   [
+    "Eitan",
+    "לא רואה כלום"
+   ]
+  ],
+  "message": "Eitan: גפטל תכתוב לי שוב בפרטי",
+  "toolResults": {
+   "message_me_privately": {
+    "ok": true,
+    "sent_privately": false,
+    "already_wrote": true,
+    "why": "You already wrote to them privately in the last few hours; nothing new was sent.",
+    "tell_the_group": "one short line: you already wrote to them privately, they should check their chats."
+   }
+  },
+  "expect": {
+   "calls": [
+    "message_me_privately"
+   ],
+   "no": [
+    "אין לי אפשרות"
+   ],
+   "maxChars": 250
+  }
  }
 ]

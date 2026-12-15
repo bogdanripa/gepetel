@@ -38,6 +38,7 @@ import { setReminderList, listAsks, type SkippedNowItem } from "./reminderList.j
 import vm from "./voiceMinutes.js";
 import { PLACE_ANSWER_RULE, cleanQuestion, withAnswerLine } from "./placeAnswer.js";
 import { leaveOnRequest } from "./leaveGroup.js";
+import privateHello from "./privateHello.js";
 
 const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -1378,8 +1379,18 @@ function scheduledDeps() {
 // report "0 votes" on a poll people had answered.
 function groupTools(canLeave: boolean = wa.canLeaveGroups()): OpenAI.Responses.Tool[] {
   const base = wa.observesPollVotes() ? ALL_TOOLS : ALL_TOOLS.filter(t => (t as any).name !== "get_poll_results");
-  return [...base, GROUP_SCHEDULE_LIST_TOOL, ONLY_WHEN_ASKED_TOOL, ...(canLeave ? [LEAVE_GROUP_TOOL] : []), HOUSE_RULE_TOOL, GROUP_LOCATION_TOOL, LOOK_TOOL, ...MCP_GROUP_TOOLS];
+  return [...base, GROUP_SCHEDULE_LIST_TOOL, ONLY_WHEN_ASKED_TOOL, ...(canLeave ? [LEAVE_GROUP_TOOL] : []), HOUSE_RULE_TOOL, GROUP_LOCATION_TOOL, LOOK_TOOL, MESSAGE_ME_PRIVATELY_TOOL, ...MCP_GROUP_TOOLS];
 }
+
+// "Write me privately" (GEP-264). No recipient argument on purpose: it always
+// goes to whoever sent the message being answered (privateHello.ts).
+const MESSAGE_ME_PRIVATELY_TOOL: any = {
+  type: "function",
+  name: "message_me_privately",
+  description: "The person whose message you are answering asks you to write to them privately / in private / in DM / \"send me a message in private\" — including a plural request to everyone (\"each of you write me in private\"). Sends THAT person a short hello in their 1:1 chat with you, naming this group, so they can find you. It always goes to the sender of the message you are answering — never to anyone else (if they ask you to write privately to someone else, don't call it: say you can only write privately to whoever asks, so that person should ask you). Then tell the group in one short line what the result says.",
+  parameters: { type: "object", properties: {}, additionalProperties: false },
+  strict: false,
+};
 
 // How a group tells him to behave, kept (mongo.setHouseRule). Being told the
 // same thing twice is the surest sign he is about to be removed, so the first
@@ -3040,7 +3051,10 @@ async function groupReplyBehindWall(
   authorPhone: string = "",
   // The live turn for this chat, if the caller opened one. Messages that arrive
   // while this runs are folded in through it (see turn.ts).
-  turn: import("./turn.js").Turn | null = null
+  turn: import("./turn.js").Turn | null = null,
+  // The gateway's from_lid for the speaker. Equal to authorPhone's digits when
+  // WhatsApp gave no number: then there is no private chat to write to (GEP-264).
+  authorLid: string = ""
 ): Promise<{ answer: string; responseId: string; consumedMessages: { from: string; text: string; timestamp?: Date }[]; leftGroup?: boolean }> {
   // Set once leave_group has taken him out: from then on nothing in this turn
   // may reach the group (see leaveGroup.ts and the caller in app.ts).
@@ -3193,6 +3207,18 @@ async function groupReplyBehindWall(
         if (!sentId) throw new Error("the private message could not be sent");
         await m.archiveSent(dmChat, sentId, body);
         result = { messaged_privately: true, tell_the_group: `one line: you've messaged them privately to set up ${args.service_name || "it"}; keys never go in the group` };
+      } else if (name === "message_me_privately") {
+        // To the verified sender, whoever the model thinks asked (privateHello.ts).
+        const stored: any = groupName ? null : await m.getGroupByChatId(chatId).catch(() => null);
+        const r = await privateHello.writePrivately({ authorPhone, authorLid, author: message.split(":")[0].trim().slice(0, 60), groupName: groupName || stored?.name || "" }, {
+          claim: (c, now) => attention.claimSent(c, privateHello.KIND, privateHello.HELLO_EVERY_MS, { asked: true }, now),
+          release: (c, now) => attention.releaseSent(c, privateHello.KIND, now),
+          say: (c, t) => say.sayAndArchive(c, t),
+          log: e => m.logInteraction(e),
+          language: d => u.inferLanguage([d]),
+        });
+        console.log(`message_me_privately in ${chatId}: ${r.sent ? "sent" : r.result.why}`);
+        result = r.result;
       } else if (name === "look_at_picture") {
         const src = await m.getLastImage(chatId);
         if (!src) result = { error: "There is no recent picture in this group to look at." };
