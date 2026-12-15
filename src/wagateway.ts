@@ -348,6 +348,7 @@ function normalizeMessage(msg: any, nameByWaId: Map<string, string>): WaIncoming
         text: "",
         raw: msg,
     };
+    if (msg.from_lid) out.fromLid = String(msg.from_lid);
 
         // A reply carries Meta's `context`. Only the id and sender come through —
     // the quoted text is deliberately not sent, so we resolve it ourselves.
