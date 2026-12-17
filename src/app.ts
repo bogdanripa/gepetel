@@ -8,6 +8,7 @@ import m from "./mongo.js";
 import u from "./util.js";
 import tg from "./telegram.js";
 import outage from "./creditsOutage.js";
+import backlog, { type Item as BacklogItem } from "./creditsBacklog.js";
 import mcp from "./mcp.js";
 import { sayAndRemember, sayAndArchive, tellCreator } from "./say.js";
 import turns from "./turn.js";
@@ -107,6 +108,77 @@ async function followUpTurn(chatId: string, note: string, what: string): Promise
     if (reply.answer.trim()) await afterReply(chatId, "", reply.waits || "", reply.answer, true);
     return reply.answer.trim();
 }
+
+// ── Catch-up after an out-of-credits outage (GEP-272) ───────────────────────
+// What creditsBacklog.catchUpTurn needs from the app. A 1:1 turn is modelled on
+// followUpTurn but may stay silent (they may have said "never mind") and does
+// not spend their daily allowance — the delay was ours. A group turn goes
+// through the live generator with mentioned=true, exactly like a mention.
+const catchUpDeps: import("./creditsBacklog.js").TurnDeps = {
+    leftGroup: chatId => m.botLeftGroup(chatId),
+    dailyLimitReached: async chatId => (await m.checkDailyLimit(chatId)).limitReached,
+    timezone: async (chatId, isGroup) => isGroup
+        ? u.groupZone({ participants: (await m.getGroupMetadata(chatId).catch(() => null) as any)?.participants || [], location: ((await m.getGroupByChatId(chatId).catch(() => null)) as any)?.location }).timezone
+        : u.inferTimezone([chatId]),
+    generate: async (chatId, isGroup, note, items) => {
+        const history = await m.getRecentMessages(chatId, CONVERSATION_WINDOW);
+        if (!isGroup) {
+            const author = [...items].reverse().find(i => i.author)?.author || [...history].reverse().find(x => x.from && x.from !== "Gepetel")?.from || "";
+            return outage.withChat({ id: chatId, name: author || chatId }, async () => turns.withTurn(chatId, async turn =>
+                oai.generateReply(author, note, history, u.inferTimezone([chatId]), chatId, await m.getGroupsByParticipant(chatId), null, turn)));
+        }
+        const meta: any = await m.getGroupMetadata(chatId);
+        const stored: any = await m.getGroupByChatId(chatId).catch(() => null);
+        const participants = meta.participants || [];
+        const zone = u.groupZone({ participants, location: stored?.location });
+        const name = String(stored?.name || "");
+        const authorPhone = [...items].reverse().find(i => i.authorPhone)?.authorPhone || "";
+        const turn = turns.beginTurn(chatId);
+        try {
+            const r = await outage.withChat({ id: chatId, name }, () =>
+                oai.generateGroupReply(chatId, name, meta.numberOfParticipants || participants.length, history, note, 0, true, zone, authorPhone, turn));
+            return { answer: r.answer, leftGroup: r.leftGroup || turn.leftGroup };
+        } catch (e) {
+            turns.closeTurn(turn);
+            turns.delivered(chatId);
+            throw e;
+        }
+    },
+    send: async (chatId, isGroup, answer) => {
+        try { await sayAndRemember(chatId, answer); }
+        finally { turns.delivered(chatId); }
+        if (isGroup) {
+            await m.markGroupReplied(chatId, answer);
+            await m.incrementDailyReplyCount(chatId);
+        } else {
+            void afterReply(chatId, "", "", answer, true).catch(e => console.error(`goal after catch-up in ${chatId}:`, e?.message || e));
+        }
+    },
+    log: async (chatId, isGroup, action, reply, items) => {
+        if (action !== "catch-up-after-credits") turns.delivered(chatId);
+        const groupName = isGroup ? String(((await m.getGroupByChatId(chatId).catch(() => null)) as any)?.name || "") : "";
+        await m.logInteraction({ chatId, groupName, isGroup, author: "(gepetel)", incoming: `(catch-up: ${items.length} item(s))`, action, reply });
+    },
+};
+
+/** Run the catch-up: each chat with pending items, once, one at a time. */
+function runCatchUp() {
+    return backlog.runCatchUp({
+        turn: (chatId, isGroup, items) => backlog.catchUpTurn(chatId, isGroup, items, catchUpDeps),
+        // A reply is being written there right now: it takes them.
+        fold: async (chatId, isGroup, items) => {
+            if (!turns.liveTurn(chatId)) return false;
+            const tz = await catchUpDeps.timezone(chatId, isGroup).catch(() => "UTC");
+            // Looked up again after the await: the turn may have ended meanwhile.
+            const live = turns.liveTurn(chatId);
+            if (!live || !turns.offerToTurn(chatId, backlog.catchUpNote(items, tz, { live: true }), true)) return false;
+            live.caughtUp = [...(live.caughtUp || []), ...items];
+            return true;
+        },
+    });
+}
+// On the one close of an outage (creditsOutage.ts) — not a second claim.
+outage.whenClosed(() => runCatchUp());
 
 /** A reply that only promises ("I'll check your calendar"): checked even
  *  with no goal open, so a request that stopped halfway is noticed. */
@@ -447,6 +519,15 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
     // From here until the answer is in hand, this chat has a live turn: anything
     // that arrives joins this reply rather than starting another.
     const turn = turns.beginTurn(chatId);
+    // Requests this chat made of him while the balance was empty (GEP-272):
+    // this reply takes them and answers them too, so no separate catch-up
+    // turn runs here. Only when a reply really is being written — a group
+    // message the gate keeps silent claims nothing. hasPending is the
+    // in-process hint; a chat with nothing pending never touches Mongo.
+    if (backlog.hasPending.has(chatId)) {
+        const caught = await backlog.claim(chatId).catch((e: any) => { console.error(`catch-up claim failed in ${chatId}: ${e?.message || e}`); return [] as BacklogItem[]; });
+        if (caught.length && turns.offerToTurn(chatId, backlog.catchUpNote(caught, timezone, { live: true }), true)) turn.caughtUp = caught;
+    }
     // A reply that takes a while (looking through mail, a calendar, starting
     // a job): "on it" after 15 s, and the typing shown again — the owner sat
     // through 2 minutes of nothing and wrote "well?" (2026-10-15). 1:1 only.
@@ -499,9 +580,10 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
         // The generator closes its own turn when it finishes; if it threw, it did
         // not get that far. Leaving one open would make the chat swallow every
         // later message into a reply that is never coming.
-        const { unused } = turns.closeTurn(turn);
+        const { unused, mergedAddressed } = turns.closeTurn(turn);
         turns.delivered(chatId);
         if (unused.length) console.warn(`Generation failed with ${unused.length} folded-in message(s) unanswered in ${chatId}.`);
+        const caughtUp = (turn.caughtUp || []) as BacklogItem[];
         // An empty OpenAI balance breaks every single reply until a human tops it
         // up. Going quiet would look exactly like Gepetel choosing not to speak —
         // in a 1:1, where he always answers, that reads as "the bot is dead".
@@ -512,6 +594,8 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
                 const ro = u.conversationLanguage([text], chatId) === "Romanian";
                 await sayAndRemember(chatId, ro ? "Ceva n-a mers la mine — întreabă-mă din nou peste un minut." : "Something went wrong on my side — ask me again in a minute.").catch(() => {});
             }
+            // Never a retry loop: requests carried from an outage go with this turn.
+            if (caughtUp.length) console.error(`catch-up in ${chatId}: the reply they were folded into failed — ${caughtUp.length} item(s) dropped.`);
             throw err;
         }
         // Tell the owner on Telegram (once per outage, then every 12h). Usually
@@ -526,9 +610,20 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
         // Deliberately no markGroupReplied: he hasn't actually said anything, and
         // opening the continuation window would just fail the same way 5 minutes on.
         await m.logInteraction({ chatId, groupName, isGroup: isGroupMessage, author, incoming, action: "out-of-credits", reply: "" });
+        // Written down, to be answered once credits are back (GEP-272): this
+        // message if it was addressed to him, and every addressed line the turn
+        // had folded in. All of merged, not only what was still unpulled — a
+        // line the failed call had already read was not answered either.
+        // Requests carried over from an earlier outage go back as well.
+        if (caughtUp.length) await backlog.requeue(chatId, isGroupMessage, caughtUp);
+        const missed: BacklogItem[] = backlog.shouldRecord({ isGroup: isGroupMessage, mentioned, outOfCredits: true })
+            ? [{ author, authorPhone: authorPhone || (isGroupMessage ? "" : chatId), messageId, text: incoming, at: new Date() }] : [];
+        missed.push(...backlog.itemsFromLines(mergedAddressed));
+        if (missed.length) await backlog.record(chatId, isGroupMessage, missed);
         return;
     }
     stopWaiting();
+    if (turn.caughtUp?.length) console.log(`catch-up folded into live reply in ${chatId}: ${turn.caughtUp.length} item(s)`);
     // He left this group on request (leave_group, GEP-198): the goodbye has
     // gone out and botPresent is false. Nothing more — no answer, no reaction,
     // no reply count: any successful send here would flip botPresent back to
@@ -1828,6 +1923,8 @@ if (!process.env.K_SERVICE) {
     cron.startReminderTick();
     // Paired computers dial in here and hold the socket open.
     device.attachHub(server);
+    // Restarted between an outage's close and the end of its catch-up: finish it.
+    void backlog.startup(outage.isOpen, runCatchUp);
     // The voice test page's Grok calls stream through here.
     voiceGrok.attachGrokTest(server, voiceDeps, creatorChat);
 }

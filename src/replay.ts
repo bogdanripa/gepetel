@@ -39,6 +39,7 @@ import { askNote } from "./voice.js";
 const voiceNote = { askNote };
 import { lapsedNotice } from "./mcpHealth.js";
 import outbound from "./voiceOutbound.js";
+import backlog from "./creditsBacklog.js";
 
 /** [from, text], and for kind "gossip" how many minutes ago it was said. */
 type Line = [string, string, number?];
@@ -70,6 +71,10 @@ type Case = {
      *  with the values app.ts callOfferNote fills in — never a hand copy,
      *  which drifts (GEP-184). Goes last, where production puts it. */
     callOffer?: { lines: number; spoken: number; minutes: number };
+    /** The out-of-credits catch-up turn (GEP-272): its message is the note
+     *  creditsBacklog.catchUpNote renders from prompts/catch-up-credits.txt —
+     *  never a hand copy. Each item: who asked, what, how many minutes ago. */
+    catchUp?: { author: string; text: string; minutesAgo: number }[];
     history?: Line[]; message?: string; note?: string; last?: string; asked?: string; answer?: string;
     toolResults?: Record<string, any>; expect: Expect;
     /** Kind "gossip": what the cron fills in besides the conversation. `links`
@@ -118,6 +123,11 @@ function groupZoneOf(g: NonNullable<Case["group"]>, now: Date): GroupZone {
 
 /** The message as it reaches the model: a call's request carries its note. */
 function asked(c: Case): string {
+    if (c.catchUp?.length) {
+        const now = c.group?.now ? new Date(c.group.now) : new Date();
+        const tz = c.kind === "group" ? (c.group?.timezone || "Europe/Bucharest") : (c.person?.timezone || "Europe/Bucharest");
+        return backlog.catchUpNote(c.catchUp.map(i => ({ author: i.author, authorPhone: "", messageId: "", text: i.text, at: new Date(now.getTime() - i.minutesAgo * 60_000) })), tz, { now });
+    }
     const message = String(c.message || "");
     if (!c.onCall) return message;
     const after = typeof c.onCall === "object" ? c.onCall.after : null;
