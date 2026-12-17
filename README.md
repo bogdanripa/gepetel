@@ -42,6 +42,22 @@ locally — see `.env.example`):
   after he commits to it (the `only_reply_when_asked` tool). While it is on, the reply
   gate lets through only @-mentions and replies to his messages (logged `silent:asked-only`).
 
+### Operator notifications (Telegram)
+
+With `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` set, Gepetel messages the owner on
+Telegram about things that need a human (MongoDB lost, auto-paused scheduled tasks,
+call summaries, …). Without them those notices are skipped and logged; nothing else changes.
+
+One of them is the **out-of-credits alert** (GEP-271, `src/creditsOutage.ts`): the
+first OpenAI call that fails with an empty balance opens an outage and sends
+"🪫 OpenAI balance is empty" with the first chat it hit; while it stays empty the next
+failure 12h or more after the last message sends a reminder (duration, chats affected);
+the first successful call sends "✅ OpenAI credits are back". The state is one document
+in the `creditoutages` collection (`_id: "openai"`), so restarts don't repeat or lose an
+alert. Every client wrapped by `meter()` (`src/llmUsage.ts`) and the main client in
+`src/oai.ts` feed it, so background jobs count too. The in-chat "I'm out of credits" line
+(once a day per chat) is separate and unchanged.
+
 ### Switching gateways
 
 `WA_PROVIDER` is already `wa-gateway`; the cutover completes itself as soon as the

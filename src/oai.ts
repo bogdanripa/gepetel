@@ -28,6 +28,7 @@ import discovery from "./mcpDiscovery.js";
 import reauth, { type ReauthDeps } from "./reauth.js";
 import attention from "./attention.js";
 import usage from "./llmUsage.js";
+import outage from "./creditsOutage.js";
 import ways from "./playbooks.js";
 import works from "./whatWorks.js";
 import getToKnow from "./getToKnow.js";
@@ -58,7 +59,9 @@ let createWithSteps: (req: any, onStep: (s: Step) => void) => Promise<any>;
 const failedHere = (entry: any, fails: number) => failedAgain(mcpChatOf.get(entry) || "")(entry, fails);
 {
     const rawCreate = client.responses.create.bind(client.responses);
-    (client.responses as any).create = async (req: any) => {
+    // Every call through here also feeds the out-of-credits alert (GEP-271):
+    // an empty balance opens an outage, the first success closes it.
+    (client.responses as any).create = outage.watch(async (req: any) => {
         // Laid out for the cache, and so that what is this chat's own keeps
         // its place across rounds (promptShape.ts).
         req = shaped(req);
@@ -66,7 +69,7 @@ const failedHere = (entry: any, fails: number) => failedAgain(mcpChatOf.get(entr
         req = sent;
         usage.record(String(req?.model || "?"), res);
         return res;
-    };
+    });
     const plainCreate = (client.responses as any).create;
     createWithSteps = async (req: any, onStep: (s: Step) => void) => {
         const say = (st: Step) => { try { onStep(st); } catch { /* the listener's problem */ } };
@@ -105,6 +108,7 @@ const failedHere = (entry: any, fails: number) => failedAgain(mcpChatOf.get(entr
         try {
             const { res, req: sent } = await createDroppingUnreachable(streamed, shaped(req), console.warn, recoverConnector, { downList: connectorsDown, onFailed: failedHere });
             usage.record(String(sent?.model || "?"), res);
+            void outage.success();
             return res;
         } catch (e: any) {
             console.warn(`[voice] streamed reply failed (${e?.message || e}) — asking without narration`);

@@ -5,6 +5,7 @@
 // numbers behind it (2026-11-08). Every OpenAI client in the relay goes
 // through meter(); one $inc per call, never awaited by the reply.
 import mongoose from "mongoose";
+import outage from "./creditsOutage.js";
 
 const usageSchema = new mongoose.Schema({
     day: { type: String, required: true },      // YYYY-MM-DD, UTC
@@ -61,7 +62,8 @@ export function record(model: string, res: any): void {
 
 /** Wrap a client's responses.create so every call is counted. */
 export function meter<T extends { responses: { create: any } }>(client: T): T {
-    const raw = client.responses.create.bind(client.responses);
+    // Failures and successes also feed the out-of-credits alert (GEP-271).
+    const raw = outage.watch(client.responses.create.bind(client.responses));
     (client.responses as any).create = async (req: any, ...rest: any[]) => {
         const res = await raw(req, ...rest);
         record(String(req?.model || "?"), res);

@@ -45,6 +45,7 @@ export const DB_SUITES = [
     "tests/signinDb.test.mjs",
     "tests/usermcpStoreDb.test.mjs",
     "tests/voiceNoteDb.test.mjs",
+    "tests/creditsOutageDb.test.mjs",
 ];
 
 async function main() {
