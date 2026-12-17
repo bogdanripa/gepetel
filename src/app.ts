@@ -7,6 +7,7 @@ import oai from "./oai.js";
 import m from "./mongo.js";
 import u from "./util.js";
 import tg from "./telegram.js";
+import outage from "./creditsOutage.js";
 import mcp from "./mcp.js";
 import { sayAndRemember, sayAndArchive, tellCreator } from "./say.js";
 import turns from "./turn.js";
@@ -417,7 +418,7 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
         : null;
     const timezone = groupZone ? groupZone.timezone : u.inferTimezone([chatId]);
 
-    let reply: {answer: string; responseId: string; waits?: string; leftGroup?: boolean; consumedMessages?: {from: string; text: string; timestamp?: Date}[]};
+    let reply!: {answer: string; responseId: string; waits?: string; leftGroup?: boolean; consumedMessages?: {from: string; text: string; timestamp?: Date}[]};
     const {numberOfParticipants, name: storedGroupName} = await m.newMessage(chatId, author, text, wa.getGroupInfo, groupName);
     // wa-gateway sends no subject (chatName is ""), so without this every group
     // reply was told the group has no name (GEP-240). A chatName that came with
@@ -468,7 +469,10 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
         typingTimer = setInterval(() => { void wa.sendTypingIndicator(chatId, messageId).catch(() => {}); }, 20_000);
     }
     const stopWaiting = () => { if (ackTimer) clearTimeout(ackTimer); if (typingTimer) clearInterval(typingTimer); ackTimer = typingTimer = null; };
-    try {
+    // The chat this turn is for, so an empty balance surfacing inside the
+    // model client can name it in the operator's alert (creditsOutage.ts).
+    const outageChat = { id: chatId, name: isGroupMessage ? (groupName || "") : (author || chatId) };
+    try { await outage.withChat(outageChat, async () => {
         if (isGroupMessage) {
             reply = await oai.generateGroupReply(chatId, groupName || '', numberOfParticipants, history, `${author}: ${text}`, numUnsentMessages, mentioned, groupZone!, authorPhone, turn, authorLid);
         } else {
@@ -490,7 +494,7 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
                 console.log(`Offered ${chatId} a call.`);
             }
         }
-    } catch (err: any) {
+    }); } catch (err: any) {
         stopWaiting();
         // The generator closes its own turn when it finishes; if it threw, it did
         // not get that far. Leaving one open would make the chat swallow every
@@ -510,6 +514,9 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
             }
             throw err;
         }
+        // Tell the owner on Telegram (once per outage, then every 12h). Usually
+        // the model client has already reported this very error; that is a no-op.
+        void outage.failure(err, outageChat);
         const language = isGroupMessage
             ? u.inferLanguage(u.stripBot(participants))
             : u.inferLanguage([chatId]);
