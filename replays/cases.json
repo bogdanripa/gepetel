@@ -4790,7 +4790,7 @@
   ],
   "expect": {
    "calls": [
-    "set_reminder"
+    "create_reminder"
    ],
    "yes": [
     "sorry|apolog|credit"
@@ -4842,7 +4842,7 @@
   "expect": {
    "silent": true,
    "notCalls": [
-    "set_reminder"
+    "create_reminder"
    ]
   }
  }
