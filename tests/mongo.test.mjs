@@ -409,6 +409,23 @@ describe("interaction review log", { skip }, () => {
     const got = await m.getInteractions(GID, 50);
     assert.deepEqual(got.map(g => g.action), ["a2", "a1", "a0"]);
   });
+  test("counts by action inside a window: one chat's, or everyone's (the invite-link ceiling)", async () => {
+    const now = Date.now();
+    const row = (chatId, action, agoMs) => ({ chatId, action, createdAt: new Date(now - agoMs) });
+    await db.collection("interactions").insertMany([
+      row(PID, "join-by-link", 60_000),
+      row(PID, "join-by-link-failed", 120_000),
+      row(PID, "join-by-link", 25 * 3600_000),   // yesterday: outside the day
+      row(PID, "replied", 60_000),                // another action
+      row(GID, "join-by-link", 60_000),           // another chat
+    ]);
+    const actions = ["join-by-link", "join-by-link-failed"];
+    const before = await m.countInteractions(actions, 24 * 3600_000);
+    assert.equal(await m.countInteractions(actions, 24 * 3600_000, PID), 2);
+    assert.ok(before >= 3);
+    assert.equal(await m.countInteractions(actions, 26 * 3600_000, PID), 3);
+    assert.equal(await m.countInteractions(["nothing-logs-this"], 24 * 3600_000), 0);
+  });
   test("has a TTL index for ~2-week auto-expiry", async () => {
     const idx = await db.collection("interactions").indexes();
     assert.ok(idx.some(i => i.expireAfterSeconds));

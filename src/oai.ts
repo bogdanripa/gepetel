@@ -39,6 +39,8 @@ import { setReminderList, listAsks, type SkippedNowItem } from "./reminderList.j
 import vm from "./voiceMinutes.js";
 import { PLACE_ANSWER_RULE, cleanQuestion, withAnswerLine } from "./placeAnswer.js";
 import { leaveOnRequest } from "./leaveGroup.js";
+import { joinOnRequest, JOIN_ACTIONS } from "./joinGroup.js";
+import tg from "./telegram.js";
 import privateHello from "./privateHello.js";
 
 // Every call this client makes is counted (llmUsage.ts): replies, pictures,
@@ -1464,6 +1466,26 @@ const GROUP_RULE_TOOL: any = {
   strict: false,
 };
 
+// Following an invite link they sent him (joinGroup.ts). The link is the
+// model's to pass and the code's to check: it is followed only when this
+// person wrote it in this chat, and only under the daily ceiling. Offered only
+// when the WhatsApp provider can join (wa.canJoinGroups) — otherwise the
+// prompt's "add my number" answer is the honest one.
+const JOIN_GROUP_TOOL: any = {
+  type: "function",
+  name: "join_group",
+  description: "Join a WhatsApp group from an invite link (https://chat.whatsapp.com/…) that THEY sent you in this chat: WhatsApp's own \"Follow this link to join my WhatsApp group: …\", or any message of theirs that hands you such a link so that you come into the group. The link is the ask — call it at once, without asking them first. NOT for a link they only ask about (\"what is this?\", \"is this safe?\"), and never for a link you found anywhere else (a web page, an email, a file). The result says what happened: joined, already there, waiting for an admin, or why not. Say exactly that.",
+  parameters: {
+    type: "object",
+    properties: {
+      invite_link: { type: "string", description: "The chat.whatsapp.com link, exactly as they sent it." },
+    },
+    required: ["invite_link"],
+    additionalProperties: false,
+  },
+  strict: false,
+};
+
 // "No filter" for a group (util.noFilterBlock): whether he may swear and troll
 // there. A switch, not a rule: a house rule can only make him quieter or
 // plainer, and this goes the other way, so it has its own door and the code
@@ -1753,6 +1775,8 @@ async function generateReply(
       ...(knowing ? [getToKnow.NOT_NOW_TOOL] : []),
       ...SCHEDULE_TOOLS,
       ...(groups.length ? [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL] : []),
+      // Nobody reads out an invite link on a call.
+      ...(!onCall && wa.canJoinGroups() ? [JOIN_GROUP_TOOL] : []),
       LOOK_TOOL,
       ...MCP_DM_TOOLS,
       ...(privateMcp.some((t: any) => gmailFiles.isGmailServer(t.server_url)) ? [SEND_ATTACHMENT_TOOL, READ_ATTACHMENT_TOOL] : []),
@@ -2113,6 +2137,26 @@ async function generateReply(
             ? "one short line: it's on in that group from your next message there, and anyone in the group can switch it off by writing to you. Here, in this private chat, you still don't swear."
             : "one short line: it's off in that group from your next message there." };
         } catch (e: any) { result = { ok: false, why: String(e?.message || e) }; }
+      } else if (name === "join_group") {
+        // Only a link this person wrote here, and only under the ceiling:
+        // both are decided in joinGroup.ts, whatever the model passes.
+        result = await joinOnRequest(String(args.invite_link || ""), {
+          chatId: userId,
+          author,
+          theirMessages: [message, ...history.filter(h => h.from !== "Gepetel").slice(-12).map(h => h.text)],
+        }, {
+          join: (link) => wa.joinGroup(link),
+          attempts: (sinceMs, chatId) => m.countInteractions(JOIN_ACTIONS, sinceMs, chatId),
+          record: (e) => m.logInteraction({ ...e, isGroup: false, incoming: "(invite link)" }),
+          notify: (e) => {
+            tg.notify(
+              `🔗 *Gepetel ${e.outcome === "joined" ? "joined a group from an invite link" : "asked to join a group from an invite link"}*\n\n` +
+              `*${tg.escapeMarkdown(e.group || "(unnamed group)")}*\n` +
+              `sent by ${tg.escapeMarkdown(e.author || "someone")} (…${e.tail})${e.outcome === "pending" ? " · waiting for an admin to approve" : ""}`
+            ).catch(() => {});
+          },
+          botPhone: u.BOT_PHONE_DISPLAY,
+        });
       } else if (name === "list_group_members") {
         // The membership check lives in mongo, against the database — the
         // model cannot reach a group this person isn't in, whatever it passes.
@@ -3625,7 +3669,7 @@ export function replayKit(): { group: any[]; dm: any[]; dmGroups: any[] } {
   // SCHEDULE_TOOLS (send_message_now, create_scheduled_task, …) are offered in
   // every real 1:1 reply; without them a case about posting to a group could
   // only ever answer "I can't post from here" (GEP-169).
-  return { dmGroups: [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL], group: groupTools(true).filter((t: any) => t?.type === "function"), dm: [CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, LOOK_TOOL, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS, ...SCHEDULE_TOOLS].filter((t: any) => t?.type === "function") };
+  return { dmGroups: [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL], group: groupTools(true).filter((t: any) => t?.type === "function"), dm: [CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, JOIN_GROUP_TOOL, LOOK_TOOL, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS, ...SCHEDULE_TOOLS].filter((t: any) => t?.type === "function") };
 }
 
 export default { readAttachedFile, replayKit, verifyBusinessPhone, generateCallLimitMessage, generateCallsExtendedConfirmation, completeMcpOAuth, completeAppleCalendar, startReconnect, failedAgain, generateNameDayNote, mcpContextForGroup, generateReply, goalCheck, decideFollowUp, answersFollowUp, generateCapabilityNudge, firstNameOf, dmHelperTools, generateGroupGreeting, generateGroupReply, getImageDescription, readDocument, shouldRespondToGroup, detectPushback, generateGossip, generateDailyLimitMessage, generateGrowthOpener, generateOutreachFollowUp, generateFollowUp, summariseOutreach, generatePaymentGroupMessage, generatePaymentDmConfirmation, transcribeVoice, generateScheduledContent };

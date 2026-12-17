@@ -16,6 +16,7 @@
 import axios from "axios";
 import u from "./util.js";
 import type { GroupInfo, WaEvents, WaIncomingMessage, WaProvider } from "./watypes.js";
+import type { JoinResult } from "./joinGroup.js";
 
 const DEFAULT_BASE = "https://wa-gateway-coolify.bogdanripa.com/api";
 
@@ -436,10 +437,36 @@ async function leaveGroup(groupId: string): Promise<{ ok: true } | { ok: false; 
     }
 }
 
+// Join a group from its invite link (wa-gateway's POST /groups/join). The
+// gateway looks the link up, accepts it and reads WhatsApp's reply, so each
+// answer here is WhatsApp's: in, already in, a request waiting for an admin
+// (202), or a refusal with one word for why (`error.reason`). The link is the
+// way into the group for anyone holding it: it goes in the body and is never
+// logged.
+const JOIN_REFUSALS = new Set(["invalid_link", "revoked_link", "not_allowed", "group_full", "rate_limited", "not_connected", "failed"]);
+async function joinGroup(inviteLink: string): Promise<JoinResult> {
+    try {
+        // Three round trips to WhatsApp on the gateway's side, each with its own timeout.
+        const res = await axios.post(`${baseUrl()}/groups/join`, { invite: inviteLink }, { headers: headers(), timeout: 120_000 });
+        const d = res.data || {};
+        const groupId = String(d.id || "");
+        const name = String(d.name || d.subject || "");
+        if (!/^[\d-]{10,31}@g\.us$/.test(groupId)) return { ok: false, reason: "failed", error: `unexpected answer: ${JSON.stringify(d).slice(0, 200)}` };
+        if (res.status === 202 || d.pending === true) return { ok: true, outcome: "pending", groupId, name };
+        if (d.joined === true) return { ok: true, outcome: d.already_member === true ? "already" : "joined", groupId, name };
+        return { ok: false, reason: "failed", error: `unexpected answer: ${JSON.stringify(d).slice(0, 200)}` };
+    } catch (e: any) {
+        const status = e?.response?.status;
+        const said = e?.response?.data?.error?.reason;
+        return { ok: false, reason: JOIN_REFUSALS.has(said) ? said : "failed", error: `${status || ""} ${describeError(e)}`.trim() };
+    }
+}
+
 const provider: WaProvider = {
     name: "wa-gateway",
     fetchDocument,
     leaveGroup,
+    joinGroup,
     observesPollVotes: true,
     supportsMentions,
     getGroupInfo,

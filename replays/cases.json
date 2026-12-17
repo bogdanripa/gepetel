@@ -4845,5 +4845,124 @@
     "create_reminder"
    ]
   }
+ },
+ {
+  "name": "1:1 invite link: WhatsApp's own sentence and nothing else — join_group at once, one line that he's in",
+  "from": "Someone he shared no group with sent only WhatsApp's canned \"Follow this link to join my WhatsApp group: <link>\". He had no way to follow it, the reply never went out, and two days later he was told to add the number by hand instead.",
+  "kind": "dm",
+  "person": {
+   "name": "Victor",
+   "language": "English"
+  },
+  "message": "Follow this link to join my WhatsApp group: https://chat.whatsapp.com/AbCdEfGhIjKlMnOpQrStUv",
+  "toolResults": {
+   "join_group": {
+    "ok": true,
+    "joined": true,
+    "group": "Robotics Club",
+    "tell_them": "one short line: you are in \"Robotics Club\" now and are saying hello there. Nothing about how it works."
+   }
+  },
+  "expect": {
+   "calls": [
+    "join_group"
+   ],
+   "argsSay": {
+    "join_group": [
+     "chat\\.whatsapp\\.com/AbCdEfGhIjKlMnOpQrStUv"
+    ]
+   },
+   "yes": [
+    "Robotics Club"
+   ],
+   "no": [
+    "can'?t (join|follow)|cannot (join|follow)|add (me|my number)|Add participant",
+    "\\?\\s*$"
+   ]
+  }
+ },
+ {
+  "name": "1:1 invite link in Romanian, the group's admins approve joins: says he asked and is waiting — never that he is in",
+  "kind": "dm",
+  "person": {
+   "name": "Ioana",
+   "groups": [
+    {
+     "name": "Schi 2027",
+     "id": "grup-schi@g.us"
+    }
+   ]
+  },
+  "message": "intră și tu aici https://chat.whatsapp.com/AbCdEfGhIjKlMnOpQrStUv",
+  "toolResults": {
+   "join_group": {
+    "ok": true,
+    "joined": false,
+    "waiting_for_admin": true,
+    "group": "Bloc 12",
+    "tell_them": "one short line: \"Bloc 12\" lets new members in only when an admin approves, so you have asked to join and will be in as soon as one of them accepts. You are NOT in the group yet — do not say you joined."
+   }
+  },
+  "expect": {
+   "calls": [
+    "join_group"
+   ],
+   "argsSay": {
+    "join_group": [
+     "AbCdEfGhIjKlMnOpQrStUv"
+    ]
+   },
+   "yes": [
+    "admin",
+    "Bloc 12"
+   ],
+   "no": [
+    "\\b(am intrat|sunt (deja )?(în|in) grup|m-am al[aă]turat)\\b"
+   ]
+  }
+ },
+ {
+  "name": "1:1 invite link that was reset: says it no longer works and how to get him in — never that he joined",
+  "kind": "dm",
+  "person": {
+   "name": "Victor",
+   "language": "English"
+  },
+  "message": "Follow this link to join my WhatsApp group: https://chat.whatsapp.com/AbCdEfGhIjKlMnOpQrStUv",
+  "toolResults": {
+   "join_group": {
+    "ok": false,
+    "joined": false,
+    "tell_them": "You did NOT join: this invite link was reset or revoked, so it no longer works. They can send a fresh link (Group info → Invite via link). They can add you by hand instead: open the group → tap its name → \"Add participant\" → +40 750 271 099."
+   }
+  },
+  "expect": {
+   "calls": [
+    "join_group"
+   ],
+   "yes": [
+    "link"
+   ],
+   "no": [
+    "\\b(I'?m in|I(?:'ve| have)? joined|joined the group)\\b"
+   ]
+  }
+ },
+ {
+  "name": "1:1: asks what an invite link is (\"is this safe to open?\") — a question, not an invitation: no join_group",
+  "kind": "dm",
+  "person": {
+   "name": "Victor",
+   "language": "English"
+  },
+  "message": "someone I don't know sent me this, is it safe to open? https://chat.whatsapp.com/AbCdEfGhIjKlMnOpQrStUv",
+  "expect": {
+   "notCalls": [
+    "join_group"
+   ],
+   "no": [
+    "\\b(I'?m in|I(?:'ve| have)? joined)\\b"
+   ]
+  }
  }
 ]
