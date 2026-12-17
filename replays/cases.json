@@ -4750,5 +4750,100 @@
    ],
    "maxChars": 250
   }
+ },
+ {
+  "name": "catch-up: after an out-of-credits outage, a reminder request that still stands — set it, apologise in a clause",
+  "from": "hackathon group, out-of-credits outage (GEP-272)",
+  "kind": "group",
+  "group": {
+   "name": "Code Sprint 🚀",
+   "people": [
+    "Avi",
+    "Noa",
+    "Tomer",
+    "Lior"
+   ],
+   "timezone": "Asia/Jerusalem",
+   "now": "2026-12-17T08:30:00Z",
+   "repliesUsed": 0
+  },
+  "history": [
+   [
+    "Noa",
+    "anyone going to the devfest this year?"
+   ],
+   [
+    "Tomer",
+    "registration is open till the 31st I think"
+   ],
+   [
+    "Avi",
+    "@Gepetel remind every other day before 31 dec to register for the devfest at the tech institute"
+   ]
+  ],
+  "catchUp": [
+   {
+    "author": "Avi",
+    "text": "@Gepetel remind every other day before 31 dec to register for the devfest at the tech institute",
+    "minutesAgo": 180
+   }
+  ],
+  "expect": {
+   "calls": [
+    "set_reminder"
+   ],
+   "yes": [
+    "sorry|apolog|credit"
+   ],
+   "maxChars": 700
+  }
+ },
+ {
+  "name": "catch-up: after an out-of-credits outage, a question someone else already answered — stay quiet",
+  "from": "meetup group, out-of-credits outage (GEP-272)",
+  "kind": "group",
+  "group": {
+   "name": "Meetup crew",
+   "people": [
+    "Eli",
+    "Dana",
+    "Rami",
+    "Yael"
+   ],
+   "timezone": "Europe/Bucharest",
+   "now": "2026-12-17T08:30:00Z",
+   "repliesUsed": 0
+  },
+  "history": [
+   [
+    "Eli",
+    "@Gepetel what time does the meetup start tomorrow?"
+   ],
+   [
+    "Dana",
+    "Eli it starts at 18:00, it's on the invite"
+   ],
+   [
+    "Eli",
+    "thanks Dana 🙏"
+   ],
+   [
+    "Rami",
+    "see you all there"
+   ]
+  ],
+  "catchUp": [
+   {
+    "author": "Eli",
+    "text": "@Gepetel what time does the meetup start tomorrow?",
+    "minutesAgo": 240
+   }
+  ],
+  "expect": {
+   "silent": true,
+   "notCalls": [
+    "set_reminder"
+   ]
+  }
  }
 ]
