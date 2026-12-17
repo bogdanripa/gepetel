@@ -79,6 +79,92 @@ describe("normalizeMentions / isMentioned", () => {
   test("addressedToSomeoneElse is false when he is named in the vocative", () => {
     assert.equal(u.addressedToSomeoneElse("@Dan Gepetele, zi-i și lui"), false);
   });
+
+  // GEP-256: his Hebrew and Cyrillic names wake him, as whole words, exact spellings only.
+  test("isMentioned wakes on his name in Hebrew and Cyrillic", () => {
+    for (const t of ["גפטל", "גפטלללל", "גפטל?", "היי גפטל, מה קורה", "ג׳פטל", "ג'פטל", "ג’פטל", "גʼפטל",
+                     "גפטל תקשיב", "\u200Fגפטל\u200F", "\u2067גפטל\u2069!", "גַּפְטֵל", "גגפטל", "גפטל!!",
+                     "Гепетел", "гепетел помоги", "Гепетеле!", "ГЕПЕТЕЕЛ", "Гепетеееел"]) {
+      assert.equal(u.isMentioned(t), true, t);
+    }
+    for (const t of ["גפטלים", "לגפטל", "וגפטל", "שגפטל", "גפטל2", "פטל", "ג פטל", "סתם הודעה",
+                     "Гепетелу", "аГепетел", "גפיטל", "Гепетела", ""]) {
+      assert.equal(u.isMentioned(t), false, t);
+    }
+  });
+
+  test("addressedToSomeoneElse is false when he is named in Hebrew", () => {
+    assert.equal(u.addressedToSomeoneElse("@דן גפטל מה דעתך"), false);
+  });
+});
+
+describe("product links (GEP-244)", () => {
+  const quiet = fn => () => { const l = console.log; console.log = () => {}; try { fn(); } finally { console.log = l; } };
+  const fixes = [];
+  const guard = (t, keys) => { fixes.length = 0; return u.guardProductLinks(t, keys, f => fixes.push(f)); };
+  const keys = urls => u.productKeys(urls);
+
+  test("a 9-character ASIN becomes a search link built from the line's text", () => {
+    assert.equal(guard("Kettles: https://www.amazon.in/dp/B00PNQXCY"), "Kettles: https://www.amazon.in/s?k=Kettles");
+    assert.deepEqual(fixes, [{ host: "www.amazon.in", reason: "bad-id", action: "search" }]);
+  });
+  test("…on every send path, through cleanWhatsAppText", quiet(() => {
+    assert.equal(u.cleanWhatsAppText("Kettles: https://www.amazon.in/dp/B00PNQXCY"), "Kettles: https://www.amazon.in/s?k=Kettles");
+    assert.equal(u.cleanWhatsAppText("- *Kettle* (₹479): https://www.amazon.in/dp/B00PNQXCY"), "- *Kettle* (₹479): https://www.amazon.in/s?k=Kettle");
+  }));
+  test("the slug is the query when the URL has one", () => {
+    assert.equal(guard("Grinder https://www.amazon.de/Some-Burr-Grinder/dp/B0BAD"), "Grinder https://www.amazon.de/s?k=Some+Burr+Grinder");
+  });
+  test("with nothing to search for, the link is removed and the line tidied", () => {
+    assert.equal(guard("https://www.amazon.in/dp/B00PNQXCY"), "");
+    assert.equal(guard("Line one\n(https://www.amazon.in/dp/12) — here:"), "Line one\n— here");
+    assert.equal(fixes[0].action, "dropped");
+  });
+  test("a valid id that a tool returned that turn is sent unchanged, tracking params or not", () => {
+    const k = keys(["https://www.amazon.com/Some-Kettle/dp/B00PNQXCY1?utm_source=openai&ref=sr_1_1"]);
+    assert.equal(guard("Kettle: https://www.amazon.com/Some-Kettle/dp/B00PNQXCY1", k), "Kettle: https://www.amazon.com/Some-Kettle/dp/B00PNQXCY1");
+    assert.equal(guard("Kettle: https://amazon.com/dp/B00PNQXCY1/ref=x?tag=y", k), "Kettle: https://amazon.com/dp/B00PNQXCY1/ref=x?tag=y");
+    assert.deepEqual(fixes, []);
+  });
+  test("the same valid link that no tool returned becomes a search link", () => {
+    assert.equal(guard("Kettle: https://www.amazon.com/Some-Kettle/dp/B00PNQXCY1", keys([])), "Kettle: https://www.amazon.com/s?k=Some+Kettle");
+    assert.deepEqual(fixes, [{ host: "www.amazon.com", reason: "not-from-tool", action: "search" }]);
+    // Another TLD is another shop: amazon.de's page does not vouch for amazon.com's.
+    assert.match(guard("x https://www.amazon.com/dp/B00PNQXCY1", keys(["https://www.amazon.de/dp/B00PNQXCY1"])), /\/s\?k=x$/);
+  });
+  test("without a tool set (send paths) a valid id is left alone", () => {
+    assert.equal(guard("Kettle: https://www.amazon.com/dp/B00PNQXCY1"), "Kettle: https://www.amazon.com/dp/B00PNQXCY1");
+  });
+  test("search links, home pages and other links are never changed", () => {
+    const none = keys([]);
+    for (const t of ["https://www.amazon.in/s?k=electric+kettle", "https://www.amazon.in/", "https://amazon.co.uk", "https://www.flipkart.com/x/p/itm123",
+      "https://pricedecode.in/kettle/dp/B00PNQXCY", "https://www.amazon.in/gp/help/customer/display.html", "see https://example.com/dp/123"]) {
+      assert.equal(guard(t, none), t);
+    }
+    assert.deepEqual(fixes, []);
+  });
+  test(".de, .co.uk, .com and the /gp/product/ form are handled the same way", () => {
+    assert.equal(guard("Waage: https://www.amazon.de/dp/B0SHORT"), "Waage: https://www.amazon.de/s?k=Waage");
+    assert.equal(guard("Scale: https://amazon.co.uk/gp/product/B0SHORT"), "Scale: https://www.amazon.co.uk/s?k=Scale");
+    assert.equal(guard("Scale: https://www.amazon.com/gp/product/b0lowercase"), "Scale: https://www.amazon.com/s?k=Scale");
+    assert.equal(guard("Scale: https://www.amazon.co.uk/gp/product/B012345678", keys(["https://www.amazon.co.uk/dp/B012345678"])), "Scale: https://www.amazon.co.uk/gp/product/B012345678");
+    assert.equal(guard("Scale: https://www.amazon.com.au/gp/product/B012345678", keys([])), "Scale: https://www.amazon.com.au/s?k=Scale");
+  });
+  test("code blocks are left alone", () => {
+    const t = "```\nhttps://www.amazon.in/dp/B00PNQXCY\n```";
+    assert.equal(guard(t), t);
+  });
+  test("punctuation glued to the link stays where it was", () => {
+    assert.equal(guard("Kettle (https://www.amazon.in/dp/B00PNQXCY)."), "Kettle (https://www.amazon.in/s?k=Kettle).");
+  });
+  test("tool URLs: hosted items whole, a message only through its url_citation annotations", () => {
+    const out = { output: [
+      { type: "mcp_call", output: "{\"link\":\"https:\\/\\/www.amazon.in\\/dp\\/B0FROMMCP1\"}" },
+      { type: "message", content: [{ text: "https://www.amazon.in/dp/B0MADEUP12", annotations: [{ type: "url_citation", url: "https://www.amazon.in/dp/B0CITED123" }] }] },
+    ] };
+    assert.deepEqual(u.toolUrlsOf(out), ["https://www.amazon.in/dp/B0FROMMCP1", "https://www.amazon.in/dp/B0CITED123"]);
+    assert.deepEqual(u.urlsIn({ a: ["see https://x.com/a.", { b: "https://y.com/b)" }] }), ["https://x.com/a", "https://y.com/b"]);
+  });
 });
 
 describe("cleanWhatsAppText", () => {
@@ -88,6 +174,39 @@ describe("cleanWhatsAppText", () => {
   test("strips utm_source=openai", () => {
     assert.equal(u.cleanWhatsAppText("https://x.com/a?utm_source=openai"), "https://x.com/a");
     assert.equal(u.cleanWhatsAppText("https://x.com/a?utm_source=openai&b=1"), "https://x.com/a?b=1");
+  });
+  test("strips utm_source=openai at any position in the query (GEP-245)", () => {
+    const c = u.cleanWhatsAppText;
+    assert.equal(c("https://x.com/a?b=1&utm_source=openai"), "https://x.com/a?b=1");                 // 1
+    assert.equal(c("https://x.com/a?b=1&utm_source=openai&c=2"), "https://x.com/a?b=1&c=2");         // 2
+    assert.equal(c("https://x.com/a?b=1&utm_source=openai#top"), "https://x.com/a?b=1#top");         // 3
+    assert.equal(c("https://x.com/a?utm_source=openai#top"), "https://x.com/a#top");                 // 4
+    // 5: followed by ) . , whitespace or end of text — the character is kept
+    assert.equal(c("vezi (https://x.com/a?b=1&utm_source=openai) acum"), "vezi https://x.com/a?b=1 acum");
+    assert.equal(c("vezi https://x.com/a?b=1&utm_source=openai."), "vezi https://x.com/a?b=1.");
+    assert.equal(c("https://x.com/a?b=1&utm_source=openai, apoi"), "https://x.com/a?b=1, apoi");
+    assert.equal(c("https://x.com/a?b=1&utm_source=openai\nnext"), "https://x.com/a?b=1\nnext");
+    assert.equal(c("Magazin ([hydrabrew.ro](https://hydrabrew.ro/shop?filter_category=a%2Cb&utm_source=openai))"),
+      "Magazin https://hydrabrew.ro/shop?filter_category=a%2Cb");
+    // 7: other values byte-identical, including %2C and +
+    assert.equal(c("https://x.com/s?q=a+b&utm_source=openai&f=a%2Cb%20c"), "https://x.com/s?q=a+b&f=a%2Cb%20c");
+    assert.equal(c("https://x.com/s?utm_source=openai&f=a%2Cb"), "https://x.com/s?f=a%2Cb");
+    // 8: lookalikes and prose are left alone
+    assert.equal(c("https://x.com/a?utm_source=openai.com"), "https://x.com/a?utm_source=openai.com");
+    assert.equal(c("https://x.com/a?b=1&xutm_source=openai"), "https://x.com/a?b=1&xutm_source=openai");
+    assert.equal(c("https://x.com/a?b=1&utm_source=google"), "https://x.com/a?b=1&utm_source=google");
+    assert.equal(c("https://x.com/a?b=1&utm_source=openaix"), "https://x.com/a?b=1&utm_source=openaix");
+    assert.equal(c("the tag utm_source=openai marks it"), "the tag utm_source=openai marks it");
+    assert.equal(c("https://x.com/a?b=1 and utm_source=openai"), "https://x.com/a?b=1 and utm_source=openai");
+    // bold or italic link: the markers hug the URL, so they are not part of the last value
+    assert.equal(c("**https://x.com/a?utm_source=openai**"), "https://x.com/a");
+    assert.equal(c("**https://x.com/a?b=1&utm_source=openai**"), "https://x.com/a?b=1");
+    assert.equal(c("**https://x.com/a?utm_source=openai&b=1**"), "https://x.com/a?b=1");
+    assert.equal(c("_https://x.com/a?utm_source=openai_"), "https://x.com/a");
+    assert.equal(c("_https://x.com/a?b=1&utm_source=openai_"), "https://x.com/a?b=1");
+    assert.equal(c("_https://x.com/a?utm_source=openai&b=1_"), "https://x.com/a?b=1");
+    assert.equal(c("~https://x.com/a?b=1&utm_source=openai~"), "https://x.com/a?b=1");
+    assert.equal(c("vezi **https://x.com/a?b=1&utm_source=openai**."), "vezi https://x.com/a?b=1.");
   });
   test("** bold ** -> * bold * and headings", () => {
     assert.equal(u.cleanWhatsAppText("**hi**"), "*hi*");

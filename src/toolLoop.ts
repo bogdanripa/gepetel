@@ -106,6 +106,9 @@ export type ToolLoopOpts = {
      *  order now") — true — or that it HAS done something ("I've corrected the
      *  reminder") — "claims"? Asked only of a turn that did nothing. */
     stalls?: (answer: string) => Promise<boolean | "claims">;
+    /** URLs the person themselves sent this turn: a product link they pasted
+     *  may be echoed back like one a tool returned (GEP-244). */
+    knownUrls?: string[];
 };
 
 // A reply is the end of the turn: nothing runs after it is sent. So "I'm
@@ -148,9 +151,16 @@ export async function runToolLoop(o: ToolLoopOpts): Promise<{ answer: string; re
         return text ? { instructions: text } : {};
     };
     const answerOf = (x: any) => u.cleanUpAnswer(o.emptyAnswer !== undefined ? (x.output_text?.trim() || o.emptyAnswer) : (x.output_text || ""));
+    // Every URL a tool or search handed back this turn. A specific product
+    // link in the answer has to be one of them, or it goes out as the shop's
+    // search link instead (GEP-244): the model made one up once, and a
+    // "this exact item" link that 404s takes the whole answer down with it.
+    const fromTools: string[] = [...(o.knownUrls || [])];
+    const finalAnswer = (x: any) => u.guardProductLinks(answerOf(x), u.productKeys(fromTools), u.logLinkFix(o.label));
     try {
         for (let round = 0; ; round++) {
             o.onResponse?.(out);
+            fromTools.push(...u.toolUrlsOf(out));
             acted = acted || didWork(out);
             // Run the tools whenever the model asked for them — NOT only when it
             // stayed silent. Guarding on "no text yet" meant that a reply like
@@ -185,6 +195,7 @@ export async function runToolLoop(o: ToolLoopOpts): Promise<{ answer: string; re
                         result = { error: String(err?.message || err || "tool error") };
                     }
                     reportStep(o.turn, { phase: "done", kind: "tool", name, args, error: !!(result && typeof result === "object" && (result as any).error), count: countResults(result) });
+                    fromTools.push(...u.urlsIn(result));
                     toolResults.push({ call_id: callId, output: JSON.stringify(result ?? null) });
                 }
                 out = await o.create({
@@ -206,7 +217,8 @@ export async function runToolLoop(o: ToolLoopOpts): Promise<{ answer: string; re
                 });
                 if (capped) {
                     turns.closeTurn(o.turn);
-                    return { answer: answerOf(out), responseId: threadIdFor(out, o.label), out };
+                    fromTools.push(...u.toolUrlsOf(out));
+                    return { answer: finalAnswer(out), responseId: threadIdFor(out, o.label), out };
                 }
                 continue;
             }
@@ -260,7 +272,7 @@ export async function runToolLoop(o: ToolLoopOpts): Promise<{ answer: string; re
             // is no await between the pull above and this line.
             const { unused } = turns.closeTurn(o.turn);
             if (unused.length) console.warn(`${unused.length} message(s) reached the fold-in cap in ${o.label}; the caller answers them next.`);
-            return { answer: answerOf(out), responseId: threadIdFor(out, o.label), out, leftover: unused };
+            return { answer: finalAnswer(out), responseId: threadIdFor(out, o.label), out, leftover: unused };
         }
     } finally {
         // Already closed on every normal way out; this is for a throw.

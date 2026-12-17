@@ -30,7 +30,7 @@ import attention from "./attention.js";
 import MODELS from "./models.js";
 import mongoose from "mongoose";
 import OpenAI from "openai";
-import { meter } from "./llmUsage.js";
+import { meter, inChat } from "./llmUsage.js";
 import { createDroppingUnreachable, connectorsDown } from "./mcpHealth.js";
 import m from "./mongo.js";
 import u from "./util.js";
@@ -372,7 +372,7 @@ export async function sawOnline(chatId: string, at = Date.now(), now = new Date(
     soon.add(chatId);
     setTimeout(() => {
         soon.delete(chatId);
-        pulseFor(chatId).then(r => console.log(`pulse (up at night) …${u.phoneDigits(chatId).slice(-4)}: ${r}`))
+        inChat(chatId, () => pulseFor(chatId)).then(r => console.log(`pulse (up at night) …${u.phoneDigits(chatId).slice(-4)}: ${r}`))
             .catch(e => console.error(`pulse (up at night) ${chatId}: ${e?.message || e}`));
     }, SOON_MS).unref?.();
 }
@@ -380,7 +380,7 @@ export async function sawOnline(chatId: string, at = Date.now(), now = new Date(
 export async function runPulse(): Promise<Record<string, string>> {
     const out: Record<string, string> = {};
     for (const chatId of await whoToWatch()) {
-        try { out[u.phoneDigits(chatId).slice(-4)] = await pulseFor(chatId); }
+        try { out[u.phoneDigits(chatId).slice(-4)] = await inChat(chatId, () => pulseFor(chatId)); }
         catch (e: any) { out[u.phoneDigits(chatId).slice(-4)] = `error: ${e?.message || e}`; }
     }
     console.log(`pulse: ${JSON.stringify(out)}`);

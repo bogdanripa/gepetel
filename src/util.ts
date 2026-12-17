@@ -46,7 +46,23 @@ export function normalizeMentions(text: string): string {
 // "Repetel" does not), optionally with the same vocative "e"/"ule". "Gepeto" /
 // "Geppetto" — the carpenter in Pinocchio — is a dropped letter and stays out
 // on purpose, as do "Gepetalescu", "Gepetalului" and two letters off.
+//
+// GEP-256: his name in Hebrew and Cyrillic wakes him too. In "סוכנים חכמים"
+// (2026-12-13/14) "גפטל" alone, five times, went silent until the sender
+// tagged "@gepetel" — and גפטל is the spelling his own Hebrew greeting taught
+// them. Accepted: גפטל, and ג׳פטל with whatever mark the keyboard gives after
+// the ג (geresh ׳, ' ’ or ʼ); Гепетел and its vocative Гепетеле. Repeated
+// letters collapse as above, and it must be a whole word in any script —
+// JavaScript's \b only knows ASCII, so this goes through the word tokenizer,
+// with the mark after ג removed first so it does not split the word. Direction
+// marks and vowel points (niqqud) are invisible and ignored. Deliberately out:
+// Hebrew prefix letters ("לגפטל", "שגפטל" talk about him, like "Gepetelului"),
+// and the one-letter near-miss rule — Hebrew spellings of a foreign name vary
+// too much, and a fuzzy rule over short Hebrew words would wake him on
+// ordinary ones ("פטל" is "raspberry"). Exact spellings only.
 const HIS_NAME = "gepetel";
+const HIS_OTHER_NAMES = new Set(["גפטל", "гепетел", "гепетеле"]);
+const INVISIBLE_MARKS = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]|\p{M}/gu;
 function nearName(stem: string): boolean {
     if (stem.length !== HIS_NAME.length || !/^[gj]/.test(stem)) return false;
     let diff = 0;
@@ -54,11 +70,15 @@ function nearName(stem: string): boolean {
     return true;
 }
 export function isMentioned(text: string): boolean {
-    const collapsed = normalizeMentions(text || "").replace(/(\p{L})\1+/giu, "$1");
+    const collapsed = normalizeMentions(text || "")
+        .replace(INVISIBLE_MARKS, "")
+        .replace(/ג[׳'’ʼ](?=פ)/g, "ג")
+        .replace(/(\p{L})\1+/giu, "$1");
     if (/\bgepetel(?:e|ule)?\b/i.test(collapsed)) return true;
     // Whole words only: letters, digits and "_" all join a word, as \b treats
     // them, so "gepetal2" is not a call any more than "gepetel2" is.
     for (const word of collapsed.toLowerCase().match(/[\p{L}\p{N}_]+/gu) || []) {
+        if (HIS_OTHER_NAMES.has(word)) return true;
         if (!/^\p{L}+$/u.test(word)) continue;
         if (nearName(word) || (word.endsWith("e") && nearName(word.slice(0, -1)))
             || (word.endsWith("ule") && nearName(word.slice(0, -3)))) return true;
@@ -85,13 +105,180 @@ export function plainDashes(text: string): string {
     ).join("");
 }
 
+// --- Product links (GEP-244) ---
+//
+// A link to one specific product says "this exact item, at this price". The
+// prompts already say "only paste a URL a tool returned", and the model broke
+// it anyway: "Kettles: https://www.amazon.in/dp/B00PNQXCY" (Hydrabrew,
+// 2026-12-12) — nine characters where an ASIN has ten, and the price beside it
+// came from another site. So, like plainDashes, it is enforced on the way out.
+//
+// A small table so another shop is one row: which hosts, where the id sits in
+// the path (and the slug, when the shop puts a product name there), what a
+// real id looks like, and the shop's own search link to fall back to.
+type ProductSite = {
+    name: string;
+    host: RegExp;
+    paths: RegExp[];       // groups: slug (optional), id
+    id: RegExp;
+    search: (host: RegExpMatchArray, query: string) => string;
+};
+const PRODUCT_SITES: ProductSite[] = [{
+    name: "amazon",
+    // amazon.in, www.amazon.com, amazon.co.uk, smile./m. — the TLD is kept.
+    host: /^(?:(?:www|smile|m)\.)?amazon\.((?:com?\.)?[a-z]{2,3})$/i,
+    paths: [
+        /^\/(?:(?<slug>[^/?#]+)\/)?dp\/(?<id>[^/?#]*)/i,
+        /^\/(?:(?<slug>[^/?#]+)\/)?gp\/product\/(?<id>[^/?#]*)/i,
+    ],
+    // An ASIN is exactly ten capitals and digits.
+    id: /^[A-Z0-9]{10}$/,
+    search: (h, q) => `https://www.amazon.${h[1].toLowerCase()}/s?k=${encodeURIComponent(q).replace(/%20/g, "+")}`,
+}];
+
+export type ProductLink = { site: ProductSite; host: string; hostMatch: RegExpMatchArray; slug: string; id: string; valid: boolean; key: string };
+
+/** The product a URL points at, or null when it is not a known shop's product page. */
+export function productLink(url: string): ProductLink | null {
+    let parsed: URL;
+    try { parsed = new URL(url); } catch { return null; }
+    if (!/^https?:$/.test(parsed.protocol)) return null;
+    const host = parsed.hostname.toLowerCase();
+    for (const site of PRODUCT_SITES) {
+        const hostMatch = host.match(site.host);
+        if (!hostMatch) continue;
+        for (const re of site.paths) {
+            const m = parsed.pathname.match(re);
+            if (!m) continue;
+            const id = decodeURIComponent(m.groups?.["id"] || "");
+            const slug = m.groups?.["slug"] || "";
+            // The same product on the same shop, however it is dressed
+            // (utm_*, ref=, /ref=sr_1_1, a slug or none): that is "the same link".
+            return { site, host, hostMatch, slug: /^(gp|dp|-)$/i.test(slug) ? "" : slug, id, valid: site.id.test(id), key: `${site.name}.${hostMatch[1].toLowerCase()}/${id.toUpperCase()}` };
+        }
+    }
+    return null;
+}
+
+// A URL as it sits in text: up to whitespace, minus the punctuation a sentence
+// glues on the end.
+const URL_IN_TEXT = /https?:\/\/[^\s<>"'`]+/g;
+// trimUrl (below) keeps a ")" that closes a "(" inside the URL; bold/italic
+// markers hugging it go first, since the model's raw text still has them.
+const trimLink = (raw: string) => trimUrl(raw.replace(/[*_~]+$/, ""));
+
+/** Every URL mentioned anywhere in a value (a tool result, a response item), any depth. */
+export function urlsIn(value: any): string[] {
+    const text = typeof value === "string" ? value : (() => { try { return JSON.stringify(value) ?? ""; } catch { return ""; } })();
+    // JSON may write "/" as "\/"; undo that, and let an escaped quote or newline end a URL.
+    // A tool's output is often JSON inside JSON, so escapes can be doubled.
+    return (text.replace(/\\+\//g, "/").replace(/\\+["nrt]/g, " ").match(URL_IN_TEXT) || []).map(trimLink);
+}
+
+/**
+ * The URLs one model response got from a tool, never from its own writing: the
+ * hosted items (web_search_call, mcp_call output, …) whole, and of a message
+ * only its url_citation annotations — the message TEXT is what is being
+ * checked, so it cannot vouch for itself.
+ */
+export function toolUrlsOf(out: any): string[] {
+    const urls: string[] = [];
+    for (const item of out?.output || []) {
+        if (item?.type === "message") {
+            for (const part of item.content || []) for (const a of part?.annotations || []) if (a?.url) urls.push(String(a.url));
+        } else if (item?.type !== "reasoning" && item?.type !== "function_call") {
+            urls.push(...urlsIn(item));
+        }
+    }
+    return urls;
+}
+
+/** The set a reply's product links are checked against, keyed per product. */
+export function productKeys(urls: Iterable<string>): Set<string> {
+    const keys = new Set<string>();
+    for (const url of urls) { const p = productLink(url); if (p?.valid) keys.add(p.key); }
+    return keys;
+}
+
+export type LinkFix = { host: string; reason: "bad-id" | "not-from-tool"; action: "search" | "dropped" };
+
+/** What a search should look for, from the words on the line before the link. */
+function searchWords(before: string): string {
+    const words = before
+        .replace(URL_IN_TEXT, " ")
+        .replace(/^\s*(?:[-*•·]+|\d+[.)])\s*/, "")               // a bullet or "1."
+        .replace(/[^\p{L}\p{N}\s'&+-]+/gu, " ")                  // *, :, (, prices' symbols
+        .replace(/(?:^|\s)[-+&']+(?=\s|$)/g, " ")
+        .trim().split(/\s+/).filter(w => /\p{L}/u.test(w));        // no bare prices or counts
+    return words.slice(-8).join(" ");
+}
+
+/**
+ * Product links checked on the way out.
+ *  - a link whose id has the wrong shape (bad-id) is never sent;
+ *  - with `fromTools` given (the reply paths), a well-formed one that no tool
+ *    returned this turn (not-from-tool) is not sent either.
+ * Either becomes the same shop's search link — for the slug if the URL had one,
+ * else for the words on the line before it — or, with nothing to search for, is
+ * removed and the line tidied. Search links, home pages and every other URL are
+ * left alone, as is anything inside ``` blocks.
+ */
+export function guardProductLinks(text: string, fromTools?: Set<string> | null, onFix?: (fix: LinkFix) => void): string {
+    return String(text || "").split(/(```[\s\S]*?```)/g).map((part, i) => i % 2 ? part : part.split("\n").map(line => {
+        let changed = false;
+        const fixed = line.replace(URL_IN_TEXT, (raw, offset: number) => {
+            const url = trimLink(raw), tail = raw.slice(url.length);
+            const p = productLink(url);
+            if (!p) return raw;
+            const reason = !p.valid ? "bad-id" : fromTools && !fromTools.has(p.key) ? "not-from-tool" : null;
+            if (!reason) return raw;
+            changed = true;
+            const query = p.slug ? decodeURIComponent(p.slug).replace(/[-_+]+/g, " ").trim() : searchWords(line.slice(0, offset));
+            onFix?.({ host: p.host, reason, action: query ? "search" : "dropped" });
+            return query ? p.site.search(p.hostMatch, query) + tail : tail.replace(/^[.,;:!?]+/, "");
+        });
+        if (!changed) return line;
+        // What a removed link leaves behind: "Kettle: " / "()" / doubled spaces.
+        const tidied = fixed
+            .replace(/\(\s*\)|\[\s*\]/g, "")
+            .replace(/[ \t]{2,}/g, " ")
+            .replace(/\s+([,.;!?])/g, "$1")
+            .replace(/[ \t]*[:\-–—][ \t]*$/, "")
+            .replace(/[ \t]+$/, "");
+        return /^\s/.test(line) ? tidied : tidied.trimStart();
+    }).join("\n")).join("");
+}
+
+/** The log line for one fixed link: host and reason, never the URL's query or the text. */
+export const logLinkFix = (where: string) => (f: LinkFix) =>
+    console.log(`[links] ${where}: ${f.action === "search" ? "replaced" : "dropped"} a product link on ${f.host} (${f.reason})`);
+
+// Web-search citations tag every link with utm_source=openai, which tells the
+// reader which vendor wrote the reply. Drop that one parameter wherever it sits
+// in the query. The query is split on "&" and rejoined rather than parsed with
+// URLSearchParams, which would re-encode the other values (%2C -> ",", "+" ->
+// "%20"): everything else in the URL stays byte-identical. Punctuation glued to
+// the end of the URL (a closing bracket, a full stop) is set aside first so it
+// is neither mistaken for part of the value nor lost.
+function stripOpenAiUtm(match: string): string {
+    const [, url, trail] = match.match(/^(.*?)([)\].,;:!?'"*_~]*)$/s)!;
+    const q = url.indexOf("?");
+    if (q < 0) return match;
+    const h = url.indexOf("#", q);
+    const end = h < 0 ? url.length : h;
+    const params = url.slice(q + 1, end).split("&");
+    const kept = params.filter((p) => p !== "utm_source=openai");
+    if (kept.length === params.length) return match;
+    const query = kept.filter((p) => p !== "").length ? "?" + kept.join("&") : "";
+    return url.slice(0, q) + query + url.slice(end) + trail;
+}
+
 export function cleanWhatsAppText(message: string): string {
-    return plainDashes(message || "")
+    const text = plainDashes(message || "")
         .replace(/\[[^\]]+\]\((http[^\)]+)\)/g, "$1")   // [text](url) -> url
         .replace(/^\s*#{1,6}\s*(.+)$/gm, "*$1*")          // # heading -> *heading*
         .replace(/(\*\*)(.*?)\1/g, "*$2*")                // **bold** -> *bold*
-        .replace(/\?utm_source=openai&/g, "?")
-        .replace(/\?utm_source=openai/g, "")
+        .replace(/(?:https?:\/\/|www\.)[^\s<>]+/g, stripOpenAiUtm)
         // A URL must stand alone. WhatsApp's linkifier and the gateway's link
         // preview both grab the first URL-looking run in the text, punctuation
         // included: "(https://x.com/en/)" previews https://x.com/en/) — a 404
@@ -99,7 +286,9 @@ export function cleanWhatsAppText(message: string): string {
         // So unwrap a URL that sits alone in brackets, and strip bold/italic
         // markers hugging a URL or bare domain.
         .replace(/[\(\[<]\s*((?:https?:\/\/|www\.)[^\s\)\]>]+)\s*[\)\]>]/g, " $1 ")
-        .replace(/([*_~])((?:https?:\/\/|www\.)[^\s*_~]+|[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.[a-z]{2,}(?:\/[^\s*_~]*)?)\1/gu, "$2")
+        .replace(/([*_~])((?:https?:\/\/|www\.)[^\s*_~]+|[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.[a-z]{2,}(?:\/[^\s*_~]*)?)\1/gu, "$2");
+    // A product link with a made-up id never goes out, on any path (GEP-244).
+    return guardProductLinks(text, null, logLinkFix("send"))
         .replace(/[ \t]{2,}/g, " ")
         .replace(/ +([,.;:!?])(?=\s|$)/g, "$1")
         .replace(/[ \t]+$/gm, "");
@@ -920,6 +1109,24 @@ export function onlyALaugh(ownText: string): boolean {
     return words.length <= 4 && words.every(w => LAUGHS.test(w));
 }
 
+// GEP-270: who a message is addressed to is decided from the words the sender
+// wrote in THIS message, never from the message it quotes. The quote is folded
+// into the text for the model ("[replying to Gepetel: "…"] …"), and reading that
+// woke him on the quoted author's name and on any quoted line that once named
+// him: a laugh under his line, "@Dan" under his line, and another bot's answer
+// to "@Ira @RawBot @gepetel" (סוכנים חכמים, 2026-12-16) all counted as calls.
+// Quoting one of HIS lines still addresses him, through `quotesHim`, with the
+// guards that were meant to hold there. `ownText` is the message as sent
+// (mentions normalised, a forwarded message's own text included), without
+// the quote.
+export function quotesHim(quotedFrom: string | null | undefined, ownText: string): boolean {
+    return quotedFrom === "Gepetel" && !addressedToSomeoneElse(ownText) && !onlyALaugh(ownText);
+}
+export function addressing(o: { isGroup: boolean; ownText: string; repliedToBot: boolean }): { byName: boolean; mentioned: boolean } {
+    const byName = isMentioned(normalizeMentions(o.ownText || ""));
+    return { byName, mentioned: !o.isGroup || byName || o.repliedToBot };
+}
+
 // How much he may say before only his name wakes him. Five lines of his in ten
 // minutes is already a lot of one voice in somebody else's group; past that he
 // answers when called by name or when someone answers a question he asked, and
@@ -929,6 +1136,30 @@ export const BURST_WINDOW_MS = 10 * 60 * 1000;
 export const BURST_REPLIES = 5;
 export function overTalking(hisRecentReplies: number): boolean {
     return hisRecentReplies >= BURST_REPLIES;
+}
+
+// The brake is for a group talking among itself, not for one person who is
+// asking him things. Those five lines may all be answers to the same member,
+// with nobody else speaking in between — a one-on-one exchange that happens to
+// sit in a group (Hydrabrew, 2026-12-12: four questions in two minutes, four
+// answers, then "reply!" and silence). So: the first of his lines the brake
+// counted (words, not reactions, at or after `since`), the human line just
+// before it if the archive has one, and every human line after it must all be
+// the author's, and the last line — the one being decided on — theirs too.
+// Anything short of that, including no counted line at all, keeps the brake.
+export function oneOnOne(recent: { from: string; text: string; at?: Date | string }[], author: string, since: Date): boolean {
+    if (!author || author === "Gepetel" || !recent.length) return false;
+    if (recent[recent.length - 1].from !== author) return false;
+    const counted = (m: { from: string; text: string; at?: Date | string }) =>
+        m.from === "Gepetel" && !/^\[reacted /.test(String(m.text || "")) && !!m.at && new Date(m.at).getTime() >= since.getTime();
+    const first = recent.findIndex(counted);
+    if (first < 0) return false;
+    for (let i = first - 1; i >= 0; i--) {
+        if (recent[i].from === "Gepetel") continue;
+        if (recent[i].from !== author) return false;
+        break;
+    }
+    return recent.slice(first + 1).every(m => m.from === "Gepetel" || m.from === author);
 }
 
 /** How long ago, for a person: "20 minutes", "5 hours", "3 days". */
@@ -2510,7 +2741,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     publicBaseUrl, localTimeToDate, looksLikeExtractionAttempt,
     gapMarker, humanGap, CONVERSATION_GAP_MS, gossipConversation,
     isGroupChatId, isPrivateChatId, normalizeMentions, isMentioned, anonymousHandle, isAnonymousHandle, isPlaceholderName,
-    cleanWhatsAppText, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, overTalking, BURST_WINDOW_MS, BURST_REPLIES, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
+    cleanWhatsAppText, productLink, urlsIn, toolUrlsOf, productKeys, guardProductLinks, logLinkFix, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, quotesHim, addressing, overTalking, oneOnOne, BURST_WINDOW_MS, BURST_REPLIES, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
     CALLING_CODES, dominantBy, countryOf, inferRegion, inferLanguage, replyLanguage, secretEquals, basicAuthPassword, inferTimezone, currentTimeString,
     GROUP_LOCATION_DAYS, isTimeZone, canonicalZone, groupZone, groupZoneLapses, groupNowLine, groupLocationInput,
     activeHoursFromHistogram, pickSendHourUTC, computeNextUnpromptedAt,

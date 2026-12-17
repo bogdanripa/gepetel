@@ -39,6 +39,7 @@ import { askNote } from "./voice.js";
 const voiceNote = { askNote };
 import { lapsedNotice } from "./mcpHealth.js";
 import outbound from "./voiceOutbound.js";
+import usage from "./llmUsage.js";
 
 /** [from, text], and for kind "gossip" how many minutes ago it was said. */
 type Line = [string, string, number?];
@@ -157,6 +158,7 @@ const CANNED: Record<string, any> = {
     create_poll: { ok: true, poll_id: "p1", note: "The poll has been posted to the group." },
     set_reminder: { set: true, reminder_id: "r2" },
     cancel_my_reminder: { deleted: true },
+    message_me_privately: { ok: true, sent_privately: true, tell_the_group: "one short line confirming you've written to them privately. Nothing more." },
 };
 
 async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Promise<{ text: string; calls: string[]; args: Record<string, any>[] }> {
@@ -167,6 +169,9 @@ async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Prom
         input: [...asInput(c.history, group), { role: "user", content: asked(c) }],
     });
     let out: any = await client.responses.create(first as any);
+    // What a tool or search returned, as the live loop collects it (toolLoop.ts):
+    // a product link the reply makes up is rewritten the way production would.
+    const fromTools: string[] = [...u.urlsIn(c.message || ""), ...u.toolUrlsOf(out)];
     const calls: string[] = [];
     const args: Record<string, any>[] = [];
     for (let round = 0; round < 7; round++) {
@@ -176,10 +181,16 @@ async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Prom
         args.push(...asked.map((i: any) => ({ tool: String(i.name), ...u.parseToolArgs(i.arguments) })));
         out = await client.responses.create({
             model, previous_response_id: out.id, instructions: first.instructions, tools,
-            input: asked.map((i: any) => ({ type: "function_call_output" as const, call_id: i.call_id, output: JSON.stringify(c.toolResults?.[i.name] ?? CANNED[i.name] ?? { ok: true }) })),
+            input: asked.map((i: any) => {
+                const result = c.toolResults?.[i.name] ?? CANNED[i.name] ?? { ok: true };
+                fromTools.push(...u.urlsIn(result));
+                return { type: "function_call_output" as const, call_id: i.call_id, output: JSON.stringify(result) };
+            }),
         } as any);
+        fromTools.push(...u.toolUrlsOf(out));
     }
-    return { text: u.dropRepeatedEmoji(u.cleanWhatsAppText(String(out.output_text || "").trim()), [...(c.history || [])].reverse().find(([f]) => f === "Gepetel")?.[1] || ""), calls, args };
+    const guarded = u.guardProductLinks(String(out.output_text || "").trim(), u.productKeys(fromTools), u.logLinkFix("replay"));
+    return { text: u.dropRepeatedEmoji(u.cleanWhatsAppText(guarded), [...(c.history || [])].reverse().find(([f]) => f === "Gepetel")?.[1] || ""), calls, args };
 }
 
 const one = async (client: OpenAI, instructions: string, content: string, effort: "low" | "medium" = "low") =>
@@ -352,11 +363,18 @@ export async function main(): Promise<number> {
     if (refused) { console.error(refused); return 2; }
     const claimed = await claim(cases.length * runs, only, process.argv.includes("--i-know-it-costs"));
     if ("refused" in claimed) { console.error(claimed.refused); return 2; }
-    try { return await replayAll(cases, runs, forced, min, verbose); } finally { await claimed.release(); }
+    // What it spent, said at the end and written where the relay's own calls are (llmUsage.ts).
+    try { return await usage.from("replay", () => replayAll(cases, runs, forced, min, verbose)); }
+    finally {
+        const s = usage.spent();
+        console.log(`\nthis replay made ${s.calls} model call(s): $${s.usd.toFixed(2)}${s.unpriced ? ` (and ${s.unpriced} with no price on the list)` : ""}`);
+        await usage.flush();
+        await claimed.release();
+    }
 }
 
 async function replayAll(cases: Case[], runs: number, forced: string, min: number, verbose: boolean): Promise<number> {
-    const client = new OpenAI();
+    const client = usage.meter(new OpenAI());
     const kit = cases.some(c => c.kind === "group" || c.kind === "dm") ? (await import("./oai.js")).replayKit() : { group: [], dm: [], dmGroups: [] };
     console.log(`${cases.length} case(s) × ${runs} run(s) = ${cases.length * runs} live run(s), each a full reply plus a check — group replies on ${forced || MODELS.group()}, 1:1 on ${forced || MODELS.dm()}, unprompted on ${MODELS.unprompted()}, checks on ${MODELS.small()}\n`);
     let passed = 0, total = 0;

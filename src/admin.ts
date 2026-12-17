@@ -5,6 +5,7 @@ import express from "express";
 import m from "./mongo.js";
 import u from "./util.js";
 import { scheduledTaskDeps } from "./cron.js";
+import usageReport from "./usageReport.js";
 
 const router = express.Router();
 type Deps = { processIncomingMessage: (chatId: string, text: string, author: string, groupName: string | undefined, messageId: string) => Promise<unknown> };
@@ -272,6 +273,39 @@ router.post('/scheduled-tasks/:id/run', async (req, res) => {
         res.send(r.sent ? `Sent: ${r.text}` : `Not sent (${r.reason})`);
     } catch (error: any) {
         res.status(400).send(String(error?.message || error));
+    }
+});
+
+// What OpenAI costs (usageReport.ts): every call since 2026-12-17, by day,
+// model, purpose and chat. `?days=` up to 180; the JSON is the same data.
+async function usageFor(req: express.Request) {
+    const r = await usageReport.report(Number(req.query.days) || 7);
+    const names: Record<string, string> = {};
+    for (const id of new Set([...r.byChat.map(c => c.key), ...r.recent.map(c => c.chatId)].filter(Boolean))) {
+        const tail = `…${id.split("@")[0].slice(-4)}`;
+        if (/@g\.us$/.test(id)) names[id] = `${(await m.getGroupByChatId(id).catch(() => null))?.name || "a group"} (group ${tail})`;
+        else names[id] = `${(await m.getPersonName(id).catch(() => null)) || "someone"} (${tail})`;
+    }
+    return { r, names };
+}
+router.get('/usage.json', async (req, res) => {
+    if (!reviewAuthOk(req, res)) return;
+    try {
+        const { r, names } = await usageFor(req);
+        res.set("Cache-Control", "no-store").json({ ...r, names });
+    } catch (e: any) {
+        console.error("usage report failed:", e?.message || e);
+        res.status(500).json({ error: "internal error" });
+    }
+});
+router.get('/usage', async (req, res) => {
+    if (!reviewAuthOk(req, res)) return;
+    try {
+        const { r, names } = await usageFor(req);
+        res.set("Cache-Control", "no-store").send(usageReport.render(r, names));
+    } catch (e: any) {
+        console.error("usage report failed:", e?.message || e);
+        res.status(500).send("internal error");
     }
 });
 

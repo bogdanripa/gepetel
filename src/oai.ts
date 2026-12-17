@@ -28,6 +28,7 @@ import discovery from "./mcpDiscovery.js";
 import reauth, { type ReauthDeps } from "./reauth.js";
 import attention from "./attention.js";
 import usage from "./llmUsage.js";
+import outage from "./creditsOutage.js";
 import ways from "./playbooks.js";
 import works from "./whatWorks.js";
 import getToKnow from "./getToKnow.js";
@@ -38,11 +39,13 @@ import { setReminderList, listAsks, type SkippedNowItem } from "./reminderList.j
 import vm from "./voiceMinutes.js";
 import { PLACE_ANSWER_RULE, cleanQuestion, withAnswerLine } from "./placeAnswer.js";
 import { leaveOnRequest } from "./leaveGroup.js";
+import privateHello from "./privateHello.js";
 
-const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+// Every call this client makes is counted (llmUsage.ts): replies, pictures,
+// voice notes. Wrapped once here rather than at the call sites, so nothing
+// can be added later and quietly go unmeasured.
+const client = usage.meter(new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
 
-// Log what every model call actually costs. Wrapped once here rather than at the
-// ~14 call sites, so nothing can be added later and quietly go unmeasured.
 //
 // `cached` is OpenAI's automatic prompt cache: any prompt over ~1024 tokens is
 // cached on its exact PREFIX, so a second message in the same conversation
@@ -57,17 +60,21 @@ let createWithSteps: (req: any, onStep: (s: Step) => void) => Promise<any>;
 const failedHere = (entry: any, fails: number) => failedAgain(mcpChatOf.get(entry) || "")(entry, fails);
 {
     const rawCreate = client.responses.create.bind(client.responses);
-    (client.responses as any).create = async (req: any) => {
+    // Every call through here also feeds the out-of-credits alert (GEP-271):
+    // an empty balance opens an outage, the first success closes it.
+    (client.responses as any).create = outage.watch(async (req: any) => {
+        // What this call is for, read before the first await: the counted
+        // call below happens after one, where the stack no longer says.
+        const where = usage.here();
         // Laid out for the cache, and so that what is this chat's own keeps
         // its place across rounds (promptShape.ts).
         req = shaped(req);
-        const { res, req: sent } = await createDroppingUnreachable(rawCreate, req, console.warn, recoverConnector, { downList: connectorsDown, onFailed: failedHere });
-        req = sent;
-        usage.record(String(req?.model || "?"), res);
+        const { res } = await usage.at(where.site || "", () => createDroppingUnreachable(rawCreate, req, console.warn, recoverConnector, { downList: connectorsDown, onFailed: failedHere }));
         return res;
-    };
+    });
     const plainCreate = (client.responses as any).create;
     createWithSteps = async (req: any, onStep: (s: Step) => void) => {
+        const where = usage.here(), started = Date.now();
         const say = (st: Step) => { try { onStep(st); } catch { /* the listener's problem */ } };
         const streamed = async (r: any) => {
             const stream: any = await rawCreate({ ...r, stream: true });
@@ -103,11 +110,13 @@ const failedHere = (entry: any, fails: number) => failedAgain(mcpChatOf.get(entr
         };
         try {
             const { res, req: sent } = await createDroppingUnreachable(streamed, shaped(req), console.warn, recoverConnector, { downList: connectorsDown, onFailed: failedHere });
-            usage.record(String(sent?.model || "?"), res);
+            // A stream is not counted on its way through: this is its count.
+            usage.record(String(sent?.model || "?"), res, { ...where, ms: Date.now() - started });
+            void outage.success();
             return res;
         } catch (e: any) {
             console.warn(`[voice] streamed reply failed (${e?.message || e}) — asking without narration`);
-            return plainCreate(req);
+            return usage.at(where.site || "", () => plainCreate(req));
         }
     };
 }
@@ -1378,8 +1387,18 @@ function scheduledDeps() {
 // report "0 votes" on a poll people had answered.
 function groupTools(canLeave: boolean = wa.canLeaveGroups()): OpenAI.Responses.Tool[] {
   const base = wa.observesPollVotes() ? ALL_TOOLS : ALL_TOOLS.filter(t => (t as any).name !== "get_poll_results");
-  return [...base, GROUP_SCHEDULE_LIST_TOOL, ONLY_WHEN_ASKED_TOOL, ...(canLeave ? [LEAVE_GROUP_TOOL] : []), HOUSE_RULE_TOOL, GROUP_LOCATION_TOOL, LOOK_TOOL, ...MCP_GROUP_TOOLS];
+  return [...base, GROUP_SCHEDULE_LIST_TOOL, ONLY_WHEN_ASKED_TOOL, ...(canLeave ? [LEAVE_GROUP_TOOL] : []), HOUSE_RULE_TOOL, GROUP_LOCATION_TOOL, LOOK_TOOL, MESSAGE_ME_PRIVATELY_TOOL, ...MCP_GROUP_TOOLS];
 }
+
+// "Write me privately" (GEP-264). No recipient argument on purpose: it always
+// goes to whoever sent the message being answered (privateHello.ts).
+const MESSAGE_ME_PRIVATELY_TOOL: any = {
+  type: "function",
+  name: "message_me_privately",
+  description: "The person whose message you are answering asks you to write to them privately / in private / in DM / \"send me a message in private\" — including a plural request to everyone (\"each of you write me in private\"). Sends THAT person a short hello in their 1:1 chat with you, naming this group, so they can find you. It always goes to the sender of the message you are answering — never to anyone else (if they ask you to write privately to someone else, don't call it: say you can only write privately to whoever asks, so that person should ask you). Then tell the group in one short line what the result says.",
+  parameters: { type: "object", properties: {}, additionalProperties: false },
+  strict: false,
+};
 
 // How a group tells him to behave, kept (mongo.setHouseRule). Being told the
 // same thing twice is the surest sign he is about to be removed, so the first
@@ -1828,6 +1847,7 @@ async function generateReply(
     turn,
     label: `dm ${userId}`,
     audience: "the user",
+    knownUrls: u.urlsIn(message),
     // Nobody types on a call, and a second look at a draft costs a model call
     // while they wait.
     stalls: onCall ? undefined : (a: string) => announcesWork(a, message),
@@ -3039,7 +3059,10 @@ async function groupReplyBehindWall(
   authorPhone: string = "",
   // The live turn for this chat, if the caller opened one. Messages that arrive
   // while this runs are folded in through it (see turn.ts).
-  turn: import("./turn.js").Turn | null = null
+  turn: import("./turn.js").Turn | null = null,
+  // The gateway's from_lid for the speaker. Equal to authorPhone's digits when
+  // WhatsApp gave no number: then there is no private chat to write to (GEP-264).
+  authorLid: string = ""
 ): Promise<{ answer: string; responseId: string; consumedMessages: { from: string; text: string; timestamp?: Date }[]; leftGroup?: boolean }> {
   // Set once leave_group has taken him out: from then on nothing in this turn
   // may reach the group (see leaveGroup.ts and the caller in app.ts).
@@ -3142,6 +3165,7 @@ async function groupReplyBehindWall(
     tools,
     turn,
     label: `group ${chatId}`,
+    knownUrls: u.urlsIn(message),
     stalls: (a: string) => announcesWork(a, message),
     audience: "the group",
     onResponse: o => { logMcpItems(o.output || [], chatId); groupTracer.onResponse(o); },
@@ -3191,6 +3215,18 @@ async function groupReplyBehindWall(
         if (!sentId) throw new Error("the private message could not be sent");
         await m.archiveSent(dmChat, sentId, body);
         result = { messaged_privately: true, tell_the_group: `one line: you've messaged them privately to set up ${args.service_name || "it"}; keys never go in the group` };
+      } else if (name === "message_me_privately") {
+        // To the verified sender, whoever the model thinks asked (privateHello.ts).
+        const stored: any = groupName ? null : await m.getGroupByChatId(chatId).catch(() => null);
+        const r = await privateHello.writePrivately({ authorPhone, authorLid, author: message.split(":")[0].trim().slice(0, 60), groupName: groupName || stored?.name || "" }, {
+          claim: (c, now) => attention.claimSent(c, privateHello.KIND, privateHello.HELLO_EVERY_MS, { asked: true }, now),
+          release: (c, now) => attention.releaseSent(c, privateHello.KIND, now),
+          say: (c, t) => say.sayAndArchive(c, t),
+          log: e => m.logInteraction(e),
+          language: d => u.inferLanguage([d]),
+        });
+        console.log(`message_me_privately in ${chatId}: ${r.sent ? "sent" : r.result.why}`);
+        result = r.result;
       } else if (name === "look_at_picture") {
         const src = await m.getLastImage(chatId);
         if (!src) result = { error: "There is no recent picture in this group to look at." };

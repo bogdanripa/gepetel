@@ -35,7 +35,9 @@ export const DB_SUITES = [
     "tests/groupLocationDb.test.mjs",
     "tests/groupNameDb.test.mjs",
     "tests/houseRulesDb.test.mjs",
+    "tests/privateHelloDb.test.mjs",
     "tests/leftGroupDb.test.mjs",
+    "tests/llmUsageDb.test.mjs",
     "tests/noFilterDb.test.mjs",
     "tests/oauthLinkDb.test.mjs",
     "tests/pulseNightDb.test.mjs",
@@ -44,6 +46,7 @@ export const DB_SUITES = [
     "tests/signinDb.test.mjs",
     "tests/usermcpStoreDb.test.mjs",
     "tests/voiceNoteDb.test.mjs",
+    "tests/creditsOutageDb.test.mjs",
 ];
 
 async function main() {

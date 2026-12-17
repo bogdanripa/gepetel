@@ -2136,6 +2136,26 @@ async function getRecentMessages(chatId: string, limit = 50): Promise<{ from: st
     }));
 }
 
+// Everything archived in this chat since `since`, oldest first, plus the one
+// message just before it — what the over-talking brake needs to see whom his
+// counted lines were answering. Read by time, not by a fixed count, so a busy
+// window can't stop short of its first line. `complete` is false when the cap
+// cut the window, and the caller must then not trust a "only one person" answer.
+async function getMessagesSince(chatId: string, since: Date, cap = 300): Promise<{ messages: { from: string; text: string; at?: Date }[]; complete: boolean }> {
+    const inWindow: any[] = await MessageArchive.find({ chatId, createdAt: { $gte: since } })
+        .sort(ARCHIVE_NEWEST_FIRST).limit(cap + 1).lean();
+    const complete = inWindow.length <= cap;
+    const docs = inWindow.slice(0, cap).reverse();
+    if (complete) {
+        const before: any = await MessageArchive.findOne({ chatId, createdAt: { $lt: since } }).sort(ARCHIVE_NEWEST_FIRST).lean();
+        if (before) docs.unshift(before);
+    }
+    return {
+        messages: docs.map(d => ({ from: d.from || "", text: String(d.text || "").slice(0, 200), at: d.createdAt ? new Date(d.createdAt) : undefined })),
+        complete,
+    };
+}
+
 // What was said in the quoted message, or null when it's outside what we kept.
 async function getArchivedMessage(messageId: string): Promise<{ from: string; text: string } | null> {
     if (!messageId) return null;
@@ -3891,7 +3911,7 @@ export default {
     setPollWaMessageId,
     recordPollVotes,
     markGroupReplied,
-    getHouseRules, setHouseRule, setGroupRule, countHisRecentLines, theirRecentTurns,
+    getHouseRules, setHouseRule, setGroupRule, countHisRecentLines, getMessagesSince, theirRecentTurns,
     setAskedOnly,
     getCachedMessages,
     getKnownMembers,

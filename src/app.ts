@@ -7,6 +7,7 @@ import oai from "./oai.js";
 import m from "./mongo.js";
 import u from "./util.js";
 import tg from "./telegram.js";
+import outage from "./creditsOutage.js";
 import mcp from "./mcp.js";
 import { sayAndRemember, sayAndArchive, tellCreator } from "./say.js";
 import turns from "./turn.js";
@@ -30,6 +31,7 @@ import type { Step } from "./steps.js";
 import { voiceTestPage } from "./voiceTestPage.js";
 import memory from "./memory.js";
 import callSummary from "./callSummary.js";
+import usage from "./llmUsage.js";
 import OpenAI from "openai";
 import cron, { sendGrowthOpener } from "./cron.js";
 import googleRest from "./googleRest.js";
@@ -180,14 +182,20 @@ const connectedLinks = new Map<string, { label: string; at: number }>();
 // `loggedAs` is what the admin log shows instead of the raw text — used to mark a
 // voice note, whose transcription is otherwise indistinguishable from something
 // typed. The model still receives `text`; only the review log differs.
-async function processIncomingMessage(chatId: string, text: string, author: string, groupName: string | undefined, messageId: string, authorPhone: string = "", loggedAs: string = "", repliedToBot: boolean = false, quotedId: string = "") {
+/** The same for a message that comes in another way (the admin page's test message). */
+function processIncomingMessage(...a: Parameters<typeof processIncoming>) {
+    return usage.inChat(a[0], () => processIncoming(...a));
+}
+async function processIncoming(chatId: string, text: string, author: string, groupName: string | undefined, messageId: string, authorPhone: string = "", loggedAs: string = "", repliedToBot: boolean = false, quotedId: string = "", authorLid: string = "", ownText?: string) {
     const incoming = loggedAs || text;
     turns.heard(chatId);
     text = u.normalizeMentions(text);
     console.log(`Message from ${author}: ${text}`);
     const isGroupMessage = u.isGroupChatId(chatId);
-    // Quoting one of his messages is addressing him, however long ago he said it.
-    const mentioned = !isGroupMessage || u.isMentioned(text) || repliedToBot;
+    // Quoting one of his messages is addressing him, however long ago he said it
+    // (repliedToBot). His name counts only in the sender's own words, not in
+    // the quote folded into `text` (GEP-270); without a quote they are the same.
+    const { byName, mentioned } = u.addressing({ isGroup: isGroupMessage, ownText: ownText ?? text, repliedToBot });
 
     // Track when this group is active (UTC hour histogram) for timing unprompted messages.
     await m.recordActivity(chatId);
@@ -299,13 +307,26 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
         // his line, not the next message in the window. Decided here, by count,
         // because "don't overdo it" in a prompt is what produced nine replies
         // in four minutes in a family group that then asked him to stop.
-        const byName = u.isMentioned(text);
         let braked = false;
         if (gate.decision !== "silent" && !byName) {
             const lines = await m.countHisRecentLines(chatId, new Date(Date.now() - u.BURST_WINDOW_MS)).catch(() => 0);
             if (u.overTalking(lines)) {
                 const recent = await m.getRecentMessages(chatId, 10).catch(() => [] as { from: string; text: string }[]);
                 braked = !u.answersHisQuestion(recent, author);
+                if (braked) {
+                    // All of those lines to one person still talking to him, nobody
+                    // else in between, is a conversation, not over-talking (GEP-246).
+                    // Not braking hands the message to the gate below; it doesn't
+                    // force a reply.
+                    const since = new Date(Date.now() - u.BURST_WINDOW_MS);
+                    const window = await m.getMessagesSince(chatId, since).catch(() => ({ messages: [] as { from: string; text: string; at?: Date }[], complete: false }));
+                    const msgs = window.messages;
+                    if (!msgs.length || msgs[msgs.length - 1].text !== text) msgs.push({ from: author, text, at: new Date() });
+                    if (window.complete && u.oneOnOne(msgs, author, since)) {
+                        braked = false;
+                        console.log(`Reply gate: ${lines} lines of his, all to ${author} one-on-one — not braking.`);
+                    }
+                }
                 if (braked) console.log(`Reply gate: ${lines} lines of his in the last ${u.BURST_WINDOW_MS / 60000} min — only his name wakes him now.`);
             }
         }
@@ -402,7 +423,7 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
         : null;
     const timezone = groupZone ? groupZone.timezone : u.inferTimezone([chatId]);
 
-    let reply: {answer: string; responseId: string; waits?: string; leftGroup?: boolean; consumedMessages?: {from: string; text: string; timestamp?: Date}[]};
+    let reply!: {answer: string; responseId: string; waits?: string; leftGroup?: boolean; consumedMessages?: {from: string; text: string; timestamp?: Date}[]};
     const {numberOfParticipants, name: storedGroupName} = await m.newMessage(chatId, author, text, wa.getGroupInfo, groupName);
     // wa-gateway sends no subject (chatName is ""), so without this every group
     // reply was told the group has no name (GEP-240). A chatName that came with
@@ -453,9 +474,12 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
         typingTimer = setInterval(() => { void wa.sendTypingIndicator(chatId, messageId).catch(() => {}); }, 20_000);
     }
     const stopWaiting = () => { if (ackTimer) clearTimeout(ackTimer); if (typingTimer) clearInterval(typingTimer); ackTimer = typingTimer = null; };
-    try {
+    // The chat this turn is for, so an empty balance surfacing inside the
+    // model client can name it in the operator's alert (creditsOutage.ts).
+    const outageChat = { id: chatId, name: isGroupMessage ? (groupName || "") : (author || chatId) };
+    try { await outage.withChat(outageChat, async () => {
         if (isGroupMessage) {
-            reply = await oai.generateGroupReply(chatId, groupName || '', numberOfParticipants, history, `${author}: ${text}`, numUnsentMessages, mentioned, groupZone!, authorPhone, turn);
+            reply = await oai.generateGroupReply(chatId, groupName || '', numberOfParticipants, history, `${author}: ${text}`, numUnsentMessages, mentioned, groupZone!, authorPhone, turn, authorLid);
         } else {
             const userGroups = await m.getGroupsByParticipant(chatId);
             // If Gepetel opened this chat himself, this is a reply inside that
@@ -475,7 +499,7 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
                 console.log(`Offered ${chatId} a call.`);
             }
         }
-    } catch (err: any) {
+    }); } catch (err: any) {
         stopWaiting();
         // The generator closes its own turn when it finishes; if it threw, it did
         // not get that far. Leaving one open would make the chat swallow every
@@ -495,6 +519,9 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
             }
             throw err;
         }
+        // Tell the owner on Telegram (once per outage, then every 12h). Usually
+        // the model client has already reported this very error; that is a no-op.
+        void outage.failure(err, outageChat);
         const language = isGroupMessage
             ? u.inferLanguage(u.stripBot(participants))
             : u.inferLanguage([chatId]);
@@ -786,7 +813,11 @@ async function isAwakeFor(chatId: string, carrierText: string): Promise<boolean>
     }).decision !== "silent";
 }
 
-async function handleIncomingMessage(message: WaIncomingMessage) {
+/** Everything a message sets off is counted on its chat (llmUsage.ts). */
+function handleIncomingMessage(message: WaIncomingMessage) {
+    return usage.inChat(message.chatId, () => handleIncoming(message));
+}
+async function handleIncoming(message: WaIncomingMessage) {
     // Idempotency: both providers redeliver on any timeout/5xx. Skip a message
     // id we've already handled so Gepetel never replies (or counts) twice.
     if (!(await m.markMessageProcessed(message.id))) {
@@ -956,13 +987,16 @@ async function handleIncomingMessage(message: WaIncomingMessage) {
     // another is a line of his nobody asked for. There it wakes him only the
     // way any other message would (within the window, as an answer to him).
     let repliedToBot = !!message.reaction && !u.isGroupChatId(chatId);
+    // What they wrote, before any quote is folded in: the only words that can
+    // call him by name (GEP-270). A forwarded message's text is in it, unmarked.
+    const ownText = text;
     if (message.quoted?.id && !message.reaction) {
         try {
             const quoted = await m.getArchivedMessage(message.quoted.id);
             // Quoting him is addressing him — unless the line under the quote
             // tags somebody else ("@Dan": said ABOUT him, TO Dan) or is
             // only a laugh, which closes an exchange rather than continuing it.
-            repliedToBot = quoted?.from === "Gepetel" && !u.addressedToSomeoneElse(text) && !u.onlyALaugh(text);
+            repliedToBot = u.quotesHim(quoted?.from, text);
             text = u.formatQuotedContext(quoted, text);
             loggedAs = `↩️ ${loggedAs || text}`;
         } catch (e) { console.error("resolving a quoted message failed:", e); }
@@ -991,7 +1025,7 @@ async function handleIncomingMessage(message: WaIncomingMessage) {
     }
 
     try {
-        await processIncomingMessage(chatId, text, author, message.chatName, message.id, message.from, loggedAs, repliedToBot, message.quoted?.id || "");
+        await processIncomingMessage(chatId, text, author, message.chatName, message.id, message.from, loggedAs, repliedToBot, message.quoted?.id || "", message.fromLid || "", ownText);
         if (message.fromName) await m.updatePeople({ phoneNumber: message.from, name: message.fromName });
     } catch (error) {
         console.error(`Error processing message from ${author} in chat ${chatId}:`, error);
