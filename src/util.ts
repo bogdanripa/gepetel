@@ -1109,6 +1109,24 @@ export function onlyALaugh(ownText: string): boolean {
     return words.length <= 4 && words.every(w => LAUGHS.test(w));
 }
 
+// GEP-270: who a message is addressed to is decided from the words the sender
+// wrote in THIS message, never from the message it quotes. The quote is folded
+// into the text for the model ("[replying to Gepetel: "…"] …"), and reading that
+// woke him on the quoted author's name and on any quoted line that once named
+// him: a laugh under his line, "@Dan" under his line, and another bot's answer
+// to "@Ira @RawBot @gepetel" (סוכנים חכמים, 2026-12-16) all counted as calls.
+// Quoting one of HIS lines still addresses him, through `quotesHim`, with the
+// guards that were meant to hold there. `ownText` is the message as sent
+// (mentions normalised, a forwarded message's own text included), without
+// the quote.
+export function quotesHim(quotedFrom: string | null | undefined, ownText: string): boolean {
+    return quotedFrom === "Gepetel" && !addressedToSomeoneElse(ownText) && !onlyALaugh(ownText);
+}
+export function addressing(o: { isGroup: boolean; ownText: string; repliedToBot: boolean }): { byName: boolean; mentioned: boolean } {
+    const byName = isMentioned(normalizeMentions(o.ownText || ""));
+    return { byName, mentioned: !o.isGroup || byName || o.repliedToBot };
+}
+
 // How much he may say before only his name wakes him. Five lines of his in ten
 // minutes is already a lot of one voice in somebody else's group; past that he
 // answers when called by name or when someone answers a question he asked, and
@@ -2723,7 +2741,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     publicBaseUrl, localTimeToDate, looksLikeExtractionAttempt,
     gapMarker, humanGap, CONVERSATION_GAP_MS, gossipConversation,
     isGroupChatId, isPrivateChatId, normalizeMentions, isMentioned, anonymousHandle, isAnonymousHandle, isPlaceholderName,
-    cleanWhatsAppText, productLink, urlsIn, toolUrlsOf, productKeys, guardProductLinks, logLinkFix, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, overTalking, oneOnOne, BURST_WINDOW_MS, BURST_REPLIES, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
+    cleanWhatsAppText, productLink, urlsIn, toolUrlsOf, productKeys, guardProductLinks, logLinkFix, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, quotesHim, addressing, overTalking, oneOnOne, BURST_WINDOW_MS, BURST_REPLIES, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
     CALLING_CODES, dominantBy, countryOf, inferRegion, inferLanguage, replyLanguage, secretEquals, basicAuthPassword, inferTimezone, currentTimeString,
     GROUP_LOCATION_DAYS, isTimeZone, canonicalZone, groupZone, groupZoneLapses, groupNowLine, groupLocationInput,
     activeHoursFromHistogram, pickSendHourUTC, computeNextUnpromptedAt,

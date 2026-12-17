@@ -199,3 +199,47 @@ test("a group asked to phone a business is pointed to the private chat, or told 
   assert.match(g, /Never a joke at the expense of the person who built you or of whoever added you/);
   assert.match(g, /A limitation is said plainly, in one line, about you/);
 });
+
+// GEP-270: only the sender's own words call him by name, never the message
+// they quote. These run the same two steps handleIncomingMessage and
+// processIncomingMessage do: quotesHim on the reply's own text, then addressing.
+function decide({ ownText, quotedFrom = null, isGroup = true }) {
+  const repliedToBot = quotedFrom ? u.quotesHim(quotedFrom, ownText) : false;
+  return { repliedToBot, ...u.addressing({ isGroup, ownText, repliedToBot }) };
+}
+
+test("GEP-270: a laugh under his line is not a call and does not wake him", () => {
+  assert.deepEqual(decide({ ownText: "😂😂", quotedFrom: "Gepetel" }), { repliedToBot: false, byName: false, mentioned: false });
+  // what the old code read: the folded quote carries his name
+  assert.equal(u.isMentioned(u.formatQuotedContext({ from: "Gepetel", text: "hello all" }, "😂😂")), true);
+});
+
+test("GEP-270: an answer to a message that tagged him is not a call", () => {
+  const quoted = { from: "Ira", text: "@Ira @RawBot @gepetel" };
+  const answer = "Sure, here are the three options I found";
+  assert.deepEqual(decide({ ownText: answer, quotedFrom: quoted.from }), { repliedToBot: false, byName: false, mentioned: false });
+  assert.equal(u.isMentioned(u.formatQuotedContext(quoted, answer)), true, "the folded text alone would have woken him");
+  // the same answer with no quote at all — unchanged
+  assert.deepEqual(decide({ ownText: answer }), { repliedToBot: false, byName: false, mentioned: false });
+});
+
+test("GEP-270: his name in the reply's own words is a call, whoever is quoted", () => {
+  for (const from of ["Ira", "Gepetel"]) {
+    const d = decide({ ownText: "@gepetel what do you think?", quotedFrom: from });
+    assert.equal(d.byName, true, from);
+    assert.equal(d.mentioned, true, from);
+  }
+});
+
+test("GEP-270: a plain question under his line wakes him by the quote, not by name", () => {
+  assert.deepEqual(decide({ ownText: "what do you think?", quotedFrom: "Gepetel" }), { repliedToBot: true, byName: false, mentioned: true });
+});
+
+test("GEP-270: tagging someone else under his line is neither a call nor a reply to him", () => {
+  assert.deepEqual(decide({ ownText: "@Dan look at this", quotedFrom: "Gepetel" }), { repliedToBot: false, byName: false, mentioned: false });
+});
+
+test("GEP-270: a 1:1 chat is always addressed to him; a forwarded text's own words still count", () => {
+  assert.equal(decide({ ownText: "😂😂", quotedFrom: "Gepetel", isGroup: false }).mentioned, true);
+  assert.equal(decide({ ownText: "Gepetel, ce zici de asta?" }).byName, true);
+});

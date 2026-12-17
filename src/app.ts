@@ -180,14 +180,16 @@ const connectedLinks = new Map<string, { label: string; at: number }>();
 // `loggedAs` is what the admin log shows instead of the raw text — used to mark a
 // voice note, whose transcription is otherwise indistinguishable from something
 // typed. The model still receives `text`; only the review log differs.
-async function processIncomingMessage(chatId: string, text: string, author: string, groupName: string | undefined, messageId: string, authorPhone: string = "", loggedAs: string = "", repliedToBot: boolean = false, quotedId: string = "", authorLid: string = "") {
+async function processIncomingMessage(chatId: string, text: string, author: string, groupName: string | undefined, messageId: string, authorPhone: string = "", loggedAs: string = "", repliedToBot: boolean = false, quotedId: string = "", authorLid: string = "", ownText?: string) {
     const incoming = loggedAs || text;
     turns.heard(chatId);
     text = u.normalizeMentions(text);
     console.log(`Message from ${author}: ${text}`);
     const isGroupMessage = u.isGroupChatId(chatId);
-    // Quoting one of his messages is addressing him, however long ago he said it.
-    const mentioned = !isGroupMessage || u.isMentioned(text) || repliedToBot;
+    // Quoting one of his messages is addressing him, however long ago he said it
+    // (repliedToBot). His name counts only in the sender's own words, not in
+    // the quote folded into `text` (GEP-270); without a quote they are the same.
+    const { byName, mentioned } = u.addressing({ isGroup: isGroupMessage, ownText: ownText ?? text, repliedToBot });
 
     // Track when this group is active (UTC hour histogram) for timing unprompted messages.
     await m.recordActivity(chatId);
@@ -299,7 +301,6 @@ async function processIncomingMessage(chatId: string, text: string, author: stri
         // his line, not the next message in the window. Decided here, by count,
         // because "don't overdo it" in a prompt is what produced nine replies
         // in four minutes in a family group that then asked him to stop.
-        const byName = u.isMentioned(text);
         let braked = false;
         if (gate.decision !== "silent" && !byName) {
             const lines = await m.countHisRecentLines(chatId, new Date(Date.now() - u.BURST_WINDOW_MS)).catch(() => 0);
@@ -970,13 +971,16 @@ async function handleIncomingMessage(message: WaIncomingMessage) {
     // another is a line of his nobody asked for. There it wakes him only the
     // way any other message would (within the window, as an answer to him).
     let repliedToBot = !!message.reaction && !u.isGroupChatId(chatId);
+    // What they wrote, before any quote is folded in: the only words that can
+    // call him by name (GEP-270). A forwarded message's text is in it, unmarked.
+    const ownText = text;
     if (message.quoted?.id && !message.reaction) {
         try {
             const quoted = await m.getArchivedMessage(message.quoted.id);
             // Quoting him is addressing him — unless the line under the quote
             // tags somebody else ("@Dan": said ABOUT him, TO Dan) or is
             // only a laugh, which closes an exchange rather than continuing it.
-            repliedToBot = quoted?.from === "Gepetel" && !u.addressedToSomeoneElse(text) && !u.onlyALaugh(text);
+            repliedToBot = u.quotesHim(quoted?.from, text);
             text = u.formatQuotedContext(quoted, text);
             loggedAs = `↩️ ${loggedAs || text}`;
         } catch (e) { console.error("resolving a quoted message failed:", e); }
@@ -1005,7 +1009,7 @@ async function handleIncomingMessage(message: WaIncomingMessage) {
     }
 
     try {
-        await processIncomingMessage(chatId, text, author, message.chatName, message.id, message.from, loggedAs, repliedToBot, message.quoted?.id || "", message.fromLid || "");
+        await processIncomingMessage(chatId, text, author, message.chatName, message.id, message.from, loggedAs, repliedToBot, message.quoted?.id || "", message.fromLid || "", ownText);
         if (message.fromName) await m.updatePeople({ phoneNumber: message.from, name: message.fromName });
     } catch (error) {
         console.error(`Error processing message from ${author} in chat ${chatId}:`, error);
