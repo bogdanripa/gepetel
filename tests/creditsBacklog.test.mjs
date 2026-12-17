@@ -3,6 +3,7 @@
 // lines were addressed. No Mongo, no model.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 
 const b = (await import("../dist/creditsBacklog.js")).default;
 const turns = (await import("../dist/turn.js")).default;
@@ -53,6 +54,17 @@ test("a note folded into a live reply never asks for 'no answer' (it would silen
   const note = b.catchUpNote([item("Ana", "x")], "UTC", { live: true });
   assert.doesNotMatch(note, /answer exactly: no answer/);
   assert.match(note, /leave it out/);
+  // In a group the newest message may be one he would stay quiet on; a
+  // request that still stands must not vanish into that silence.
+  assert.match(note, /still stands gets its answer in this reply even if the newest message alone would need no reply/);
+});
+
+test("both endings of the note come from prompts/, not from code", () => {
+  const read = f => fs.readFileSync(new URL(`../prompts/${f}.txt`, import.meta.url), "utf8").trim();
+  assert.ok(b.catchUpNote([item("Ana", "x")], "UTC").endsWith(read("catch-up-credits-stale")));
+  assert.ok(b.catchUpNote([item("Ana", "x")], "UTC", { live: true }).endsWith(read("catch-up-credits-live")));
+  const src = fs.readFileSync(new URL("../src/creditsBacklog.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /has moved on/, "no prompt text left in creditsBacklog.ts");
 });
 
 test("isStale: empty or 'no answer' (any case) is silence", () => {
@@ -85,10 +97,3 @@ test("turn.ts: the mention flag survives pullPending and closeTurn (unusedAddres
   assert.equal(r.sawMention, true);
 });
 
-test("turn.ts: liveTurn is the open turn, null once closed", () => {
-  const t = turns.beginTurn("c_live");
-  assert.equal(turns.liveTurn("c_live"), t);
-  turns.closeTurn(t);
-  turns.delivered("c_live");
-  assert.equal(turns.liveTurn("c_live"), null);
-});

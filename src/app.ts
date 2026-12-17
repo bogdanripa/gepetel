@@ -166,16 +166,9 @@ const catchUpDeps: import("./creditsBacklog.js").TurnDeps = {
 function runCatchUp() {
     return backlog.runCatchUp({
         turn: (chatId, isGroup, items) => backlog.catchUpTurn(chatId, isGroup, items, catchUpDeps),
-        // A reply is being written there right now: it takes them.
-        fold: async (chatId, isGroup, items) => {
-            if (!turns.liveTurn(chatId)) return false;
-            const tz = await catchUpDeps.timezone(chatId, isGroup).catch(() => "UTC");
-            // Looked up again after the await: the turn may have ended meanwhile.
-            const live = turns.liveTurn(chatId);
-            if (!live || !turns.offerToTurn(chatId, backlog.catchUpNote(items, tz, { live: true }), true)) return false;
-            live.caughtUp = [...(live.caughtUp || []), ...items];
-            return true;
-        },
+        // A chat with a turn open is waited for, never folded into: only a
+        // message's own turn handles caught-up items (creditsBacklog.runCatchUp).
+        isLive: chatId => turns.hasLiveTurn(chatId),
     });
 }
 // On the one close of an outage (creditsOutage.ts) — not a second claim.

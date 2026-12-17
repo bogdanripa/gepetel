@@ -192,12 +192,6 @@ export async function withTurn<T>(chatId: string, fn: (turn: Turn) => Promise<T>
     }
 }
 
-/** The open turn for this chat, if any. */
-export function liveTurn(chatId: string): Turn | null {
-    const turn = live.get(chatId);
-    return turn && !turn.closed ? turn : null;
-}
-
 export function hasLiveTurn(chatId: string): boolean {
     const turn = live.get(chatId);
     return !!turn && !turn.closed;
@@ -241,4 +235,4 @@ export async function admit(chatId: string, max = ADMIT_MAX_MS): Promise<() => v
 /** The message being let in for this chat has started its turn. */
 export function admitted(chatId: string): void { letIn.get(chatId)?.(); }
 
-export default { admit, admitted, ADMIT_MAX_MS, beginTurn, offerToTurn, pullPending, closeTurn, hasLiveTurn, liveTurn, withTurn, heard, heardSince, delivered, settled, typing, typingState, waitWhileTyping };
+export default { admit, admitted, ADMIT_MAX_MS, beginTurn, offerToTurn, pullPending, closeTurn, hasLiveTurn, withTurn, heard, heardSince, delivered, settled, typing, typingState, waitWhileTyping };

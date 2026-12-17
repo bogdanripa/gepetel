@@ -75,13 +75,10 @@ function fakeApp({ answers = {}, throwFor = {}, left = [] } = {}) {
   };
   const runner = {
     turn: (chatId, isGroup, items) => b.catchUpTurn(chatId, isGroup, items, deps),
-    fold: (chatId, isGroup, items) => {
-      const live = turns.liveTurn(chatId);
-      if (!live || !turns.offerToTurn(chatId, b.catchUpNote(items, "UTC", { live: true }), true)) return false;
-      live.caughtUp = [...(live.caughtUp || []), ...items];
-      return true;
-    },
+    isLive: chatId => turns.hasLiveTurn(chatId),
     gapMs: 0,
+    liveWaitMs: 50,
+    livePollMs: 5,
   };
   return { calls, sent, logged, deps, runner, run: () => b.runCatchUp(runner) };
 }
@@ -172,19 +169,34 @@ test("AC3: the trigger is GEP-271's atomic close — first success after an outa
   assert.equal(runs.length, 1);
 });
 
-test("AC4: a chat whose reply is being written takes the items into that turn; no separate turn", { skip }, async () => {
+test("a chat with a live non-message turn is not claimed: its items stay pending; the others run", { skip }, async () => {
   await b.record(G1, true, [item("Dan", "@Gepetel remind us")]);
   await b.record(G2, true, [item("Mira", "@Gepetel and me?")]);
-  const live = turns.beginTurn(G1);
+  const live = turns.beginTurn(G1);           // e.g. a follow-up turn, which knows nothing of caughtUp
   const app = fakeApp();
   const tally = await quiet(() => app.run());
-  assert.equal(tally.folded, 1);
-  assert.deepEqual(app.calls.map(c => c.chatId), [G2]);
-  const pulled = turns.pullPending(live);
-  assert.equal(pulled.length, 1);
-  assert.match(pulled[0], /Dan, .*: @Gepetel remind us/);
-  assert.equal(live.caughtUp.length, 1);
+  assert.equal(tally.deferred, 1);
+  assert.deepEqual(app.calls.map(c => c.chatId), [G2], "no catch-up turn races the live one");
+  assert.deepEqual(await pendingOf(G1), ["@Gepetel remind us"], "never claimed: still in Mongo");
+  assert.ok(b.hasPending.has(G1), "the next message there still finds them");
+  assert.deepEqual(turns.pullPending(live), [], "nothing was folded into the live turn");
   turns.closeTurn(live); turns.delivered(G1);
+  // Once that turn is over, the next run takes them.
+  const again = fakeApp();
+  await quiet(() => again.run());
+  assert.deepEqual(again.calls.map(c => c.chatId), [G1]);
+  assert.deepEqual(await pendingOf(G1), []);
+});
+
+test("a chat whose live turn ends within the wait gets its own catch-up turn after it", { skip }, async () => {
+  await b.record(G1, true, [item("Dan", "@Gepetel remind us")]);
+  const live = turns.beginTurn(G1);
+  const app = fakeApp();
+  setTimeout(() => { turns.closeTurn(live); turns.delivered(G1); }, 15);
+  const tally = await quiet(() => app.run());
+  assert.equal(tally.deferred, 0);
+  assert.deepEqual(app.calls.map(c => c.chatId), [G1]);
+  assert.deepEqual(await pendingOf(G1), []);
 });
 
 test("AC4: a live message claims its chat's items before the runner gets there", { skip }, async () => {

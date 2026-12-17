@@ -103,14 +103,20 @@ export function whenSaid(at: Date, timezone = "UTC", now = new Date()): string {
     return `${day !== today ? "yesterday " : ""}${hhmm} ${tz}`;
 }
 
-/** The catch-up note (prompts/catch-up-credits.txt). `live`: folded into a
- *  reply to a new message, where "no answer" would silence that reply too —
- *  so an overtaken request is left out rather than answered with silence. */
+/** The catch-up note (prompts/catch-up-credits.txt). Its last sentence says
+ *  what to do with an overtaken request, and differs by where the note goes —
+ *  both variants are prompt files, so every word of it lives in prompts/ and a
+ *  replay renders exactly what production sends:
+ *  - a catch-up turn of its own (catch-up-credits-stale): "no answer" when
+ *    nothing still stands;
+ *  - `live`, folded into a reply to a new message (catch-up-credits-live):
+ *    "no answer" there would silence that reply too, so an overtaken request is
+ *    left out instead — and a request that still stands is answered even when
+ *    the newest message alone would get no reply (a group's follow-up window),
+ *    or the claimed items would vanish into that silence. */
 export function catchUpNote(items: Item[], timezone = "UTC", o: { live?: boolean; now?: Date } = {}): string {
     const lines = items.map(i => `- ${i.author || "Someone"}, ${whenSaid(new Date(i.at), timezone, o.now)}: ${String(i.text || "").replace(/\s+/g, " ").trim()}`);
-    const stale = o.live
-        ? "If one was overtaken — someone already answered, they withdrew it, its time has passed, or the chat has moved on — leave it out and don't mention it. Either way, answer the newest message as you would anyway."
-        : "If it was overtaken — someone already answered, they withdrew it, its time has passed, or the chat has moved on — answer exactly: no answer";
+    const stale = prompts.loadPrompt(o.live ? "catch-up-credits-live" : "catch-up-credits-stale").trim();
     return prompts.loadPrompt("catch-up-credits", { items: lines.join("\n"), stale }).trim();
 }
 
@@ -248,25 +254,50 @@ export async function catchUpTurn(chatId: string, isGroup: boolean, items: Item[
 
 // ── The runner ──────────────────────────────────────────────────────────────
 
+export const LIVE_WAIT_MS = 120_000;
+export const LIVE_POLL_MS = 2_000;
+
 export type RunnerDeps = {
     /** The catch-up turn for a chat (catchUpTurn with the app's deps). */
     turn: (chatId: string, isGroup: boolean, items: Item[]) => Promise<Outcome>;
-    /** A reply is being written in this chat right now: fold the items into it
-     *  and return true; false when nothing is live. */
-    fold: (chatId: string, isGroup: boolean, items: Item[]) => boolean | Promise<boolean>;
+    /** A turn is open in this chat right now (turns.hasLiveTurn). */
+    isLive: (chatId: string) => boolean;
     gapMs?: number;
+    /** How long to wait for a live turn to end before leaving the chat for later. */
+    liveWaitMs?: number;
+    livePollMs?: number;
     sleep?: (ms: number) => Promise<void>;
 };
 
 let running = false;
 
+/** Wait, bounded, for the chat's live turn to end. True when nothing is live. */
+async function waitForQuiet(chatId: string, deps: RunnerDeps, sleep: (ms: number) => Promise<void>): Promise<boolean> {
+    const limit = deps.liveWaitMs ?? LIVE_WAIT_MS;
+    const poll = Math.max(1, deps.livePollMs ?? LIVE_POLL_MS);
+    for (let waited = 0; deps.isLive(chatId); waited += poll) {
+        if (waited >= limit) return false;
+        await sleep(poll);
+    }
+    return true;
+}
+
 /** Take every chat with pending items once, one at a time. A second call
  *  while it runs is a no-op; across processes and restarts the claim is what
- *  keeps a chat to one turn. */
-export async function runCatchUp(deps: RunnerDeps): Promise<{ replied: number; stale: number; dropped: number; folded: number; stopped: boolean } | null> {
+ *  keeps a chat to one turn.
+ *
+ *  A chat with a turn already open is never claimed into that turn. Only a
+ *  turn started by a message (processIncomingMessage) knows what to do with
+ *  caught-up items — requeue them when it fails out of credits, answer them in
+ *  its reply — and that turn has already claimed its chat's items itself. Any
+ *  other turn (a follow-up, a link, a goal) would let them fall on the floor.
+ *  So the runner waits for the turn to end and then runs its own; if it is
+ *  still open after the wait, the items stay in Mongo (hasPending stays set)
+ *  for the next message there, or the next close or startup. */
+export async function runCatchUp(deps: RunnerDeps): Promise<{ replied: number; stale: number; dropped: number; deferred: number; stopped: boolean } | null> {
     if (running) return null;
     running = true;
-    const tally = { replied: 0, stale: 0, dropped: 0, folded: 0, stopped: false };
+    const tally = { replied: 0, stale: 0, dropped: 0, deferred: 0, stopped: false };
     const gap = deps.gapMs ?? CATCH_UP_GAP_MS;
     const sleep = deps.sleep || ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
     try {
@@ -277,23 +308,23 @@ export async function runCatchUp(deps: RunnerDeps): Promise<{ replied: number; s
             // The gap comes before the claim, not after it: a chat still waiting
             // its turn keeps its items in Mongo, where a live message finds them.
             if (ranOne && gap > 0) await sleep(gap);
+            if (!await waitForQuiet(chatId, deps, sleep)) {
+                tally.deferred++;
+                hasPending.add(chatId);
+                console.log(`catch-up in ${chatId}: a reply is still being written there — left pending for the next message or run.`);
+                continue;
+            }
+            // Nothing awaits between the check and the claim, so no turn can
+            // open in between in this process.
             let items: Item[];
             try { items = await claim(chatId); }
             catch (e: any) { console.error(`[catch-up] claim failed in ${chatId}: ${e?.message || e}`); continue; }
             if (!items.length) continue;
-            let folded = false;
-            try { folded = await deps.fold(chatId, isGroup, items); }
-            catch (e: any) { console.error(`[catch-up] fold failed in ${chatId}: ${e?.message || e}`); }
-            if (folded) {
-                tally.folded++;
-                console.log(`catch-up in ${chatId}: ${items.length} item(s) → folded into the reply being written`);
-                continue;
-            }
             ranOne = true;
             try {
                 const outcome = await deps.turn(chatId, isGroup, items);
                 tally[outcome]++;
-                console.log(`catch-up in ${chatId}: ${items.length} item(s) → ${outcome === "replied" ? "replied" : outcome === "stale" ? "stale" : "dropped"}`);
+                console.log(`catch-up in ${chatId}: ${items.length} item(s) → ${outcome}`);
             } catch (e: any) {
                 if (isOutOfCredits(e)) {
                     // The balance is gone again: this chat goes back, the rest
