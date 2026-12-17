@@ -37,6 +37,7 @@ export const DB_SUITES = [
     "tests/houseRulesDb.test.mjs",
     "tests/privateHelloDb.test.mjs",
     "tests/leftGroupDb.test.mjs",
+    "tests/llmUsageDb.test.mjs",
     "tests/noFilterDb.test.mjs",
     "tests/oauthLinkDb.test.mjs",
     "tests/pulseNightDb.test.mjs",

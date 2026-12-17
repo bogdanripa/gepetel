@@ -41,10 +41,11 @@ import { PLACE_ANSWER_RULE, cleanQuestion, withAnswerLine } from "./placeAnswer.
 import { leaveOnRequest } from "./leaveGroup.js";
 import privateHello from "./privateHello.js";
 
-const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+// Every call this client makes is counted (llmUsage.ts): replies, pictures,
+// voice notes. Wrapped once here rather than at the call sites, so nothing
+// can be added later and quietly go unmeasured.
+const client = usage.meter(new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
 
-// Log what every model call actually costs. Wrapped once here rather than at the
-// ~14 call sites, so nothing can be added later and quietly go unmeasured.
 //
 // `cached` is OpenAI's automatic prompt cache: any prompt over ~1024 tokens is
 // cached on its exact PREFIX, so a second message in the same conversation
@@ -62,16 +63,18 @@ const failedHere = (entry: any, fails: number) => failedAgain(mcpChatOf.get(entr
     // Every call through here also feeds the out-of-credits alert (GEP-271):
     // an empty balance opens an outage, the first success closes it.
     (client.responses as any).create = outage.watch(async (req: any) => {
+        // What this call is for, read before the first await: the counted
+        // call below happens after one, where the stack no longer says.
+        const where = usage.here();
         // Laid out for the cache, and so that what is this chat's own keeps
         // its place across rounds (promptShape.ts).
         req = shaped(req);
-        const { res, req: sent } = await createDroppingUnreachable(rawCreate, req, console.warn, recoverConnector, { downList: connectorsDown, onFailed: failedHere });
-        req = sent;
-        usage.record(String(req?.model || "?"), res);
+        const { res } = await usage.at(where.site || "", () => createDroppingUnreachable(rawCreate, req, console.warn, recoverConnector, { downList: connectorsDown, onFailed: failedHere }));
         return res;
     });
     const plainCreate = (client.responses as any).create;
     createWithSteps = async (req: any, onStep: (s: Step) => void) => {
+        const where = usage.here(), started = Date.now();
         const say = (st: Step) => { try { onStep(st); } catch { /* the listener's problem */ } };
         const streamed = async (r: any) => {
             const stream: any = await rawCreate({ ...r, stream: true });
@@ -107,12 +110,13 @@ const failedHere = (entry: any, fails: number) => failedAgain(mcpChatOf.get(entr
         };
         try {
             const { res, req: sent } = await createDroppingUnreachable(streamed, shaped(req), console.warn, recoverConnector, { downList: connectorsDown, onFailed: failedHere });
-            usage.record(String(sent?.model || "?"), res);
+            // A stream is not counted on its way through: this is its count.
+            usage.record(String(sent?.model || "?"), res, { ...where, ms: Date.now() - started });
             void outage.success();
             return res;
         } catch (e: any) {
             console.warn(`[voice] streamed reply failed (${e?.message || e}) — asking without narration`);
-            return plainCreate(req);
+            return usage.at(where.site || "", () => plainCreate(req));
         }
     };
 }

@@ -13,3 +13,9 @@
   - The whole file runs once (`node dist/replay.js`, no `--runs`), and only for a change that can affect every reply (a model swap, the shared part of a prompt).
   - `replay.js` refuses the whole file with `--runs > 1`, or more than 100 runs in all, unless `--i-know-it-costs` is passed. Where it has the database (the production container), it also holds a lock so only one replay runs at a time, and counts every run against a 600-run budget shared by all replays over 24 hours (`replaybudget` collection) — thirty agents each staying under 100 still stop at one ceiling. Don't pass it on your own — a plan that needs it is a question for the owner, with the run count.
   - Never run two replays at once; one that hits `429` is not a result, and re-running it doubles the bill. When something goes wrong in a chat, the fix comes with a case in `replays/` — names and numbers changed; the repository is public.
+
+# Costs
+
+- Every OpenAI call is a row in `llmcalls` (`src/llmUsage.ts`): replies, pictures, voice notes, phone calls, replays, and the ones that failed. Each has what it was for (`module:function`, read off the stack), whose chat, the token counts as the API returned them, and the dollars those come to on the price list in that file. `/usage` (the admin password) shows it by day, model, purpose and chat; `/usage.json` is the same data.
+- A new OpenAI client goes through `usage.meter()`. Anything billed that is not a Responses, Images or Transcriptions call is recorded by hand (`recordRealtime`, `recordTranscription`, `recordMinutes`).
+- Prices change (the group model went from $4/$20 to $5/$30 without anyone noticing). `PRICES` carries the day it was read (`PRICED_ON`); re-read OpenAI's pricing page when adding or swapping a model. A model with no price shows as "unpriced" on the page, never as a quiet $0.

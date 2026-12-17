@@ -24,6 +24,7 @@ import vm from "./voiceMinutes.js";
 import outbound, { type Mission } from "./voiceOutbound.js";
 import calls, { type Direction } from "./callLog.js";
 import { askLine, NOTHING_TO_ADD, SAID_GOODBYE } from "./voiceAsk.js";
+import usage from "./llmUsage.js";
 
 /** Who a call is with, and — on a call Gepetel placed to a business — the brief. */
 export type Who = { author: string; language: string; timezone: string; aboutThem: string; mission?: Mission; calledBack?: boolean; dialled?: boolean; reason?: string };
@@ -220,6 +221,9 @@ export function askNote(request: string, lines: Line[], also = ""): string {
 }
 
 /** What the call runs with: the same for a phone call and a browser test call. */
+/** What writes down what the caller says, during a call: billed apart from the call. */
+const TRANSCRIBE_MODEL = "gpt-4o-transcribe";
+
 /** A hint, not a lock, for writing down what the caller says. Locking one
  *  language broke callers who switch mid-call; no hint at all wrote spoken
  *  Romanian down as Turkish ("Tadık çare var", 2026-11-17). */
@@ -237,7 +241,7 @@ export function sessionConfig(who: Who, env: Record<string, string | undefined> 
             // A phone line carries noise, breathing and echo of his own voice: on
             // "high" every bit of it cut him off mid-sentence (2026-11-21, the
             // call to Anca). Filter it, and wait for real speech.
-            input: { transcription: { model: "gpt-4o-transcribe", prompt: transcriptionHint(who.language) }, noise_reduction: { type: "near_field" }, turn_detection: who.dialled ? { ...TURN_DETECTION, create_response: false, interrupt_response: false } : TURN_DETECTION },
+            input: { transcription: { model: TRANSCRIBE_MODEL, prompt: transcriptionHint(who.language) }, noise_reduction: { type: "near_field" }, turn_detection: who.dialled ? { ...TURN_DETECTION, create_response: false, interrupt_response: false } : TURN_DETECTION },
             output: { voice: env.VOICE_VOICE || LIVE_VOICE, speed: Math.min(1.5, Math.max(0.25, Number(env.VOICE_SPEED) || 1.2)) },
         },
         // A business call has nothing to look up: only hanging up.
@@ -455,6 +459,7 @@ function runLiveCall(sessionId: string, chatId: string, who: { author: string; l
         const startedAt = new Date();
         const q = quality.begin(sessionId, LIVE_MODEL);
         const rec = callRecord(sessionId, chatId, who, LIVE_MODEL, who.sip ? "live" : "webrtc");
+        let sessionSeconds: number | null = null;   // the session's own count of what it bills
         const lines: Line[] = [];
         const seenEvents = new Set<string>();
         let handedOffAt = 0;          // lines index of the last hand-off
@@ -535,14 +540,16 @@ function runLiveCall(sessionId: string, chatId: string, who: { author: string; l
             clearTimeout(byeTimer);
             clearTimeout(idle);
             const billed = await countMinutes(chatId, who, startedAt, deps);
+            // What OpenAI bills is its own count of the session's seconds; ours only if it never said.
+            usage.recordMinutes(LIVE_MODEL, sessionSeconds ?? (Date.now() - startedAt.getTime()) / 1000, { chatId, site: "voice:liveCall", ref: sessionId });
             const said = lines.map(l => ({ ...l, text: l.text.trim() })).filter(l => l.text);
             rec.end(said, billed);
             const text = who.mission ? outbound.transcriptFor(who.mission, said, startedAt, new Date()) : markTest(transcript(said, startedAt, new Date(), who.timezone), !!who.test);
             console.log(`[voice] ${sessionId} ended after ${Math.round((Date.now() - startedAt.getTime()) / 1000)}s, ${lines.length} lines`);
             { const log = q.end(s => { rec.quality = s; rec.flush(); }); if (who.test) quality.finishTest(chatId, log); else log(); }
             rec.flush();
-            await deps.remember(chatId, sessionId, text, who.author, who.mission ? undefined : { lines, test: !!who.test }).catch(e => console.error(`[voice] saving the call failed: ${calls.errLine(e)}`));
-            if (who.mission && deps.missionDone) void deps.missionDone(who.mission, text).catch(e => console.error(`[voice] after the call to ${who.mission?.business_name}: ${calls.errLine(e)}`));
+            await usage.inChat(chatId, () => deps.remember(chatId, sessionId, text, who.author, who.mission ? undefined : { lines, test: !!who.test })).catch(e => console.error(`[voice] saving the call failed: ${calls.errLine(e)}`));
+            if (who.mission && deps.missionDone) void usage.inChat(chatId, () => deps.missionDone!(who.mission!, text)).catch(e => console.error(`[voice] after the call to ${who.mission?.business_name}: ${calls.errLine(e)}`));
             resolve();
         };
         // The docs: greet once the session has started; attaching replays the
@@ -557,6 +564,8 @@ function runLiveCall(sessionId: string, chatId: string, who: { author: string; l
                 seenEvents.add(ev.event_id);
             }
             q.event(ev);
+            // Each one replaces the last: a running total, not something to add up.
+            if ((ev.type === "session.usage.updated" || ev.type === "session.closed") && Number.isFinite(Number(ev.usage?.seconds))) sessionSeconds = Number(ev.usage.seconds);
             if (ev.type === "session.started") { rec.ev("session started"); if (!who.mission && !who.calledBack) greet(); }
             else if (ev.type === "session.input_transcript.delta" && ev.delta) {
                 addDelta(lines, "them", String(ev.delta)); lastIn = Date.now(); rec.them();
@@ -596,7 +605,7 @@ function runLiveCall(sessionId: string, chatId: string, who: { author: string; l
                     );
                     narrator.start();
                     let got = "";
-                    try { got = await deps.ask(chatId, who.author, askNote(request, lines, also), st => narrator.step(st)); }
+                    try { got = await usage.inChat(chatId, () => deps.ask(chatId, who.author, askNote(request, lines, also), st => narrator.step(st))); }
                     catch (e: any) { got = "Something went wrong on my side — tell them to try again in a minute, or write in the chat."; console.error(`[voice] ${sessionId} ask failed: ${calls.errLine(e)}`); rec.ev("ask failed", calls.errLine(e)); }
                     const took = narrator.finish();
                     console.log(`[voice] ${sessionId} ask took ${took}`);
@@ -1249,7 +1258,8 @@ export type CallIO = {
 export function runCall(callId: string, chatId: string, who: { author: string; language: string; timezone: string; calledBack?: boolean; test?: boolean; limitS?: number; mission?: Mission }, deps: VoiceDeps, env: Record<string, string | undefined>, io?: CallIO): Promise<void> {
     return new Promise(resolve => {
         const startedAt = new Date();
-        const q = quality.begin(callId, io ? "grok-voice" : (env.VOICE_MODEL || "gpt-realtime-2.1"));
+        const model = env.VOICE_MODEL || "gpt-realtime-2.1";
+        const q = quality.begin(callId, io ? "grok-voice" : model);
         const rec = callRecord(callId, chatId, who, io ? "grok-voice" : (env.VOICE_MODEL || "gpt-realtime-2.1"), io ? "grok" : "webrtc");
         const lines: Line[] = [];
         const ws = io ? io.open() : new WebSocket(`wss://api.openai.com/v1/realtime?call_id=${encodeURIComponent(callId)}`, {
@@ -1318,8 +1328,8 @@ export function runCall(callId: string, chatId: string, who: { author: string; l
             console.log(`[voice] ${callId} ended after ${Math.round((Date.now() - startedAt.getTime()) / 1000)}s, ${lines.length} lines`);
             { const log = q.end(s => { rec.quality = s; rec.flush(); }); if (who.test) quality.finishTest(chatId, log); else log(); }
             rec.flush();
-            await deps.remember(chatId, callId, text, who.author, who.mission ? undefined : { lines, test: !!who.test }).catch(e => console.error(`[voice] saving the call failed: ${calls.errLine(e)}`));
-            if (who.mission && deps.missionDone) void deps.missionDone(who.mission, text).catch(e => console.error(`[voice] after the call to ${who.mission?.business_name}: ${calls.errLine(e)}`));
+            await usage.inChat(chatId, () => deps.remember(chatId, callId, text, who.author, who.mission ? undefined : { lines, test: !!who.test })).catch(e => console.error(`[voice] saving the call failed: ${calls.errLine(e)}`));
+            if (who.mission && deps.missionDone) void usage.inChat(chatId, () => deps.missionDone!(who.mission!, text)).catch(e => console.error(`[voice] after the call to ${who.mission?.business_name}: ${calls.errLine(e)}`));
             resolve();
         };
 
@@ -1363,6 +1373,9 @@ export function runCall(callId: string, chatId: string, who: { author: string; l
             // On SIP the audio doesn't come over this socket; its transcript does, as it plays.
             if ((ev.type === "response.output_audio.delta" || ev.type === "response.output_audio_transcript.delta") && !spokeAt) { spokeAt = Date.now(); rec.ev("Gepetel starts speaking"); }
             if (ev.type === "response.done") spokeAt = 0;
+            // The bill, as it accrues (llmUsage.ts). Not ours to count when the voice is someone else's (io).
+            if (!io && ev.type === "response.done" && ev.response?.usage) usage.recordRealtime(model, ev.response.usage, { chatId, site: "voice:call", ref: callId });
+            if (!io && ev.type === "conversation.item.input_audio_transcription.completed") usage.recordTranscription(TRANSCRIBE_MODEL, ev, { chatId, site: "voice:call", ref: callId });
             if (ev.type === "response.done" && dialled && answered && !interruptOn) {
                 interruptOn = true;
                 send({ type: "session.update", session: { type: "realtime", audio: { input: { turn_detection: { ...TURN_DETECTION, create_response: true, interrupt_response: true } } } } });
@@ -1439,7 +1452,7 @@ export function runCall(callId: string, chatId: string, who: { author: string; l
                         narrator.start();
                         const askedAt = Date.now();
                         let got = "";
-                        try { got = await deps.ask(chatId, who.author, askNote(request, lines, also), st => narrator.step(st)); }
+                        try { got = await usage.inChat(chatId, () => deps.ask(chatId, who.author, askNote(request, lines, also), st => narrator.step(st))); }
                         catch (e: any) { got = "Something went wrong on my side — tell them to try again in a minute, or write in the chat."; console.error(`[voice] ${callId} ask failed: ${calls.errLine(e)}`); rec.ev("ask failed", calls.errLine(e)); }
                         const took = narrator.finish();
                         console.log(`[voice] ${callId} ask took ${took}`);
