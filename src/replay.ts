@@ -40,6 +40,7 @@ const voiceNote = { askNote };
 import { lapsedNotice } from "./mcpHealth.js";
 import outbound from "./voiceOutbound.js";
 import backlog from "./creditsBacklog.js";
+import usage from "./llmUsage.js";
 
 /** [from, text], and for kind "gossip" how many minutes ago it was said. */
 type Line = [string, string, number?];
@@ -372,11 +373,18 @@ export async function main(): Promise<number> {
     if (refused) { console.error(refused); return 2; }
     const claimed = await claim(cases.length * runs, only, process.argv.includes("--i-know-it-costs"));
     if ("refused" in claimed) { console.error(claimed.refused); return 2; }
-    try { return await replayAll(cases, runs, forced, min, verbose); } finally { await claimed.release(); }
+    // What it spent, said at the end and written where the relay's own calls are (llmUsage.ts).
+    try { return await usage.from("replay", () => replayAll(cases, runs, forced, min, verbose)); }
+    finally {
+        const s = usage.spent();
+        console.log(`\nthis replay made ${s.calls} model call(s): $${s.usd.toFixed(2)}${s.unpriced ? ` (and ${s.unpriced} with no price on the list)` : ""}`);
+        await usage.flush();
+        await claimed.release();
+    }
 }
 
 async function replayAll(cases: Case[], runs: number, forced: string, min: number, verbose: boolean): Promise<number> {
-    const client = new OpenAI();
+    const client = usage.meter(new OpenAI());
     const kit = cases.some(c => c.kind === "group" || c.kind === "dm") ? (await import("./oai.js")).replayKit() : { group: [], dm: [], dmGroups: [] };
     console.log(`${cases.length} case(s) × ${runs} run(s) = ${cases.length * runs} live run(s), each a full reply plus a check — group replies on ${forced || MODELS.group()}, 1:1 on ${forced || MODELS.dm()}, unprompted on ${MODELS.unprompted()}, checks on ${MODELS.small()}\n`);
     let passed = 0, total = 0;

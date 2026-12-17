@@ -32,6 +32,7 @@ import type { Step } from "./steps.js";
 import { voiceTestPage } from "./voiceTestPage.js";
 import memory from "./memory.js";
 import callSummary from "./callSummary.js";
+import usage from "./llmUsage.js";
 import OpenAI from "openai";
 import cron, { sendGrowthOpener } from "./cron.js";
 import googleRest from "./googleRest.js";
@@ -253,7 +254,11 @@ const connectedLinks = new Map<string, { label: string; at: number }>();
 // `loggedAs` is what the admin log shows instead of the raw text — used to mark a
 // voice note, whose transcription is otherwise indistinguishable from something
 // typed. The model still receives `text`; only the review log differs.
-async function processIncomingMessage(chatId: string, text: string, author: string, groupName: string | undefined, messageId: string, authorPhone: string = "", loggedAs: string = "", repliedToBot: boolean = false, quotedId: string = "", authorLid: string = "", ownText?: string) {
+/** The same for a message that comes in another way (the admin page's test message). */
+function processIncomingMessage(...a: Parameters<typeof processIncoming>) {
+    return usage.inChat(a[0], () => processIncoming(...a));
+}
+async function processIncoming(chatId: string, text: string, author: string, groupName: string | undefined, messageId: string, authorPhone: string = "", loggedAs: string = "", repliedToBot: boolean = false, quotedId: string = "", authorLid: string = "", ownText?: string) {
     const incoming = loggedAs || text;
     turns.heard(chatId);
     text = u.normalizeMentions(text);
@@ -903,7 +908,11 @@ async function isAwakeFor(chatId: string, carrierText: string): Promise<boolean>
     }).decision !== "silent";
 }
 
-async function handleIncomingMessage(message: WaIncomingMessage) {
+/** Everything a message sets off is counted on its chat (llmUsage.ts). */
+function handleIncomingMessage(message: WaIncomingMessage) {
+    return usage.inChat(message.chatId, () => handleIncoming(message));
+}
+async function handleIncoming(message: WaIncomingMessage) {
     // Idempotency: both providers redeliver on any timeout/5xx. Skip a message
     // id we've already handled so Gepetel never replies (or counts) twice.
     if (!(await m.markMessageProcessed(message.id))) {

@@ -42,7 +42,7 @@ export const PERSONAL = new Set([
     "Device", "DeviceJob", "DeviceTakeover", "DeviceUsage", "PairingCode", "SignInLink",
     "UserMcpAuthCode", "UserMcpClient", "UserMcpLogin", "UserMcpSendLog", "UserMcpToken",
     "McpConnector", "McpOAuthPending", "McpOAuthDone", "MessageArchive", "Message", "Interaction", "Reminder",
-    "Contact",
+    "Contact", "LlmCall",
 ]);
 /** Never readable from a group, whatever the filter: they're only ever someone's own. */
 export const PRIVATE_ONLY = new Set([
