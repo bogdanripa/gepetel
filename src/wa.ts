@@ -96,6 +96,11 @@ const fetchDocument = async (mediaId: string) => provider().fetchDocument?.(medi
 const canLeaveGroups = () => typeof provider().leaveGroup === "function";
 const leaveGroup = async (groupId: string) =>
     (await provider().leaveGroup?.(groupId)) ?? { ok: false as const, notMember: false, error: `${provider().name} cannot leave groups` };
+// Joining from an invite link: the same split (joinGroup.ts). Without it the
+// prompt's "add my number" answer stays the honest one.
+const canJoinGroups = () => typeof provider().joinGroup === "function";
+const joinGroup = async (inviteLink: string) =>
+    (await provider().joinGroup?.(inviteLink)) ?? { ok: false as const, reason: "failed" as const, error: `${provider().name} cannot join groups` };
 
 // --- Inbound ---
 
@@ -144,7 +149,7 @@ export default {
     supportsMentions,
     getGroupInfo, sendWhatsAppMessage, reactToMessage, sendWhatsAppPoll,
     sendTypingIndicator, sendWhatsAppImage, sendWhatsAppDocument, markAsRead, fetchDocument,
-    canLeaveGroups, leaveGroup,
+    canLeaveGroups, leaveGroup, canJoinGroups, joinGroup,
     parseWebhook, isGatewayPayload, webhookAuthOk,
     readUrl,
 };

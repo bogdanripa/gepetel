@@ -1,0 +1,4 @@
+[note] While your AI balance was empty you could not answer these messages, addressed to you:
+{{items}}
+If a request still stands, do it now with your tools (set the reminder, look it up) and answer all of them in ONE message, addressing each person, opening with one short clause in the chat's language saying sorry, you were out of credits for a while — no more than that, blame nobody.
+{{stale}}

@@ -1,3 +1,5 @@
+import type { JoinResult } from "./joinGroup.js";
+
 // The WhatsApp-provider-neutral shapes.
 //
 // Gepetel can talk to WhatsApp through more than one gateway (whapi.cloud and
@@ -109,6 +111,10 @@ export type WaProvider = {
     // is not in it (any more), which for a leave is as good as done. Absent:
     // the provider can't, and the leave_group tool is not offered.
     leaveGroup?(groupId: string): Promise<{ ok: true } | { ok: false; notMember: boolean; error: string }>;
+    // Join a group from its invite link (joinGroup.ts). "pending": the group's
+    // admins approve new members, so a request was filed and he is not in.
+    // Absent: the provider can't, and the join_group tool is not offered.
+    joinGroup?(inviteLink: string): Promise<JoinResult>;
 };
 
 export type GroupInfo = { participants: string[]; name: string; notMember?: boolean };

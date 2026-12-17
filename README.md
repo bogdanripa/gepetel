@@ -58,6 +58,20 @@ alert. Every client wrapped by `meter()` (`src/llmUsage.ts`) and the main client
 `src/oai.ts` feed it, so background jobs count too. The in-chat "I'm out of credits" line
 (once a day per chat) is separate and unchanged.
 
+**Catch-up once credits are back** (GEP-272, `src/creditsBacklog.ts`): a message that
+fails out of credits and was addressed to him (every 1:1 message; in a group, called by
+name or a reply to him — not the follow-up window, not a plain 429) is written to the
+`creditsbacklogs` collection, one document per chat, latest 3, nothing older than 24h
+(TTL). When the outage closes (the same atomic close that sends "credits are back"), each
+chat with pending items gets **one** late turn, one chat at a time, 20s apart: he does what
+still stands, with a one-clause apology, or stays silent (`no answer`) if it was overtaken.
+A live message in such a chat takes the items into its own reply instead. Taking a chat's
+items is a `findOneAndDelete`, so nothing is answered twice across processes or restarts;
+a catch-up turn that fails out of credits again puts its items back and stops. A restart
+with items pending and no outage open catches up 60s after boot. Logs:
+`catch-up-after-credits`, `silent:catch-up-stale`, and `catch-up in <chat>: …` lines. The
+note is `prompts/catch-up-credits.txt`.
+
 ### Switching gateways
 
 `WA_PROVIDER` is already `wa-gateway`; the cutover completes itself as soon as the

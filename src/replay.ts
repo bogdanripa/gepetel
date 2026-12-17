@@ -39,6 +39,7 @@ import { askNote } from "./voice.js";
 const voiceNote = { askNote };
 import { lapsedNotice } from "./mcpHealth.js";
 import outbound from "./voiceOutbound.js";
+import backlog from "./creditsBacklog.js";
 import usage from "./llmUsage.js";
 
 /** [from, text], and for kind "gossip" how many minutes ago it was said. */
@@ -71,6 +72,10 @@ type Case = {
      *  with the values app.ts callOfferNote fills in — never a hand copy,
      *  which drifts (GEP-184). Goes last, where production puts it. */
     callOffer?: { lines: number; spoken: number; minutes: number };
+    /** The out-of-credits catch-up turn (GEP-272): its message is the note
+     *  creditsBacklog.catchUpNote renders from prompts/catch-up-credits.txt —
+     *  never a hand copy. Each item: who asked, what, how many minutes ago. */
+    catchUp?: { author: string; text: string; minutesAgo: number }[];
     history?: Line[]; message?: string; note?: string; last?: string; asked?: string; answer?: string;
     toolResults?: Record<string, any>; expect: Expect;
     /** Kind "gossip": what the cron fills in besides the conversation. `links`
@@ -119,6 +124,11 @@ function groupZoneOf(g: NonNullable<Case["group"]>, now: Date): GroupZone {
 
 /** The message as it reaches the model: a call's request carries its note. */
 function asked(c: Case): string {
+    if (c.catchUp?.length) {
+        const now = c.group?.now ? new Date(c.group.now) : new Date();
+        const tz = c.kind === "group" ? (c.group?.timezone || "Europe/Bucharest") : (c.person?.timezone || "Europe/Bucharest");
+        return backlog.catchUpNote(c.catchUp.map(i => ({ author: i.author, authorPhone: "", messageId: "", text: i.text, at: new Date(now.getTime() - i.minutesAgo * 60_000) })), tz, { now });
+    }
     const message = String(c.message || "");
     if (!c.onCall) return message;
     const after = typeof c.onCall === "object" ? c.onCall.after : null;
@@ -154,6 +164,7 @@ const CANNED: Record<string, any> = {
     set_group_no_filter: { ok: true, tell_them: "one short line: done, it holds in that group from your next message there. Here, in this private chat, you still don't swear." },
     set_house_rule: { ok: true, tell_the_group: "at most one short line that you've got it — or just a 👍. Then follow it, starting with that very line." },
     only_reply_when_asked: { ok: true, tell_the_group: "you may now say, in one short line, that you'll only speak when asked — the code enforces it" },
+    join_group: { ok: true, joined: true, group: "Schi 2027", tell_them: "one short line: you are in \"Schi 2027\" now and are saying hello there. Nothing about how it works." },
     leave_group: { ok: true, left: true, tell_the_group: "nothing — you have left and already said goodbye; your whole answer is: no answer" },
     create_poll: { ok: true, poll_id: "p1", note: "The poll has been posted to the group." },
     set_reminder: { set: true, reminder_id: "r2" },

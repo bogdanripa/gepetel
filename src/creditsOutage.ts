@@ -151,10 +151,33 @@ export async function success(): Promise<void> {
         if (!closed) return;   // somebody else closed it, and sent the message
         const started = new Date(closed.startedAt);
         log(`OpenAI credits back — outage closed after ${fmtDuration(now.getTime() - started.getTime())}.`);
+        // Only the winner of the close gets here, so a listener runs once per
+        // outage across chats, processes and restarts (GEP-272's catch-up).
+        // Started, never awaited: it must not hold up the call that succeeded.
+        for (const fn of closedListeners) {
+            try { void Promise.resolve(fn()).catch((e: any) => console.error(`[credits] whenClosed listener failed: ${e?.message || e}`)); }
+            catch (e: any) { console.error(`[credits] whenClosed listener failed: ${e?.message || e}`); }
+        }
         await tg.notify(backMessage(started, now, (closed.chatIds || []).length));
     } catch (e: any) {
         console.warn(`[credits] outage close failed: ${e?.message || e}`);
     }
+}
+
+const closedListeners: (() => unknown)[] = [];
+/** Run `fn` when an outage closes — on the one caller that won the close, so
+ *  once per outage. Not a second "first success" claim: the close is the claim. */
+export function whenClosed(fn: () => unknown): void { closedListeners.push(fn); }
+
+/** Is an outage open right now? Read from Mongo (and refreshes the flag);
+ *  null when Mongo is not connected, so a caller can tell "no" from "don't know". */
+export async function isOpen(): Promise<boolean | null> {
+    if (!ready()) return null;
+    try {
+        const doc: any = await CreditOutage.findById(ID, { open: 1 }).lean();
+        openFlag = !!doc?.open;
+        return openFlag;
+    } catch { return null; }
 }
 
 /** Wrap a responses.create so its failures and successes reach the outage. */
@@ -174,5 +197,7 @@ export function watch<F extends (...a: any[]) => Promise<any>>(create: F): F {
 
 /** Tests only: forget the in-process state, as a restart would. */
 export function _reset(): void { openFlag = null; }
+/** Tests only: drop every whenClosed listener. */
+export function _resetListeners(): void { closedListeners.length = 0; }
 
-export default { failure, success, watch, withChat, CreditOutage, emptyMessage, reminderMessage, backMessage, fmtDuration, fmtWhen, REMINDER_MS, _reset };
+export default { failure, success, watch, withChat, whenClosed, isOpen, _resetListeners, CreditOutage, emptyMessage, reminderMessage, backMessage, fmtDuration, fmtWhen, REMINDER_MS, _reset };

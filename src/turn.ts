@@ -22,8 +22,12 @@ export type Turn = {
     chatId: string;
     /** Folded in at the next round. */
     pending: string[];
+    /** Beside `pending`, line for line: was that line addressed to him? (GEP-272) */
+    pendingAddressed: boolean[];
     /** Everything this turn absorbed, for the caller to report on. */
     merged: string[];
+    /** Beside `merged`, line for line: was that line addressed to him? */
+    mergedAddressed: boolean[];
     /** True once something addressed at Gepetel was folded in. */
     sawMention: boolean;
     closed: boolean;
@@ -34,6 +38,10 @@ export type Turn = {
     /** He left this group during the turn (leave_group): nothing more may be
      *  sent there — a send would flip botPresent back to true (say.ts). */
     leftGroup?: boolean;
+    /** Requests missed during an out-of-credits outage, claimed and folded into
+     *  this turn as a note (creditsBacklog.ts). If the turn fails out of credits
+     *  again they go back to pending; nothing else may drop them silently. */
+    caughtUp?: unknown[];
 };
 
 const live = new Map<string, Turn>();
@@ -113,7 +121,7 @@ export async function settled(chatId: string, maxMs = SETTLE_MAX_MS): Promise<vo
 export function beginTurn(chatId: string): Turn {
     // A previous turn left open by a crash would swallow messages for ever.
     // Starting a new one always wins; the stale entry is simply replaced.
-    const turn: Turn = { chatId, pending: [], merged: [], sawMention: false, closed: false };
+    const turn: Turn = { chatId, pending: [], pendingAddressed: [], merged: [], mergedAddressed: [], sawMention: false, closed: false };
     live.set(chatId, turn);
     admitted(chatId);    // the next message for this chat may come in now: it joins this turn
     delivered(chatId);   // an older delivery left hanging never blocks this one
@@ -135,7 +143,9 @@ export function offerToTurn(chatId: string, line: string, isMention = false): bo
     const turn = live.get(chatId);
     if (!turn || turn.closed || !String(line || "").trim()) return false;
     turn.pending.push(line);
+    turn.pendingAddressed.push(!!isMention);
     turn.merged.push(line);
+    turn.mergedAddressed.push(!!isMention);
     if (isMention) turn.sawMention = true;
     return true;
 }
@@ -143,6 +153,7 @@ export function offerToTurn(chatId: string, line: string, isMention = false): bo
 /** Whatever has arrived since the last round. Empties the queue. */
 export function pullPending(turn: Turn | null | undefined): string[] {
     if (!turn || !turn.pending.length) return [];
+    turn.pendingAddressed.splice(0, turn.pendingAddressed.length);
     return turn.pending.splice(0, turn.pending.length);
 }
 
@@ -151,11 +162,19 @@ export function pullPending(turn: Turn | null | undefined): string[] {
  * unpulled was taken too late to reach the model — the caller decides what to do
  * with that rather than it vanishing quietly.
  */
-export function closeTurn(turn: Turn | null | undefined): { merged: string[]; unused: string[]; sawMention: boolean } {
-    if (!turn) return { merged: [], unused: [], sawMention: false };
+export function closeTurn(turn: Turn | null | undefined): { merged: string[]; unused: string[]; sawMention: boolean; unusedAddressed: string[]; mergedAddressed: string[] } {
+    if (!turn) return { merged: [], unused: [], sawMention: false, unusedAddressed: [], mergedAddressed: [] };
     turn.closed = true;
     if (live.get(turn.chatId) === turn) live.delete(turn.chatId);
-    return { merged: turn.merged.slice(), unused: turn.pending.splice(0, turn.pending.length), sawMention: turn.sawMention };
+    const flags = turn.pendingAddressed.splice(0, turn.pendingAddressed.length);
+    const unused = turn.pending.splice(0, turn.pending.length);
+    return {
+        merged: turn.merged.slice(), unused, sawMention: turn.sawMention,
+        // Which of those lines were addressed to him (GEP-272): the ones worth
+        // answering later if this turn never produced a reply.
+        unusedAddressed: unused.filter((_, i) => flags[i]),
+        mergedAddressed: turn.merged.filter((_, i) => turn.mergedAddressed[i]),
+    };
 }
 
 /**

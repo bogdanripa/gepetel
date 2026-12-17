@@ -766,6 +766,15 @@ async function logInteraction(entry: { chatId: string; groupName?: string; isGro
     try { await Interaction.create(entry); } catch (e) { console.error("logInteraction failed:", e); }
 }
 
+// How many interactions with one of these actions were logged in the last
+// `sinceMs` — in one chat, or in all of them when none is named. What a daily
+// ceiling counts (joinGroup.ts).
+async function countInteractions(actions: string[], sinceMs: number, chatId?: string): Promise<number> {
+    const query: any = { action: { $in: actions }, createdAt: { $gte: new Date(Date.now() - sinceMs) } };
+    if (chatId) query.chatId = chatId;
+    return await Interaction.countDocuments(query);
+}
+
 // Recent interactions for a group (newest first), within the ~2-week TTL window.
 // `sinceMs` narrows to the last N milliseconds; omit it for everything retained.
 // Note the Interaction TTL (14 days) is the real ceiling — there is nothing older
@@ -3839,6 +3848,7 @@ export default {
     recordGroupAnnouncement,
     logInteraction,
     getInteractions,
+    countInteractions,
     updatePreviousMessageId,
     getLastMessagesThenDeleteThem,
     getGroupMetadata,
