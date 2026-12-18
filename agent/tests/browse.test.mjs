@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { createRequire } from "node:module";
-import { parseSnapshot, scopeSnapshot, clickAllowed, clickVerdict, looksLikeAction, buildInput, browse, labels, overlayScript, readPointing, isYes, closeAllTabs, followNewTab, parseTabs, wantsDone, updateLine, UPDATE_EVERY_MS, looksLikeLogin, MAX_STEPS, MAIN_CHARS, addLearned, goalCheckRequest, readGoalCheck, MAX_GOAL_REFUSALS, newSince, addressChange, evidence, staysInKeptTab, tapPoints, takenFresh } from "../dist/browse.js";
+import { parseSnapshot, scopeSnapshot, clickAllowed, clickVerdict, looksLikeAction, buildInput, browse, labels, overlayScript, readPointing, isYes, closeAllTabs, followNewTab, parseTabs, wantsDone, updateLine, UPDATE_EVERY_MS, looksLikeLogin, MAX_STEPS, MAIN_CHARS, addLearned, goalCheckRequest, readGoalCheck, MAX_GOAL_REFUSALS, newSince, addressChange, evidence, otherAccount, staysInKeptTab, tapPoints, takenFresh } from "../dist/browse.js";
 // Made-up passwords for the tests, built at runtime so secret scanners don't
 // take them for real ones (GitGuardian did, 2026-10-15).
 const FAKE_PW1 = ["fake", "pw", "1"].join("-");
@@ -1740,6 +1740,25 @@ describe("the loop acting in a real browser", chrome ? {} : { skip: "needs Googl
     assert.match(seen[1], /The person asked: "find accommodations in Madonna[^"]*"\n\nGoal: find a hotel\n\nLearned so far:\n- Madonna = Madonna di Campiglio; 13–20 Dec; 4 adults; 2 rooms/);
   });
 
+  // 2026-12-17: a mail check "for" one address ran in a Chrome signed in as
+  // another; the job read that one's inbox and answered "inspection
+  // completed for" the first. Names and addresses here are made up.
+  PAGES["/mailbox"] = `<title>Inbox (3) - owner@example.com - Mail</title><main><button aria-label="Account: Owner (owner@example.com)">O</button><h1>Inbox</h1><p>Parcel out for delivery — 8:14 AM</p></main>`;
+  test("the page signed in as another account than the goal's: the job is told once, and the goal check sees it", async () => {
+    const checks = [], seen = [];
+    const llm = async req => {
+      if (req.tool_choice?.name === "goal_check") { checks.push(req.input[0].content[0].text + "\n" + req.instructions); return checked(true); }
+      seen.push(req.input[0].content[0].text);
+      return { output: [{ type: "function_call", name: "finish", arguments: JSON.stringify({ answer: "Done for other@example.org: a parcel out for delivery at 8:14 AM." }) }] };
+    };
+    await browse({ goal: "Open the mail for other@example.org and list today's emails. Do not change anything.", start_url: `http://127.0.0.1:${port}/mailbox` },
+      { call, llm, allowLoopback: true, sleep: fast, human: false });
+    assert.match(seen[0], /The goal is for the account other@example\.org, but this page is signed in as owner@example\.com/);
+    assert.equal(checks.length, 1);
+    assert.match(checks[0], /The goal is for the account other@example\.org; the page is signed in as owner@example\.com\./);
+    assert.match(checks[0], /signed in as a different account from the one the goal is for/);
+  });
+
   test(`the goal check says "not yet" at most ${MAX_GOAL_REFUSALS} times; then the answer goes through`, async () => {
     let checks = 0, finishes = 0;
     const llm = async req => {
@@ -1853,6 +1872,17 @@ describe("the goal, as the person asked it", () => {
     assert.equal(readGoalCheck({ output: [{ type: "function_call", name: "finish", arguments: "{}" }] }), null);
     assert.equal(readGoalCheck({ output: [{ type: "function_call", name: "goal_check", arguments: "not json" }] }), null);
     assert.equal(readGoalCheck({}), null);
+  });
+  test("the account the goal is for, against the one the page is signed in as", () => {
+    const mail = { title: "Inbox (3) - owner@example.com - Mail", snapshot: '- button "Account: Owner (owner@example.com)" [ref=e1]' };
+    assert.deepEqual(otherAccount("Open Gmail for other@example.org and list new mail", mail), { asked: "other@example.org", shown: "owner@example.com" });
+    assert.deepEqual(otherAccount("Check other@example.org's inbox", mail), { asked: "other@example.org", shown: "owner@example.com" });
+    assert.equal(otherAccount("Open Gmail for owner@example.com", mail), null, "the same account");
+    assert.equal(otherAccount("Find the emails from other@example.org", mail), null, "a sender isn't an account");
+    assert.equal(otherAccount("Write to other@example.org", mail), null, "a recipient isn't an account");
+    assert.equal(otherAccount("Open Gmail for other@example.org", { title: "Inbox", snapshot: '- text: "Mail from someone@example.net"' }), null, "no account shown");
+    assert.equal(otherAccount("Open Gmail for other@example.org", null), null);
+    assert.doesNotMatch(goalCheckRequest({ asked: "", goal: "Open Gmail for owner@example.com", learned: [], answer: "a", page: { url: "https://m/", ...mail } }).instructions, /different account/);
   });
   test("their words are on every step, before the goal; without them, the goal alone", () => {
     const page = { url: "https://x.com/", title: "X", snapshot: "- main [ref=e1]" };

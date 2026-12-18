@@ -627,13 +627,39 @@ export function readStatus(out: any): string | null {
     return t && t.length <= 400 ? t : null;
 }
 
+/** The goal is for one account, the page is signed in as another: the
+ *  address the goal names as the account ("Gmail for ana@…", "ana@…'s
+ *  inbox") and the one the page says it is signed in as (its title, or an
+ *  account button), when they differ. A Gmail check for one address read
+ *  the mail of the other one signed in in Chrome, and answered "inspection
+ *  completed for <the first address>" (2026-12-17). An address the goal
+ *  names as a sender or recipient ("from ana@…") isn't an account. */
+const EMAIL = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
+export function otherAccount(goal: string, page: { title: string; snapshot: string } | null): { asked: string; shown: string } | null {
+    if (!page) return null;
+    const asked = new Set<string>();
+    const before = /\b(?:for|account|as|of|on|pentru|contul|lui)\s+(?:the\s+|my\s+)?(?:account\s+|inbox\s+|mailbox\s+|mail\s+)?$/i;
+    const after = /^(?:'s|’s|\s+(?:account|inbox|mailbox|mail|gmail)\b)/i;
+    for (const m of goal.matchAll(EMAIL)) {
+        const i = m.index ?? 0;
+        if (before.test(goal.slice(Math.max(0, i - 40), i)) || after.test(goal.slice(i + m[0].length, i + m[0].length + 12))) asked.add(m[0].toLowerCase());
+    }
+    if (!asked.size) return null;
+    const accountLines = page.snapshot.split("\n").filter(l => /account|signed in|\bcont(ul)?\b|conectat/i.test(l)).join("\n");
+    const shown = [...new Set([...`${page.title}\n${accountLines}`.matchAll(EMAIL)].map(m => m[0].toLowerCase()))];
+    if (!shown.length || shown.some(s => asked.has(s))) return null;
+    return { asked: [...asked][0], shown: shown[0] };
+}
+
 export function goalCheckRequest(c: { model?: string; asked: string; goal: string; learned: string[]; answer: string; page: Page | null; text?: string }): any {
+    const acc = otherAccount(c.goal, c.page);
     const text = [
         c.asked ? `The person asked: "${c.asked}"` : "",
         `Goal passed on: ${c.goal}`,
         c.learned.length ? `Learned so far:\n${c.learned.map(l => `- ${l}`).join("\n")}` : "",
         `Proposed answer: ${c.answer}`,
         c.page ? `Page now: ${c.page.url} — ${c.page.title}` : "",
+        acc ? `The goal is for the account ${acc.asked}; the page is signed in as ${acc.shown}.` : "",
         c.page ? `What it shows (start):\n${pageGist(c.page.snapshot)}` : "",
         c.page ? `Lines on the page with what the answer names:\n${evidence(c.page.snapshot, c.answer, c.text)}` : "",
     ].filter(Boolean).join("\n\n");
@@ -646,6 +672,7 @@ export function goalCheckRequest(c: { model?: string; asked: string; goal: strin
             "An answer that claims what the page now doesn't bear out isn't achieved: \"I searched…\" while the page is still the site's front page, \"here are the results\" with no results page. Then missing: doing it for real.",
             "Don't ask for more proof than a page gives: when the page shows the results the answer reports, it is achieved. What you're shown of the page is only part of it: a listing missing from the start of the page isn't missing — check the lines with what the answer names.",
             "\"The cheapest\" (best rated, nearest…) read off a results page that isn't sorted that way isn't achieved: the page shows only some results. Then missing: sort the results by it.",
+            ...(acc ? ["The page is signed in as a different account from the one the goal is for. An answer that gives what it found as that account's isn't achieved — then missing: switch to that account if the site offers it, or say plainly that it isn't the one signed in here and whose this was. An answer that says so is achieved."] : []),
         ].join("\n"),
         input: [{ role: "user", content: [{ type: "input_text", text }] }],
         tools: [GOAL_CHECK_TOOL], tool_choice: { type: "function", name: "goal_check" }, parallel_tool_calls: false,
@@ -2409,6 +2436,7 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
     let budgetAnswer = false;
     /** Told to wrap up, close to a limit. */
     let wrapNoted = false;
+    const accountNoted = new Set<string>();
     /** The page a link was on when it opened a new tab (the old tab is
      *  closed): where "back" goes from a tab with no history. */
     let cameFrom = "";
@@ -2780,6 +2808,17 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
             note = note ? `${note}\n\n${w}` : w;
             j("limit near", `${steps.length}/${limits.steps} steps, ${Math.round(inputTokens / 1000)}k/${Math.round(limits.tokens / 1000)}k tokens`);
             d.log?.("browse: close to the limit; told the model to wrap up");
+        }
+
+        // Signed in as someone other than the account the goal is for: said
+        // once, before the job reads that account's things as the other's.
+        const acct = otherAccount(goal, page as Page | null);
+        if (acct && !accountNoted.has(`${acct.asked} ${acct.shown}`)) {
+            accountNoted.add(`${acct.asked} ${acct.shown}`);
+            const w = `The goal is for the account ${acct.asked}, but this page is signed in as ${acct.shown}: what you see here is ${acct.shown}'s, not ${acct.asked}'s. If the site lets you switch to ${acct.asked} (its account menu), do. Otherwise say plainly in the answer that ${acct.asked} isn't signed in here and that what you report is ${acct.shown}'s — never give it as ${acct.asked}'s.`;
+            note = note ? `${note}\n\n${w}` : w;
+            j("account", `the goal is for another account than the one signed in here`);
+            d.log?.("browse: the page is signed in as another account than the goal's; told the model");
         }
 
         // ---- decided in code, before the model is asked anything ----
