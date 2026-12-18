@@ -96,7 +96,12 @@ export type WaProvider = {
     // Resolves to the sent message's id when the provider reports one, else true;
     // false on failure. Both success shapes are truthy, so callers that only check
     // for success are unaffected — the id lets a reply quoting Gepetel be resolved.
-    sendWhatsAppMessage(to: String, message: String, mentions?: string[]): Promise<string | boolean>;
+    // `quotedId`: send it as a WhatsApp reply quoting that message (GEP-284).
+    // Only the catch-up after an outage passes one; every other send is unquoted.
+    sendWhatsAppMessage(to: String, message: String, mentions?: string[], quotedId?: string): Promise<string | boolean>;
+    // Can a send quote a message? When it can't, a caller that wanted to quote
+    // names the person instead.
+    supportsQuotes(): boolean;
     reactToMessage(messageId: string, emoji: string, to?: string): Promise<boolean>;
     sendWhatsAppPoll(to: string, question: string, options: string[], allowMultiple?: boolean): Promise<string | null>;
     sendTypingIndicator(to: String, messageId?: string): Promise<boolean | void>;

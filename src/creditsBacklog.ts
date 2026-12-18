@@ -218,10 +218,78 @@ export type TurnDeps = {
     timezone: (chatId: string, isGroup: boolean) => Promise<string>;
     /** One turn through the normal generator. Throws as the generator does. */
     generate: (chatId: string, isGroup: boolean, note: string, items: Item[]) => Promise<{ answer: string; leftGroup?: boolean }>;
-    /** Say it (and do what a reply there is followed by). */
-    send: (chatId: string, isGroup: boolean, answer: string) => Promise<void>;
+    /** Say it (and do what a reply there is followed by). With `quotedId`, as a
+     *  WhatsApp reply quoting that message (GEP-284). Resolves `false` when it
+     *  did not go out — then nothing that follows a reply may have happened, so a
+     *  retry is not counted twice. */
+    send: (chatId: string, isGroup: boolean, answer: string, quotedId?: string) => Promise<boolean | void>;
+    /** Can the provider quote a message? Absent: yes. */
+    canQuote?: () => boolean;
     log: (chatId: string, isGroup: boolean, action: string, reply: string, items: Item[]) => Promise<void>;
 };
+
+// ── Tying the answer to the request (GEP-284) ───────────────────────────────
+
+/** The message the answer quotes: the latest item with a message id (items are
+ *  kept newest-last). "" when none has one (items folded in from lines). */
+export function quoteTarget(items: Item[]): string {
+    for (let i = (items || []).length - 1; i >= 0; i--) {
+        const id = String(items[i]?.messageId || "").trim();
+        if (id) return id;
+    }
+    return "";
+}
+
+/** Who asked: the latest item's author ("" if none is named). */
+export function requester(items: Item[]): string {
+    for (let i = (items || []).length - 1; i >= 0; i--) {
+        const a = String(items[i]?.author || "").trim();
+        // A Member-xxx handle is scrubbed on the way out (util.scrubHandles),
+        // which would leave a bare "@, " — not a name to address.
+        if (a && !/^@?Member-[0-9a-z]{3}$/.test(a)) return a;
+    }
+    return "";
+}
+
+const escRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Does the answer already name them — their full name, or any word of it, as
+ *  a whole word in any case? */
+export function namesRequester(answer: string, author: string): boolean {
+    const name = String(author || "").trim().replace(/\s+/g, " ");
+    if (!name) return true;
+    const text = String(answer || "");
+    const needles = [name, ...name.split(" ").filter(t => /\p{L}/u.test(t) && t.length >= 2)];
+    return needles.some(n => new RegExp(`(?<![\\p{L}\\p{N}_])${escRe(n)}(?![\\p{L}\\p{N}_])`, "iu").test(text));
+}
+
+/** The fallback when nothing is quoted: in a group, the answer addressed to
+ *  whoever asked — `@<name>, ` in front, which tagMembers (say.ts) turns into a
+ *  real tag where the provider can, and leaves a name otherwise — unless it
+ *  already names them. In a 1:1 there is only one person: unchanged. */
+export function withRequester(answer: string, isGroup: boolean, items: Item[]): string {
+    if (!isGroup) return answer;
+    const who = requester(items);
+    if (!who || namesRequester(answer, who)) return answer;
+    return `@${who}, ${String(answer).replace(/^\s+/, "")}`;
+}
+
+/** Send the catch-up answer quoting the request; where it can't be quoted, or
+ *  the quoted send fails, once more unquoted with the name fallback. Returns
+ *  the text that went out (what the log records). */
+export async function sendTied(chatId: string, isGroup: boolean, answer: string, items: Item[], deps: Pick<TurnDeps, "send" | "canQuote">): Promise<string> {
+    const quotedId = (deps.canQuote ? deps.canQuote() : true) ? quoteTarget(items) : "";
+    if (quotedId) {
+        let ok: boolean | void = false;
+        try { ok = await deps.send(chatId, isGroup, answer, quotedId); }
+        catch (e: any) { console.error(`[catch-up] quoted send threw in ${chatId}: ${e?.message || e}`); ok = false; }
+        if (ok !== false) return answer;
+        console.error(`[catch-up] quoted send failed in ${chatId} (quoting ${quotedId}); sending once more unquoted.`);
+    }
+    const text = withRequester(answer, isGroup, items);
+    await deps.send(chatId, isGroup, text);
+    return text;
+}
 
 /** One catch-up turn for one chat. Throws what the generator throws (the
  *  runner decides: out of credits → requeue and stop; else drop). */
@@ -247,8 +315,8 @@ export async function catchUpTurn(chatId: string, isGroup: boolean, items: Item[
         await deps.log(chatId, isGroup, "silent:catch-up-stale", "", items);
         return "stale";
     }
-    await deps.send(chatId, isGroup, r.answer);
-    await deps.log(chatId, isGroup, "catch-up-after-credits", r.answer, items);
+    const sent = await sendTied(chatId, isGroup, r.answer, items, deps);
+    await deps.log(chatId, isGroup, "catch-up-after-credits", sent, items);
     return "replied";
 }
 
@@ -369,5 +437,5 @@ export function _reset(): void { hasPending.clear(); running = false; }
 
 export default {
     MAX_ITEMS, MAX_AGE_MS, CATCH_UP_GAP_MS, CreditsBacklog, shouldRecord, keepLatest, fresh, itemsFromLines, whenSaid, catchUpNote, isStale,
-    hasPending, record, claim, requeue, backlogChats, loadPending, catchUpTurn, runCatchUp, startup, _reset,
+    hasPending, record, claim, requeue, backlogChats, loadPending, quoteTarget, requester, namesRequester, withRequester, sendTied, catchUpTurn, runCatchUp, startup, _reset,
 };

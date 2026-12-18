@@ -145,15 +145,24 @@ const catchUpDeps: import("./creditsBacklog.js").TurnDeps = {
             throw e;
         }
     },
-    send: async (chatId, isGroup, answer) => {
-        try { await sayAndRemember(chatId, answer); }
-        finally { turns.delivered(chatId); }
+    // A quoted send that did not go out returns false before anything that
+    // follows a reply, so the unquoted retry (creditsBacklog.sendTied) is not
+    // counted twice and the turn stays open for it (GEP-284). An unquoted send
+    // is followed through as it always was.
+    canQuote: () => wa.supportsQuotes(),
+    send: async (chatId, isGroup, answer, quotedId) => {
+        let ok = false;
+        try { ok = await sayAndRemember(chatId, answer, quotedId ? { quotedId } : {}); }
+        finally { if (!quotedId) turns.delivered(chatId); }
+        if (quotedId && !ok) return false;
+        if (quotedId) turns.delivered(chatId);
         if (isGroup) {
             await m.markGroupReplied(chatId, answer);
             await m.incrementDailyReplyCount(chatId);
         } else {
             void afterReply(chatId, "", "", answer, true).catch(e => console.error(`goal after catch-up in ${chatId}:`, e?.message || e));
         }
+        return ok;
     },
     log: async (chatId, isGroup, action, reply, items) => {
         if (action !== "catch-up-after-credits") turns.delivered(chatId);

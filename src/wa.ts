@@ -72,13 +72,21 @@ export function supportsMentions(): boolean {
     return provider().supportsMentions();
 }
 
+// Can a send go out as a reply quoting a message (GEP-284)?
+export function supportsQuotes(): boolean {
+    return provider().supportsQuotes();
+}
+
 // --- Outbound (delegated to the configured provider) ---
 // Wrapped rather than re-exported: several call sites pass these as callbacks
 // (`m.fireDueReminders(wa.sendWhatsAppMessage)`), and the provider must be
 // resolved at call time, not at import time.
 
 const getGroupInfo = (groupId: string) => provider().getGroupInfo(groupId);
-const sendWhatsAppMessage = (to: String, message: String, mentions: string[] = []) => provider().sendWhatsAppMessage(to, message, mentions);
+// `quotedId` is passed on only when given, so a provider sees exactly the call it
+// always saw from every other path (GEP-284).
+const sendWhatsAppMessage = (to: String, message: String, mentions: string[] = [], quotedId?: string) =>
+    quotedId ? provider().sendWhatsAppMessage(to, message, mentions, quotedId) : provider().sendWhatsAppMessage(to, message, mentions);
 const reactToMessage = (messageId: string, emoji: string, to?: string) => provider().reactToMessage(messageId, emoji, to);
 const sendWhatsAppPoll = (to: string, question: string, options: string[], allowMultiple: boolean = false) =>
     provider().sendWhatsAppPoll(to, question, options, allowMultiple);
@@ -146,7 +154,7 @@ async function readUrl(url: string): Promise<string> {
 
 export default {
     provider, providerName, observesPollVotes,
-    supportsMentions,
+    supportsMentions, supportsQuotes,
     getGroupInfo, sendWhatsAppMessage, reactToMessage, sendWhatsAppPoll,
     sendTypingIndicator, sendWhatsAppImage, sendWhatsAppDocument, markAsRead, fetchDocument,
     canLeaveGroups, leaveGroup, canJoinGroups, joinGroup,

@@ -25,7 +25,10 @@ import u from "./util.js";
 import { bubbles } from "./getToKnow.js";
 import turns from "./turn.js";
 
-type SayOpts = { openWindow?: boolean; archiveNote?: string };
+// quotedId: send it as a WhatsApp reply quoting that message — only the
+// catch-up after an outage does (GEP-284); everything else sends unquoted. The
+// archive records nothing new for it.
+type SayOpts = { openWindow?: boolean; archiveNote?: string; quotedId?: string };
 
 // The boolean most callers want: did it go out.
 export async function sayAndRemember(chatId: string, text: string, opts: SayOpts = {}): Promise<boolean> {
@@ -61,7 +64,12 @@ export async function sayAndArchive(chatId: string, text: string, opts: SayOpts 
                 // when interrupted. Their message is answered next, knowing
                 // what was said so far.
                 if (i && turns.heardSince(chatId, started)) { console.log(`Stopped after ${i} of ${parts.length} short messages in ${chatId}: they wrote.`); break; }
-                const one = await sayAndArchive(chatId, part, opts);
+                // Only the first short message quotes (GEP-284).
+                const one = await sayAndArchive(chatId, part, i ? { ...opts, quotedId: undefined } : opts);
+                // A first message that was to quote and didn't go out: stop, so
+                // the caller can send it all again unquoted (GEP-284) instead of
+                // the rest arriving without its start.
+                if (!i && opts.quotedId && !one.ok) return { ok: false, archived: "" };
                 if (one.ok) went.push(one.archived);
                 ok = one.ok || ok;
             }
@@ -75,7 +83,9 @@ export async function sayAndArchive(chatId: string, text: string, opts: SayOpts 
     const tagged = await m.tagForGroup(chatId, text,
         (isGroup && wa.supportsMentions()) ? await m.getNamedMembers(chatId) : null,
         isGroup ? wa.getGroupInfo : undefined);
-    const sentId = await wa.sendWhatsAppMessage(chatId, tagged.sent, tagged.mentions);
+    const sentId = opts.quotedId
+        ? await wa.sendWhatsAppMessage(chatId, tagged.sent, tagged.mentions, opts.quotedId)
+        : await wa.sendWhatsAppMessage(chatId, tagged.sent, tagged.mentions);
     // archiveNote: what he must know when he reads this line back later, kept
     // out of what was sent (the out-of-credits line, app.ts).
     try { await m.archiveSent(chatId, sentId, opts.archiveNote ? `${tagged.archived} ${opts.archiveNote}` : tagged.archived); } catch (e) { /* non-critical */ }

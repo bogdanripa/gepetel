@@ -40,9 +40,17 @@ function supportsMentions(): boolean {
     return false;
 }
 
-async function sendWhatsAppMessage(to: String, message: String, mentions: string[] = []) {
+// whapi's /messages/text takes the id of the message to reply to as `quoted`
+// (its API reference; not exercised live here — wa-gateway is the provider in
+// use). A refusal is a failed send, which the catch-up retries unquoted (GEP-284).
+function supportsQuotes(): boolean {
+    return true;
+}
+
+async function sendWhatsAppMessage(to: String, message: String, mentions: string[] = [], quotedId?: string) {
     message = u.cleanWhatsAppText(String(message));
     const tags = (mentions || []).map(u.phoneDigits).filter(Boolean);
+    const quoted = String(quotedId || "").trim();
 
     const url = `https://gate.whapi.cloud/messages/text`;
 
@@ -53,6 +61,7 @@ async function sendWhatsAppMessage(to: String, message: String, mentions: string
                 to,
                 body: message,
                 ...(tags.length ? { mentions: tags } : {}),
+                ...(quoted ? { quoted } : {}),
             },
             { 
                 headers: { 
@@ -290,6 +299,7 @@ const provider: WaProvider = {
     name: "whapi",
     observesPollVotes: true,
     supportsMentions,
+    supportsQuotes,
     getGroupInfo,
     sendWhatsAppMessage,
     reactToMessage,

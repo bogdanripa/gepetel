@@ -101,14 +101,29 @@ function supportsMentions(): boolean {
     return true;
 }
 
-async function sendWhatsAppMessage(to: String, message: String, mentions: string[] = []): Promise<string | boolean> {
+// Quoting is Meta's own field, `context.message_id` — the gateway's documented
+// outbound contract, which its cloud.ts parses (GEP-284).
+function supportsQuotes(): boolean {
+    return true;
+}
+
+// The body of a text send, without `messaging_product` (postMessage adds it).
+// `context` only when a quote is asked for: every other send stays byte-for-byte
+// what it was (GEP-284 AC6).
+export function textPayload(to: unknown, message: String, mentions: string[] = [], quotedId?: string): Record<string, any> {
     const body = u.cleanWhatsAppText(String(message));
     const tags = (mentions || []).map(u.phoneDigits).filter(Boolean);
+    const quoted = String(quotedId || "").trim();
+    return {
+        ...recipient(to), type: "text", text: { body },
+        ...(tags.length ? { mentions: tags } : {}),
+        ...(quoted ? { context: { message_id: quoted } } : {}),
+    };
+}
+
+async function sendWhatsAppMessage(to: String, message: String, mentions: string[] = [], quotedId?: string): Promise<string | boolean> {
     try {
-        const data = await postMessage({
-            ...recipient(to), type: "text", text: { body },
-            ...(tags.length ? { mentions: tags } : {}),
-        });
+        const data = await postMessage(textPayload(to, message, mentions, quotedId));
         console.log("Message sent!");
         return data?.messages?.[0]?.id || data?.message?.id || data?.id || true;
     } catch (error: any) {
@@ -469,6 +484,7 @@ const provider: WaProvider = {
     joinGroup,
     observesPollVotes: true,
     supportsMentions,
+    supportsQuotes,
     getGroupInfo,
     sendWhatsAppMessage,
     reactToMessage,
