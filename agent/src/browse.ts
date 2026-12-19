@@ -2455,6 +2455,10 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
     /** Seen during a step; told before the next model call (a step's own
      *  note would write over it). */
     let pendingLoop = "";
+    /** Whole addresses the job navigated to and left without acting or
+     *  reading there, with how often; and the one it is on now. */
+    const leftUnused = new Map<string, number>();
+    let openedAddr = "", usedOpened = false;
     const pagesSeen = new Set<string>();
     /** Searches submitted on each site, and the sites in the order the job
      *  went to them: going back and forth with nothing new is a lap too
@@ -3290,6 +3294,21 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
         const n = steps.length + 1;
         lastActions.push(`${fc.name}:${JSON.stringify(a)}`);
         callsOnPage.push(`${fc.name}:${JSON.stringify(a)}@${fingerprint(page)}`);
+        // An address opened and left without using what it showed, then
+        // opened again: a mail search with no results, opened between every
+        // new search, fifteen times to the step cap (2026-12-18). Its pages
+        // differed only after the # — one page to the checks above. By the
+        // whole address; a list opened, an item clicked, the list again is a
+        // hub and isn't counted.
+        if (fc.name === "navigate" || fc.name === "back") {
+            if (openedAddr && !usedOpened) leftUnused.set(openedAddr, (leftUnused.get(openedAddr) || 0) + 1);
+            openedAddr = ""; usedOpened = false;
+            if (fc.name === "navigate") {
+                let to = String(a.url ?? ""); try { to = new URL(to).href; } catch { /* as written */ }
+                if ((leftUnused.get(to) || 0) >= 2 && !pendingLoop) { leftUnused.delete(to); pendingLoop = `You've opened ${logUrl(to)} (this exact address) three times now and each time left without using what it showed: it won't show anything new.`; }
+                openedAddr = to;
+            }
+        } else if (fc.name !== "wait") usedOpened = true;
         // The same element clicked again and again on one page, however the
         // page redraws in between (OLX's chat: "Chat" seven times in eight
         // minutes; every click changed the page a little, so nothing else saw

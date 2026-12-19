@@ -722,6 +722,51 @@ describe("the loop acting in a real browser", chrome ? {} : { skip: "needs Googl
     assert.ok(modelCalls < 12, `${modelCalls} model calls`);
   });
 
+  test("the same address opened again and again, left each time unused, is a loop — even when its pages differ only after # or ? (a mail search, 2026-12-18)", async () => {
+    // A page that routes by its #, as a webmail does: one search finds
+    // nothing, the others find something. The job went back to the empty
+    // search between every new one — fifteen times, to the step cap.
+    PAGES["/webmail"] = `<title>Mail</title><main id=m></main><script>
+      const draw = () => { const q = decodeURIComponent(location.hash.slice(1)); document.getElementById("m").innerHTML =
+        q === "search/nothing" ? "<p>No messages matched your search.</p>" : "<h1>Results for " + q + "</h1><p>A parcel is on its way</p>"; };
+      addEventListener("hashchange", draw); draw();</script>`;
+    const base = `http://127.0.0.1:${port}/webmail`;
+    const told = [], choices = [];
+    let i = 0;
+    const llm = async req => {
+      if (req.tool_choice?.name === "goal_check") return checked(true);
+      told.push(req.input[0].content[0].text); choices.push(req.tool_choice); i++;
+      if (req.tool_choice?.name === "finish") return { output: [{ type: "function_call", name: "finish", arguments: '{"answer":"A parcel is on its way","done":true}' }] };
+      // The empty search, then a new one, then the empty one again …
+      const url = i % 2 ? `${base}#search/nothing` : `${base}#search/try${i}`;
+      return { output: [{ type: "function_call", name: "navigate", arguments: JSON.stringify({ url }) }] };
+    };
+    const r = await browse({ goal: "mail since this morning", start_url: `${base}#inbox` }, { call, llm, allowLoopback: true, sleep: async () => {} });
+    const at = told.findIndex(t => /That is a loop/.test(t));
+    assert.ok(at >= 0, "the model is told it's a loop");
+    assert.ok(at <= 7, `told at model call ${at + 1}, after the third opening — not at the cap`);
+    assert.ok(choices.some(c => c?.name === "finish"), "then made to answer");
+    assert.ok(i < 16, `${i} model calls`);
+    assert.match(r.content, /parcel/);
+  });
+
+  test("a list opened by its address, an item opened from it, and the list again: a hub, not a loop", async () => {
+    PAGES["/hub"] = `<title>Trips</title><main><h1>Trips</h1><a href="/item1">Trip one</a> <a href="/item2">Trip two</a> <a href="/item3">Trip three</a></main>`;
+    const told = [];
+    let i = 0;
+    const plan = [["navigate", { url: `http://127.0.0.1:${port}/hub?all=1` }], ["click", "Trip one"], ["navigate", { url: `http://127.0.0.1:${port}/hub?all=1` }], ["click", "Trip two"], ["navigate", { url: `http://127.0.0.1:${port}/hub?all=1` }], ["click", "Trip three"], ["navigate", { url: `http://127.0.0.1:${port}/hub?all=1` }], ["finish", { answer: "three trips", done: true }]];
+    const llm = async req => {
+      if (req.tool_choice?.name === "goal_check") return checked(true);
+      const text = req.input[0].content[0].text; told.push(text);
+      const [name, arg] = plan[Math.min(i++, plan.length - 1)];
+      const args = name === "click" ? { ref: text.match(new RegExp(`"${arg}" \\[ref=([A-Za-z0-9_]+)\\]`))?.[1] } : arg;
+      return { output: [{ type: "function_call", name, arguments: JSON.stringify(args) }] };
+    };
+    const r = await browse({ goal: "my trips", start_url: `http://127.0.0.1:${port}/hub?all=1` }, { call, llm, allowLoopback: true, sleep: async () => {} });
+    assert.ok(!told.some(t => /That is a loop/.test(t)), "never told it's a loop");
+    assert.match(r.content, /three trips/);
+  });
+
   test("a second loop on the same page, however many steps later, is the same loop: it must answer (CreepJS)", async () => {
     const choices = [], told = [];
     let i = 0;
