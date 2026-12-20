@@ -750,6 +750,27 @@ describe("the loop acting in a real browser", chrome ? {} : { skip: "needs Googl
     assert.match(r.content, /parcel/);
   });
 
+  test("a page that asks \"leave site?\" as the job opens another address: left, as the job asked — not stuck on it with every look refused (a webmail, 2026-12-19)", async () => {
+    // The webmail asked to confirm leaving (beforeunload) when the job opened
+    // another account's address: the address stayed the same, every snapshot
+    // after it was refused for the open dialog, and the job opened the other
+    // address eight times to its reading budget.
+    PAGES["/stay"] = `<title>Inbox</title><main><h1>Inbox</h1><input aria-label="Search mail"><button onclick="window.onbeforeunload = e => { e.preventDefault(); e.returnValue = ''; return ''; }; this.textContent='Armed'">Refine</button><nav><a href="/other">Other account</a></nav></main>`;
+    PAGES["/other"] = `<title>Other inbox</title><main><h1>The other inbox</h1><p>Two new messages</p></main>`;
+    const { seen, llm } = script([
+      (t, ref) => ["click", { ref: ref("Refine") }],
+      () => ["navigate", { url: `http://127.0.0.1:${port}/other` }],
+      (t) => /The other inbox/.test(t) ? ["finish", { answer: "Two new messages", done: true }] : ["navigate", { url: `http://127.0.0.1:${port}/other` }],
+      (t) => /The other inbox/.test(t) ? ["finish", { answer: "Two new messages", done: true }] : ["navigate", { url: `http://127.0.0.1:${port}/other` }],
+      () => ["finish", { answer: "stuck", done: false }],
+    ]);
+    const r = await browse({ goal: "the other inbox", start_url: `http://127.0.0.1:${port}/stay` }, { call, llm, allowLoopback: true, sleep: fast });
+    assert.ok(seen.length >= 2 && /Armed/.test(seen[1]), "the page was set to ask before leaving");
+    assert.ok(/The other inbox/.test(seen[2] || ""), `the job reached the other page at once: ${String(seen[2] || "").slice(0, 300)}`);
+    assert.match(seen[2], /asked .*leave/i, "the model is told the page asked to leave");
+    assert.match(r.content, /Two new messages/);
+  });
+
   test("a list opened by its address, an item opened from it, and the list again: a hub, not a loop", async () => {
     PAGES["/hub"] = `<title>Trips</title><main><h1>Trips</h1><a href="/item1">Trip one</a> <a href="/item2">Trip two</a> <a href="/item3">Trip three</a></main>`;
     const told = [];

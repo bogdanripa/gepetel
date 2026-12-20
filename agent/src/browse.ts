@@ -1143,6 +1143,32 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
     };
     if (d.log) { const raw = d.log; d = { ...d, log: (l: string) => raw(scrub(l)) }; }
     if (d.journal) { const raw = d.journal; d = { ...d, journal: (l: string) => raw(scrub(l)) }; }
+    // A page that asks "Leave site?" (beforeunload) as the job leaves it: the
+    // job asked to leave, so it's left. Unanswered, the address stayed the
+    // same and every look after it was refused for the open dialog; a webmail
+    // job opened another account's address eight times to its reading budget
+    // (2026-12-19). Only this dialog: an alert, a confirm ("Delete?") or a
+    // prompt is the page's question, never answered here.
+    let leftNote = "";
+    {
+        const raw = d.call;
+        const leaveAsked = (r: McpResult | null | undefined) => !!r && /### Modal state[\s\S]*"beforeunload" dialog/.test(r.content.map(c => c.text || "").join("\n"));
+        d = { ...d, call: async (tool, a, timeoutMs) => {
+            const r = await raw(tool, a, timeoutMs);
+            if (tool === "browser_handle_dialog" || !leaveAsked(r)) return r;
+            const h = await raw("browser_handle_dialog", { accept: true }).catch(() => null);
+            const ok = !!h && !h.isError;
+            d.log?.(`browse: the page asked to confirm leaving it (after ${tool}); ${ok ? "left, as the job asked" : "couldn't answer it"}`);
+            if (!ok) return r;
+            leftNote = "The page asked whether to leave it (\"Leave site? Changes you made may not be saved\"); it was left, as you asked — what's below is where that took you.";
+            d.journal?.(`journal note to the model: ${leftNote}`);
+            // What the call was for is the page now: a look, or an action
+            // whose answer is the page. A script's own result can't be had
+            // again without running it twice.
+            if (/^browser_(snapshot|navigate|navigate_back|click|type|press_key|select_option)$/.test(tool)) return raw("browser_snapshot", {});
+            return r;
+        } };
+    }
     let goal = String(args.goal ?? "").trim().slice(0, 1000);
     /** The person's own words, from the chat (the relay adds them). Never
      *  changed by the job: the goal may be refined, this is what it serves. */
@@ -3225,6 +3251,7 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
             lastLoopPage = pageKey(cur.url); callsOnPage.length = 0;
         }
         if (pendingLoop) { onLoop(pendingLoop); pendingLoop = ""; }
+        if (leftNote) { note = note ? `${note}\n${leftNote}` : leftNote; leftNote = ""; }
         // The same call, reading or acting, on the same page as last time.
         const echo = (() => { const last = callsOnPage[callsOnPage.length - 1]; let k = 0; for (let i = callsOnPage.length - 1; i >= 0 && callsOnPage[i] === last; i--) k++; return k; })();
         // Three times, not two: trying something twice is what a person does
