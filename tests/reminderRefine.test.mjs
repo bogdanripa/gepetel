@@ -18,6 +18,10 @@ const different = [
   ["Call mom", "Call dad"],
   ["Take medicine", "Take out the trash"],
   ["Bring cake", "Bring drinks"],
+  // Two people's reminders, same minute, one turn (GEP-232): never merged.
+  ["Ana brings the cake", "Bob brings the cake"],
+  ["Pay rent to Ana", "Pay rent to Bob"],
+  ["Ana: bring cake", "Bob: bring cake"],
 ];
 for (const [a, b] of same) test(`same subject: "${a}" ~ "${b}"`, () => {
   assert.equal(u.sameReminderSubject(a, b), true);

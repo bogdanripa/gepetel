@@ -5000,7 +5000,7 @@
    "list_reminders": [
     {
      "reminder_id": "r1",
-     "chat_id": "120363000000000290@g.us",
+     "chat_id": "grup-print@g.us",
      "title": "23/12 - DSP LAB",
      "due_date": "2026-12-22T06:30:00.000Z",
      "is_individual": false,
@@ -5008,7 +5008,7 @@
     },
     {
      "reminder_id": "r2",
-     "chat_id": "120363000000000290@g.us",
+     "chat_id": "grup-print@g.us",
      "title": "23/12 - DSP LAB",
      "due_date": "2026-12-22T09:30:00.000Z",
      "is_individual": false,
@@ -5016,7 +5016,7 @@
     },
     {
      "reminder_id": "r3",
-     "chat_id": "120363000000000290@g.us",
+     "chat_id": "grup-print@g.us",
      "title": "23/12 - DSP LAB",
      "due_date": "2026-12-22T11:30:00.000Z",
      "is_individual": false,
@@ -5026,7 +5026,7 @@
    "search_reminders": [
     {
      "reminder_id": "r1",
-     "chat_id": "120363000000000290@g.us",
+     "chat_id": "grup-print@g.us",
      "title": "23/12 - DSP LAB",
      "due_date": "2026-12-22T06:30:00.000Z",
      "is_individual": false,
@@ -5034,7 +5034,7 @@
     },
     {
      "reminder_id": "r2",
-     "chat_id": "120363000000000290@g.us",
+     "chat_id": "grup-print@g.us",
      "title": "23/12 - DSP LAB",
      "due_date": "2026-12-22T09:30:00.000Z",
      "is_individual": false,
@@ -5042,7 +5042,7 @@
     },
     {
      "reminder_id": "r3",
-     "chat_id": "120363000000000290@g.us",
+     "chat_id": "grup-print@g.us",
      "title": "23/12 - DSP LAB",
      "due_date": "2026-12-22T11:30:00.000Z",
      "is_individual": false,
@@ -5110,7 +5110,7 @@
    "list_reminders": [
     {
      "reminder_id": "r1",
-     "chat_id": "120363000000000291@g.us",
+     "chat_id": "grup-print-2@g.us",
      "title": "Submit the form",
      "due_date": "2026-12-22T13:00:00.000Z",
      "is_individual": false,
@@ -5120,7 +5120,7 @@
    "search_reminders": [
     {
      "reminder_id": "r1",
-     "chat_id": "120363000000000291@g.us",
+     "chat_id": "grup-print-2@g.us",
      "title": "Submit the form",
      "due_date": "2026-12-22T13:00:00.000Z",
      "is_individual": false,

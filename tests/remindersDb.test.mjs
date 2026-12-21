@@ -180,6 +180,14 @@ test("GEP-290: two different things at the same time → 2 rows", { skip }, asyn
   assert.equal((await rows()).length, 2);
 });
 
+test("GEP-290: two people's reminders at the same time → 2 rows, both titles intact", { skip }, async () => {
+  assert.equal((await groupCreate("Ana brings the cake")).created, true);
+  assert.equal((await groupCreate("Bob brings the cake")).created, true);
+  const got = await rows();
+  assert.equal(got.length, 2);
+  assert.deepEqual(got.map(r => r.title).sort(), ["Ana brings the cake", "Bob brings the cake"]);
+});
+
 test("GEP-290: the same title set again 16 minutes later → 2 rows", { skip }, async () => {
   const old = mongoose.Types.ObjectId.createFromTime(Math.floor((Date.now() - 16 * 60_000) / 1000));
   await reminders.insertOne({ _id: old, reminder_id: old.toString(), chat_id: CHAT, title: "Submit the form", due_date: T, is_individual: false, phone_number: null, recurrence: null });

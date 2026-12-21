@@ -718,8 +718,9 @@ function reminderTokens(s: unknown): Set<string> {
     return out;
 }
 
-/** Are these two reminder titles about the same thing? Most of the shorter
- *  title's content words are in the longer one. Not util.sameSubject: that
+/** Are these two reminder titles about the same thing? Every content word
+ *  of the shorter title is in the longer one (not merely most: "Ana brings the
+ *  cake" and "Bob brings the cake" are two people's reminders). Not util.sameSubject: that
  *  keeps only words of ≥ 5 letters, so "Print E&RTOS SUBJ" never matches. */
 export function sameReminderSubject(a: string, b: string): boolean {
     const fa = foldReminderText(a), fb = foldReminderText(b);
@@ -728,7 +729,7 @@ export function sameReminderSubject(a: string, b: string): boolean {
     if (!A.size || !B.size) return false;
     let shared = 0;
     for (const w of A) if (B.has(w)) shared++;
-    return shared >= 1 && shared / Math.min(A.size, B.size) >= 0.6;
+    return shared >= 1 && shared === Math.min(A.size, B.size);
 }
 
 /** The pending reminder this new one repeats or refines, or null. `pending` is
