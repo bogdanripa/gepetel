@@ -2,7 +2,7 @@ import crypto from "crypto";
 import mongoose from "mongoose";
 import wall from "./wall.js";
 import u from "./util.js";
-import type { NamedMember, TaggedText, GroupZone } from "./util.js";
+import type { NamedMember, TaggedText, GroupZone, PendingGroupReminder } from "./util.js";
 import fx from "./fx.js";
 import dedup from "./db/dedup.js";
 import secrets from "./secrets.js";
@@ -502,6 +502,51 @@ toolFunctions.create_reminder = async ({chat_id, title, due_date, is_individual,
     reminder.reminder_id = reminder._id.toString();
     await reminder.save();
     return reminder.toJSON();
+}
+
+// GEP-290: the group create path. A reminder that repeats or refines one this
+// chat set moments ago (util.refinesReminder: same minute, same audience, same
+// subject, within 15 minutes) updates that row instead of adding a second.
+// DM and voice keep calling toolFunctions.create_reminder, unchanged.
+async function createGroupReminder(args: { chat_id: string; title: string; due_date: Date | string; is_individual: boolean; phone_number?: string | null }, now = new Date()) {
+    const { chat_id, title, is_individual, phone_number } = args;
+    if (is_individual && !phone_number) {
+        throw new Error("phone_number is required when is_individual is true");
+    }
+    const due = new Date(args.due_date as any);
+    if (Number.isFinite(due.getTime())) {
+        const minuteStart = new Date(Math.floor(due.getTime() / 60_000) * 60_000);
+        // The rule checks recurrence too; the query just keeps the read small.
+        const rows: any[] = await Reminder.find({ chat_id, due_date: { $gte: minuteStart, $lt: new Date(minuteStart.getTime() + 60_000) }, recurrence: null });
+        // reminder_id is the row's ObjectId, so its creation time is already
+        // stored — no new field, and rows from before this shipped work too.
+        const pending: PendingGroupReminder[] = rows.map(r => ({
+            reminder_id: String(r.reminder_id || r._id), title: r.title, due_date: r.due_date,
+            created_at: r._id.getTimestamp(), is_individual: r.is_individual, phone_number: r.phone_number, recurrence: r.recurrence,
+        }));
+        const match = u.refinesReminder({ title, due_date: due, is_individual: !!is_individual, phone_number }, pending, now);
+        if (match) {
+            const row = rows.find(r => String(r.reminder_id || r._id) === match.reminder_id);
+            const old_title = row.title;
+            const kept = u.refinedTitle(old_title, title);
+            const unchanged = kept === old_title;
+            if (!unchanged) await Reminder.updateOne({ _id: row._id }, { $set: { title: kept } });
+            console.log(`group reminder ${match.reminder_id} in ${chat_id}: ${unchanged ? "unchanged" : "refined"}`);
+            return {
+                updated_existing: true as const,
+                ...(unchanged ? { unchanged: true as const } : {}),
+                reminder_id: match.reminder_id,
+                due_date: row.due_date,
+                old_title,
+                title: kept,
+                tell_the_group: unchanged
+                    ? "This reminder was already set a moment ago and nothing changed. Say it is already set — do not say it was set again, and do not list it as new."
+                    : `This reminder was already set a moment ago; you UPDATED it ("${old_title}" → "${kept}"). Say it was updated, in the group's language — do not say it was set, and do not list it as new.`,
+            };
+        }
+    }
+    const created = await toolFunctions.create_reminder({ chat_id, title, due_date: args.due_date, is_individual, phone_number: phone_number as any });
+    return { created: true as const, ...created };
 }
 
 toolFunctions.get_group_future_reminders = async ({chat_id}: {chat_id: string}) => {
@@ -3881,6 +3926,7 @@ export default {
     getRecentMemoriesText,
     listReminders,
     pendingReminders,
+    createGroupReminder,
     listActionItems,
     searchActionItems,
     listPolls,
