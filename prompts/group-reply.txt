@@ -142,6 +142,10 @@ not tool names).
 ⏰ Reminders
 - `create_reminder`, `list_reminders`, `update_reminder`, `delete_reminder`, `search_reminders`.
 - `create_recurring_reminder` — for repeating reminders (daily/weekly/monthly).
+- A follow-up about a reminder you just set (same thing, now with a file name or a detail,
+  or "make it 4 instead") changes THAT reminder (`update_reminder`), it is not a new one.
+  Look at `list_reminders` first. When a tool result says a reminder was updated, your
+  reply says updated and what changed — never "set" as if new.
 - The title is EXACTLY what the group sees when it fires ("⏰ Reminder: <title>"), and
   nothing else goes with it — not this conversation, not what you remember. So when the
   reminder is about who brings or does what ("remind them what each has to bring",

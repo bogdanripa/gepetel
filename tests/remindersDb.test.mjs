@@ -135,3 +135,84 @@ test("the single form is not the list form, and its row is as today", { skip }, 
   assert.equal(got[0].by_call, false);
   assert.equal(got[0].reminder_id, String(got[0]._id));
 });
+
+// GEP-290: the group create path (mongo.createGroupReminder) — a near-duplicate
+// within 15 minutes updates the pending reminder instead of adding a second.
+const T = new Date(Date.now() + 3 * 86400_000);
+T.setUTCSeconds(0, 0);
+const at = h => new Date(T.getTime() + h * 3600_000);
+const groupCreate = (title, due_date = T, o = {}) => m.createGroupReminder({ chat_id: CHAT, title, due_date, is_individual: false, ...o });
+
+test("GEP-290: create A then A' at the same time → one row titled A', the second says updated_existing", { skip }, async () => {
+  const first = await groupCreate("Print E&RTOS SUBJ");
+  assert.equal(first.created, true);
+  const second = await groupCreate("Print Exp_2.doc.pdf for E&RTOS SUBJ", T.toISOString());
+  assert.equal(second.updated_existing, true);
+  assert.equal(second.reminder_id, first.reminder_id);
+  assert.equal(second.old_title, "Print E&RTOS SUBJ");
+  assert.equal(second.title, "Print Exp_2.doc.pdf for E&RTOS SUBJ");
+  assert.match(second.tell_the_group, /UPDATED/);
+  const got = await rows();
+  assert.equal(got.length, 1);
+  assert.equal(got[0].title, "Print Exp_2.doc.pdf for E&RTOS SUBJ");
+  assert.equal(got[0].due_date.getTime(), T.getTime());
+});
+
+test("GEP-290: the Aaron sequence — 3 times × 2 titles → exactly 3 rows, each with the longer title", { skip }, async () => {
+  for (const h of [0, 3, 5]) assert.equal((await groupCreate("Print E&RTOS SUBJ", at(h))).created, true);
+  for (const h of [0, 3, 5]) assert.equal((await groupCreate("Print Exp_2.doc.pdf for E&RTOS SUBJ", at(h))).updated_existing, true);
+  const got = await rows();
+  assert.equal(got.length, 3);
+  assert.deepEqual(got.map(r => r.title), Array(3).fill("Print Exp_2.doc.pdf for E&RTOS SUBJ"));
+});
+
+test("GEP-290: a repeat that says less leaves the title and says unchanged", { skip }, async () => {
+  await groupCreate("Print Exp_2.pdf for E&RTOS");
+  const r = await groupCreate("Print E&RTOS");
+  assert.equal(r.updated_existing, true);
+  assert.equal(r.unchanged, true);
+  assert.equal((await rows())[0].title, "Print Exp_2.pdf for E&RTOS");
+});
+
+test("GEP-290: two different things at the same time → 2 rows", { skip }, async () => {
+  await groupCreate("Pay rent");
+  assert.equal((await groupCreate("Call grandma")).created, true);
+  assert.equal((await rows()).length, 2);
+});
+
+test("GEP-290: two people's reminders at the same time → 2 rows, both titles intact", { skip }, async () => {
+  assert.equal((await groupCreate("Ana brings the cake")).created, true);
+  assert.equal((await groupCreate("Bob brings the cake")).created, true);
+  const got = await rows();
+  assert.equal(got.length, 2);
+  assert.deepEqual(got.map(r => r.title).sort(), ["Ana brings the cake", "Bob brings the cake"]);
+});
+
+test("GEP-290: the same title set again 16 minutes later → 2 rows", { skip }, async () => {
+  const old = mongoose.Types.ObjectId.createFromTime(Math.floor((Date.now() - 16 * 60_000) / 1000));
+  await reminders.insertOne({ _id: old, reminder_id: old.toString(), chat_id: CHAT, title: "Submit the form", due_date: T, is_individual: false, phone_number: null, recurrence: null });
+  assert.equal((await groupCreate("Submit the form")).created, true);
+  assert.equal((await rows()).length, 2);
+});
+
+test("GEP-290: individual for X and for the group, same title → 2 rows", { skip }, async () => {
+  await groupCreate("Submit the form", T, { is_individual: true, phone_number: "+40711111111" });
+  assert.equal((await groupCreate("Submit the form")).created, true);
+  assert.equal((await rows()).length, 2);
+});
+
+test("GEP-290: a recurring row at that time → a new row is created", { skip }, async () => {
+  await m.toolFunctions.create_recurring_reminder({ chat_id: CHAT, title: "Submit the form", due_date: T, recurrence: "weekly", is_individual: false, phone_number: null });
+  assert.equal((await groupCreate("Submit the form")).created, true);
+  assert.equal((await rows()).length, 2);
+});
+
+test("GEP-290: another chat's row is never touched", { skip }, async () => {
+  await m.createGroupReminder({ chat_id: OTHER, title: "Print E&RTOS SUBJ", due_date: T, is_individual: false });
+  assert.equal((await groupCreate("Print Exp_2.doc.pdf for E&RTOS SUBJ")).created, true);
+  assert.equal((await reminders.find({ chat_id: OTHER }).toArray())[0].title, "Print E&RTOS SUBJ");
+});
+
+test("GEP-290: an individual reminder without a phone is refused", { skip }, async () => {
+  await assert.rejects(groupCreate("Pay rent", T, { is_individual: true }), /phone_number is required/);
+});

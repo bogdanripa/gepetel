@@ -693,6 +693,77 @@ export function sameSubject(about: string, already: string[]): boolean {
     });
 }
 
+// GEP-290: in a group, a follow-up 32 s after "remind us at 12, 3 and 5"
+// that only named the file made a second set of three — six reminders where
+// three were wanted, and a reply that said "set" twice. A new group reminder
+// that repeats or refines one just set (same minute, same audience, same
+// subject, within REFINE_WINDOW_MS) updates that one instead. Pure; applied by
+// mongo.createGroupReminder.
+export const REFINE_WINDOW_MS = 15 * 60_000;
+export type PendingGroupReminder = { reminder_id: string; title: string; due_date: Date | string;
+    created_at: Date; is_individual?: boolean; phone_number?: string | null; recurrence?: string | null };
+export type NewGroupReminder = { title: string; due_date: Date | string; is_individual: boolean; phone_number?: string | null };
+
+const REMINDER_STOP_WORDS = new Set(("the a an for to of and on at in with my our your his her their this that it is be "
+    + "reminder reminders remind please pentru de la si cu pe al ale lui sa ca un o din despre").split(" "));
+const reminderFold = (s: unknown) => String(s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+/** The words that carry a reminder's subject: ≥ 2 characters or containing a
+ *  digit, stop words dropped. "Print Exp_2.doc.pdf for E&RTOS SUBJ" →
+ *  print, exp, 2, doc, pdf, e, rtos, subj (minus the one-letter "e"). */
+function reminderTokens(s: unknown): Set<string> {
+    const out = new Set<string>();
+    for (const t of reminderFold(s).match(/[\p{L}\p{N}]+/gu) || []) {
+        if ((t.length >= 2 || /\p{N}/u.test(t)) && !REMINDER_STOP_WORDS.has(t)) out.add(t);
+    }
+    return out;
+}
+
+/** Are these two reminder titles about the same thing? Every content word
+ *  of the shorter title is in the longer one (not merely most: "Ana brings the
+ *  cake" and "Bob brings the cake" are two people's reminders). Not util.sameSubject: that
+ *  keeps only words of ≥ 5 letters, so "Print E&RTOS SUBJ" never matches. */
+export function sameReminderSubject(a: string, b: string): boolean {
+    const fa = foldReminderText(a), fb = foldReminderText(b);
+    if (fa && fa === fb) return true;
+    const A = reminderTokens(a), B = reminderTokens(b);
+    if (!A.size || !B.size) return false;
+    let shared = 0;
+    for (const w of A) if (B.has(w)) shared++;
+    return shared >= 1 && shared === Math.min(A.size, B.size);
+}
+
+/** The pending reminder this new one repeats or refines, or null. `pending` is
+ *  this chat's rows still in the future; the newest match wins. */
+export function refinesReminder(ask: NewGroupReminder, pending: PendingGroupReminder[], now: Date): PendingGroupReminder | null {
+    const minute = (d: Date | string) => Math.floor(new Date(d).getTime() / 60_000);
+    const digits = (x: unknown) => String(x ?? "").replace(/\D/g, "");
+    const askMinute = minute(ask.due_date);
+    if (!Number.isFinite(askMinute)) return null;
+    let best: PendingGroupReminder | null = null;
+    for (const p of pending || []) {
+        if (!p || !p.created_at) continue;
+        const age = now.getTime() - new Date(p.created_at).getTime();
+        if (!(age <= REFINE_WINDOW_MS)) continue;
+        if (minute(p.due_date) !== askMinute) continue;
+        if (!!p.is_individual !== !!ask.is_individual) continue;
+        if (ask.is_individual && digits(p.phone_number) !== digits(ask.phone_number)) continue;
+        if (p.recurrence) continue;
+        if (!sameReminderSubject(p.title, ask.title)) continue;
+        if (!best || new Date(p.created_at).getTime() > new Date(best.created_at).getTime()) best = p;
+    }
+    return best;
+}
+
+/** The title to keep when a follow-up refines a reminder: the new one, unless
+ *  it says less (its words are a subset of the old title's) — then the old. */
+export function refinedTitle(oldTitle: string, newTitle: string): string {
+    const n = String(newTitle ?? "").trim();
+    if (!n) return oldTitle;
+    const O = reminderTokens(oldTitle), N = reminderTokens(n);
+    if (N.size && [...N].every(w => O.has(w)) && O.size > N.size) return oldTitle;
+    return n;
+}
+
 /** Their language from what they wrote, newest first: the first message that
  *  decides it wins ("ok" or "3" don't), then the phone number's country.
  *  A +40 number writing English gets English (2026-10-16: replies came back
@@ -2741,7 +2812,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     publicBaseUrl, localTimeToDate, looksLikeExtractionAttempt,
     gapMarker, humanGap, CONVERSATION_GAP_MS, gossipConversation,
     isGroupChatId, isPrivateChatId, normalizeMentions, isMentioned, anonymousHandle, isAnonymousHandle, isPlaceholderName,
-    cleanWhatsAppText, productLink, urlsIn, toolUrlsOf, productKeys, guardProductLinks, logLinkFix, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, quotesHim, addressing, overTalking, oneOnOne, BURST_WINDOW_MS, BURST_REPLIES, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
+    cleanWhatsAppText, productLink, urlsIn, toolUrlsOf, productKeys, guardProductLinks, logLinkFix, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, sameReminderSubject, refinesReminder, refinedTitle, REFINE_WINDOW_MS, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, quotesHim, addressing, overTalking, oneOnOne, BURST_WINDOW_MS, BURST_REPLIES, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
     CALLING_CODES, dominantBy, countryOf, inferRegion, inferLanguage, replyLanguage, secretEquals, basicAuthPassword, inferTimezone, currentTimeString,
     GROUP_LOCATION_DAYS, isTimeZone, canonicalZone, groupZone, groupZoneLapses, groupNowLine, groupLocationInput,
     activeHoursFromHistogram, pickSendHourUTC, computeNextUnpromptedAt,

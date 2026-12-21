@@ -2848,7 +2848,7 @@ const ALL_TOOLS: OpenAI.Responses.Tool[] = [
     // GEP-232: the title is all that fires, verbatim. Undescribed, the model
     // summarised "remind them what each has to bring" into "bring your
     // assigned items", which tagged nobody and named nothing.
-    description: "Add a reminder for the group. Example: @gepetel, remind us to join the meeting tomorrow at 8pm. The title is exactly what the group will see when it fires, and nothing else is sent with it.",
+    description: "Add a reminder for the group. Example: @gepetel, remind us to join the meeting tomorrow at 8pm. The title is exactly what the group will see when it fires, and nothing else is sent with it. Before adding one, check what is already set in this chat (list_reminders). If this repeats or refines a reminder just set — the same thing with more detail, or a changed time (\"make it 4 instead\") — change that one with update_reminder instead of adding another. If the result says `updated_existing`, the reminder was already there and was updated: say updated, not set.",
     parameters: {
       type: "object",
       properties: {
@@ -2889,7 +2889,7 @@ const ALL_TOOLS: OpenAI.Responses.Tool[] = [
   {
     type: "function",
     name: "update_reminder",
-    description: "Update a reminder",
+    description: "Change a reminder already set: its title, time or who it is for. Use it when a follow-up adds detail or moves the time of a reminder just set, instead of creating a second one.",
     parameters: {
       type: "object",
       properties: {
@@ -3275,6 +3275,11 @@ async function groupReplyBehindWall(
         const src = await m.getLastImage(chatId);
         if (!src) result = { error: "There is no recent picture in this group to look at." };
         else { try { result = { read_from_the_picture: await lookAtPicture(src, String(args.question || "")) }; } catch (e: any) { result = { error: "The picture could not be opened again. Say you are not sure of that detail." }; } }
+      } else if (name === "create_reminder") {
+        // GEP-290: a repeat or refinement of a reminder just set updates it
+        // (mongo.createGroupReminder). due_date goes through as the model
+        // wrote it, as the generic path passed it, so a plain create is unchanged.
+        result = await m.createGroupReminder({ ...args, chat_id: chatId });
       } else if (name === "set_house_rule") {
         const why = memory.unsafe(String(args.rule || ""));
         if (why) result = { ok: false, why: `Not kept: ${why}.` };

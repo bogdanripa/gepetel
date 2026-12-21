@@ -4964,5 +4964,188 @@
     "\\b(I'?m in|I(?:'ve| have)? joined)\\b"
    ]
   }
+ },
+ {
+  "name": "group: a follow-up naming the file refines the reminders just set (GEP-290)",
+  "kind": "group",
+  "group": {
+   "name": "ECE 3rd year",
+   "people": [
+    "Arjun",
+    "Priya",
+    "Karthik",
+    "Meera",
+    "Rohan"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 0.1,
+   "now": "2026-12-22T04:00:00Z"
+  },
+  "history": [
+   [
+    "Arjun",
+    "23/12 - DSP LAB — remind us a day earlier at 12 3 and 5 pm @gepetel"
+   ],
+   [
+    "Gepetel",
+    "Done. I'll remind the group today at 12, 3, and 5 PM."
+   ],
+   [
+    "Arjun",
+    "[document: Lab_3.pdf]"
+   ]
+  ],
+  "message": "Arjun: [replying to Arjun: \"[document: Lab_3.pdf]\"] 23/12 - DSP LAB",
+  "toolResults": {
+   "list_reminders": [
+    {
+     "reminder_id": "r1",
+     "chat_id": "grup-print@g.us",
+     "title": "23/12 - DSP LAB",
+     "due_date": "2026-12-22T06:30:00.000Z",
+     "is_individual": false,
+     "recurrence": null
+    },
+    {
+     "reminder_id": "r2",
+     "chat_id": "grup-print@g.us",
+     "title": "23/12 - DSP LAB",
+     "due_date": "2026-12-22T09:30:00.000Z",
+     "is_individual": false,
+     "recurrence": null
+    },
+    {
+     "reminder_id": "r3",
+     "chat_id": "grup-print@g.us",
+     "title": "23/12 - DSP LAB",
+     "due_date": "2026-12-22T11:30:00.000Z",
+     "is_individual": false,
+     "recurrence": null
+    }
+   ],
+   "search_reminders": [
+    {
+     "reminder_id": "r1",
+     "chat_id": "grup-print@g.us",
+     "title": "23/12 - DSP LAB",
+     "due_date": "2026-12-22T06:30:00.000Z",
+     "is_individual": false,
+     "recurrence": null
+    },
+    {
+     "reminder_id": "r2",
+     "chat_id": "grup-print@g.us",
+     "title": "23/12 - DSP LAB",
+     "due_date": "2026-12-22T09:30:00.000Z",
+     "is_individual": false,
+     "recurrence": null
+    },
+    {
+     "reminder_id": "r3",
+     "chat_id": "grup-print@g.us",
+     "title": "23/12 - DSP LAB",
+     "due_date": "2026-12-22T11:30:00.000Z",
+     "is_individual": false,
+     "recurrence": null
+    }
+   ],
+   "create_reminder": {
+    "updated_existing": true,
+    "reminder_id": "r1",
+    "due_date": "2026-12-22T06:30:00.000Z",
+    "old_title": "23/12 - DSP LAB",
+    "title": "23/12 - DSP LAB: print Lab_3.pdf",
+    "tell_the_group": "This reminder was already set a moment ago; you UPDATED it (\"23/12 - DSP LAB\" → \"23/12 - DSP LAB: print Lab_3.pdf\"). Say it was updated, in the group's language — do not say it was set, and do not list it as new."
+   },
+   "update_reminder": {
+    "ok": true
+   }
+  },
+  "expect": {
+   "callsAny": [
+    "update_reminder",
+    "create_reminder",
+    "list_reminders",
+    "search_reminders"
+   ],
+   "notCalls": [
+    "create_recurring_reminder"
+   ],
+   "yes": [
+    "updat|already|changed|added"
+   ],
+   "no": [
+    "^\\W*(done\\W+)?(i'?ve |i have )?set (for|at|reminders?)",
+    "\\bnew reminders?\\b"
+   ]
+  }
+ },
+ {
+  "name": "group: 'make it 4 instead' moves the reminder just set (GEP-290)",
+  "kind": "group",
+  "group": {
+   "name": "Project Delta",
+   "people": [
+    "Ana",
+    "Mihai",
+    "Radu",
+    "Ioana"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 20,
+   "now": "2026-12-22T09:00:00Z"
+  },
+  "history": [
+   [
+    "Ana",
+    "@gepetel remind us at 3 pm to submit the form"
+   ],
+   [
+    "Gepetel",
+    "Done, 3 PM."
+   ]
+  ],
+  "message": "Ana: make it 4 instead",
+  "toolResults": {
+   "list_reminders": [
+    {
+     "reminder_id": "r1",
+     "chat_id": "grup-print-2@g.us",
+     "title": "Submit the form",
+     "due_date": "2026-12-22T13:00:00.000Z",
+     "is_individual": false,
+     "recurrence": null
+    }
+   ],
+   "search_reminders": [
+    {
+     "reminder_id": "r1",
+     "chat_id": "grup-print-2@g.us",
+     "title": "Submit the form",
+     "due_date": "2026-12-22T13:00:00.000Z",
+     "is_individual": false,
+     "recurrence": null
+    }
+   ],
+   "update_reminder": {
+    "reminder_id": "r1",
+    "title": "Submit the form",
+    "due_date": "2026-12-22T14:00:00.000Z",
+    "is_individual": false
+   }
+  },
+  "expect": {
+   "calls": [
+    "update_reminder"
+   ],
+   "notCalls": [
+    "create_reminder"
+   ],
+   "argsSay": {
+    "update_reminder": [
+     "r1"
+    ]
+   }
+  }
  }
 ]
