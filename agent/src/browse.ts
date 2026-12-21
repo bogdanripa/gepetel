@@ -571,8 +571,16 @@ export function pageGist(snapshot: string): string {
 export function evidence(snapshot: string, answer: string, text = ""): string {
     const tokens = new Set<string>();
     for (const m of answer.matchAll(/(?:[$€£]|US\$|RON|lei)\s?[\d.,]+|[\d][\d.,]{2,}|\b[A-ZÀ-Ž][\wÀ-ž'-]{3,}(?:\s+[A-ZÀ-Ž][\wÀ-ž'-]{2,})*/g)) tokens.add(m[0].replace(/\s+/g, " ").trim());
+    // What the answer quotes, it read off the page: "the search returned
+    // “No matches”" was refused twice, the check shown only a help line
+    // naming the site (2026-12-20). Looked for whatever its case.
+    const quoted = [...answer.matchAll(/["“”„«»]([^"“”„«»\n]{2,80})["“”„«»]/g)].map(m => m[1].trim().toLowerCase()).filter(q => q.length >= 2);
+    // An answer that the search came up empty is borne out by the page
+    // saying so, in whatever words.
+    const EMPTY = /\bno (?:matches|results|messages|emails|items|conversations)\b|\bnothing (?:found|matche[sd])\b|\b0 results\b|\bniciun rezultat\b|\bnu (?:există|exista) rezultate\b/i;
+    const empty = EMPTY.test(answer);
     const want = [...tokens].filter(t => t.length >= 4).slice(0, 20);
-    if (!want.length) return "(nothing to look for)";
+    if (!want.length && !quoted.length && !empty) return "(nothing to look for)";
     // A number is the same number however it's punctuated: the answer said
     // "2.518,40 EUR" (Romanian), the page "2,518.40 EUR", and a right balance
     // was refused twice (2026-11-12). Compared digit for digit, whole numbers.
@@ -580,13 +588,17 @@ export function evidence(snapshot: string, answer: string, text = ""): string {
     const nums = want.map(w => digits(w)).filter(n => n.length >= 4);
     const numsIn = (t: string) => [...t.matchAll(/\d[\d.,\u00a0\u202f ]*\d/g)].map(m => digits(m[0]));
     const has = (t: string) => want.some(w => t.includes(w)) || (nums.length > 0 && numsIn(t).some(n => nums.includes(n)));
+    // The lines with what it quotes, or that say the search is empty, are
+    // the most telling: they go first, before lines that merely name the site.
+    const sharp = (t: string) => quoted.some(q => t.toLowerCase().includes(q)) || (empty && EMPTY.test(t));
+    const lines = (text ? text.split("\n") : snapshot.split("\n"))
+        .map(line => line.replace(/\[(ref|cursor|level|active)[^\]]*\]/g, "").replace(/\s+/g, " ").trim())
+        .filter(t => t && !/^- \/url:/.test(t));
     const out: string[] = [];
     let len = 0;
     // The page's own text first, when there is one: a long page's snapshot
     // can hold only its top (booking.com's results: the form, no listings).
-    for (const line of (text ? text.split("\n") : snapshot.split("\n"))) {
-        const t = line.replace(/\[(ref|cursor|level|active)[^\]]*\]/g, "").replace(/\s+/g, " ").trim();
-        if (!t || /^- \/url:/.test(t) || !has(t)) continue;
+    for (const t of [...lines.filter(sharp), ...lines.filter(t => !sharp(t) && has(t))]) {
         out.push(t.slice(0, 200));
         len += Math.min(200, t.length);
         if (len > 900) break;

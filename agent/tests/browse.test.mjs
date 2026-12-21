@@ -974,6 +974,19 @@ describe("the loop acting in a real browser", chrome ? {} : { skip: "needs Googl
     assert.doesNotMatch(evidence("- text: 2518 visitors", "2.518,40 EUR"), /visitors/, "a different number isn't the same");
   });
 
+  test("evidence: what the answer quotes, and a search that came up empty, are looked for on the page", () => {
+    // A mail search answered "the search returned “No matches”": the page
+    // said exactly that, but the check was shown only a help line naming the
+    // site, and refused the answer twice for "the page doesn't show no
+    // matches" (2026-12-20).
+    const text = "Using Mail with screen readers\nSearch mail\nCompose\nInbox 4,741\nNo matches\nTry a different search";
+    const quoted = evidence("", "Checked Mail for messages after 20 December (the search returned “No matches”). Nothing to report.", text);
+    assert.match(quoted, /^No matches$/m, quoted);
+    const plain = evidence("", "I searched Mail for new messages: there were no results, so nothing to report.", text);
+    assert.match(plain, /^No matches$/m, plain);
+    assert.doesNotMatch(evidence("", "The newest is from Anabel.", "Anabel: lunch?\nNo matches in Spam"), /No matches/, "an answer that found things doesn't pull in an empty-search line");
+  });
+
   test("newSince: only what appeared, without refs changing everything; nothing on a different page", () => {
     const before = `- button "Sort by" [ref=e1]\n- heading "139 found" [level=1] [ref=e2]`;
     const after = `- button "Sort by" [expanded] [ref=e7]\n- heading "139 found" [level=1] [ref=e8]\n- listbox [ref=e9]:\n  - option "Price (lowest first)" [ref=e10]`;
@@ -1948,6 +1961,11 @@ describe("the goal, as the person asked it", () => {
     assert.equal(otherAccount("Write to other@example.org", mail), null, "a recipient isn't an account");
     assert.equal(otherAccount("Open Gmail for other@example.org", { title: "Inbox", snapshot: '- text: "Mail from someone@example.net"' }), null, "no account shown");
     assert.equal(otherAccount("Open Gmail for other@example.org", null), null);
+    // The way scheduled mail checks wrote it (2026-12-20), with the page title
+    // the mail site gives a search.
+    const search = { title: "Search results - owner@example.com - Gmail", snapshot: "- generic: No matches" };
+    assert.deepEqual(otherAccount("Read-only check Gmail for other@example.org: find emails received since 09:15", search), { asked: "other@example.org", shown: "owner@example.com" });
+    assert.deepEqual(otherAccount("Check the connected Gmail account other@example.org for messages received since 22:15", search), { asked: "other@example.org", shown: "owner@example.com" });
     assert.doesNotMatch(goalCheckRequest({ asked: "", goal: "Open Gmail for owner@example.com", learned: [], answer: "a", page: { url: "https://m/", ...mail } }).instructions, /different account/);
   });
   test("their words are on every step, before the goal; without them, the goal alone", () => {
