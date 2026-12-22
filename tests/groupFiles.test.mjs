@@ -63,6 +63,43 @@ test("replying to a file's own message means that file, unless they name another
   assert.equal(pick([a], "", ["someone's text message"]), "Exp_1.pdf");
 });
 
+// GEP-304: the kind of file, as people inflect it.
+const INFLECTED = ["PDF-ul", "PDFul", "pdfu", "PDFs", "the PDFs", "PDF\u2019s", "pdf-urile", "pdfuri", "PDF\u2011ului", "documentele", "documents", "docs", "fișierele", "fişierului", "atașamentul", "attachments"];
+test("an inflected kind of file means what the plain word does", () => {
+  const a = file("Unit_4_notes.pdf"), b = file("Unit_5_notes.pdf");
+  for (const said of ["", "PDF", "the PDF", "files", "fișierul", ...INFLECTED]) {
+    assert.equal(pick([a], said), "Unit_4_notes.pdf", said);
+    assert.deepEqual(pick([a, b], said), ["Unit_5_notes.pdf", "Unit_4_notes.pdf"], said);
+    assert.equal(pick([a, b], said, [a.messageId]), "Unit_4_notes.pdf", `${said}, replying`);
+  }
+});
+
+test("each kind, with its endings, finds only its own", () => {
+  const all = ["A.pdf", "B.xls", "C.ppt", "D.zip", "E.docx", "F.csv", "G.rar"].map(f => file(f, { mime: "" }));
+  for (const f of all.filter(f => f.filename !== "E.docx")) {
+    const k = f.filename.slice(2);
+    for (const end of ["", "s", "ul", "-ul", "-ului", "urile", "-uri"]) assert.equal(pick(all, k + end), f.filename, k + end);
+  }
+  assert.equal(pick(all, "docx-ul"), "E.docx");
+  assert.equal(pick([file("A.pdf")], "zip-ul"), "none");
+  for (const said of ["xls", "XLS-ul", "xlsx-ul"]) assert.equal(pick([file("A.pdf"), file("Buget.xlsx")], said), "Buget.xlsx", said);
+  assert.equal(pick([file("New.xlsx"), file("Old.xls")], "xls-ul"), "Old.xls");
+});
+
+test("an inflected kind beside a name still finds the name", () => {
+  const files = [file("Unit_4_notes.pdf"), file("Unit_5_notes.pdf")];
+  for (const said of ["PDF-ul Unit 4", "Unit 4 PDFs", "documentul unit 4"]) assert.equal(pick(files, said), "Unit_4_notes.pdf", said);
+  assert.equal(pick(files, "PDF-ul Unit 6"), "none");
+});
+
+test("a real filename that looks like an inflected kind is still a filename", () => {
+  const files = [file("Documentele necesare.pdf"), file("PDFs.pdf"), file("Google docs export.pdf"), file("B.pdf")];
+  assert.equal(pick(files, "documentele"), "Documentele necesare.pdf");
+  assert.equal(pick(files, "PDFs"), "PDFs.pdf");
+  assert.equal(pick(files, "the docs"), "Google docs export.pdf");
+  for (const said of ["Doc S", "Doc-S", "PDF U", "pdfuseful", "documentary", "docusign"]) assert.equal(pick([file("Doc A.pdf")], said), "none", said);
+});
+
 test("whose file", () => {
   const files = [file("A.pdf", { from: "Aaron" }), file("B.pdf", { from: "Bianca Pop" })];
   assert.equal(pick(files, "", [], "@bianca"), "B.pdf");
@@ -160,4 +197,21 @@ test("offered in groups only, with no chat or id among its parameters", async ()
   const tool = kit.group.find(t => t.name === "resend_group_file");
   assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ["name", "posted_by"]);
   assert.ok(![...kit.dm, ...kit.dmGroups].some(t => t.name === "resend_group_file"));
+});
+
+test("replying to an expired file with \"PDF-ul\" never sends the other PDF still around", async () => {
+  const gone = { filename: "Old.pdf", from: "Aaron", postedAt: null };
+  const run = async (name, files = [file("Other.pdf"), file("Z.zip", { mime: "" })], old = gone) => {
+    const r = rig(files, { gone: old });
+    return [await resendGroupFile(G, { name }, newState(["expired"]), r.deps), r.sent.length];
+  };
+  for (const name of ["", "PDF", "PDF-ul", "documentul"]) {
+    const [out, sends] = await run(name);
+    assert.equal(sends, 0, name);
+    assert.equal(out.filename, "Old.pdf", name);
+  }
+  assert.equal((await run("zip-ul"))[0].sent, "Z.zip", "another kind than the one replied to");
+  assert.equal((await run("Other"))[0].sent, "Other.pdf");
+  assert.equal((await run("Docs.pdf", [file("Docs.pdf")]))[0].sent, "Docs.pdf", "a filename, though its words are generic");
+  assert.equal((await run("PDF-ul", undefined, { ...gone, filename: "Old" }))[1], 0);
 });
