@@ -706,6 +706,10 @@ triggers the same work manually.
 - Each post is credited to whoever scheduled it (`util.attributeToScheduler`):
   `(via @Name)` in a poll title, `— via @Name` on its own line otherwise. Plain
   text, not a real mention, which would otherwise ping that person daily.
+- That credit is also how a relayed post is told from a line of his own
+  (`util.isRelayedPost`, read off the archive): quoting one does not address him,
+  and a question in one is not his. So only the platform may write it — a credit
+  the model puts at the end of a group line is removed (`util.stripCredit`).
 
 ### Scheduled posts open the follow-up window, but cost nothing
 

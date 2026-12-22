@@ -14,6 +14,8 @@
 // All I/O is injected, so the order is unit-tested without a socket or a
 // database (tests/leaveGroup.test.mjs).
 
+import { stripCredit } from "./util.js";
+
 export type LeaveResult = { ok: true } | { ok: false; notMember: boolean; error: string };
 
 export type LeaveDeps = {
@@ -33,7 +35,8 @@ export async function leaveOnRequest(chatId: string, goodbye: string, deps: Leav
     const log = deps.log || ((l: string) => console.log(l));
     const error = deps.error || ((l: string) => console.error(l));
     try { await deps.setAskedOnly(chatId); } catch (e: any) { error(`leave_group ${chatId}: setAskedOnly failed: ${e?.message || e}`); }
-    const line = String(goodbye || "").trim();
+    // Without a "— via @Name" of the model's own (GEP-296).
+    const line = stripCredit(String(goodbye || "").trim());
     if (line) {
         const sent = await deps.say(chatId, line).catch(() => false);
         if (!sent) error(`leave_group ${chatId}: the goodbye did not go out; leaving anyway`);

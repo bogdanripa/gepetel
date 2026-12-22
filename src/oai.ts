@@ -1104,7 +1104,7 @@ async function announceConnector(chatId: string, label: string, who: string, too
       }),
       input: [{ role: "user", content: `Tell the group ${label} is connected now and what it can do.` }],
     });
-    const text = cleanUpAnswer(res.output_text || "");
+    const text = u.stripCredit(cleanUpAnswer(res.output_text || ""));
     if (!text) return;
     // Logged as it went out, tagged/scrubbed (GEP-233).
     const { archived } = await say.sayAndArchive(chatId, text);
@@ -2291,7 +2291,7 @@ async function generatePaymentGroupMessage(memberName: string, newLimit: number,
     instructions: withNow(p.loadPrompt("payment-confirm-group", { memberName, newLimit: String(newLimit), language }), timezone),
     input: [{ role: "user", content: "Announce the limit extension now." }],
   });
-  return { answer: cleanUpAnswer(res.output_text || ""), responseId: res.id };
+  return { answer: u.stripCredit(cleanUpAnswer(res.output_text || "")), responseId: res.id };
 }
 
 async function generatePaymentDmConfirmation(memberName: string, groupName: string, newLimit: number, language: string, timezone: string = "UTC"): Promise<{ answer: string; responseId: string }> {
@@ -2346,7 +2346,7 @@ async function generateGroupGreeting(groupName: string, language: string, timezo
   });
 
   return {
-    answer: cleanUpAnswer(response.output_text),
+    answer: u.stripCredit(cleanUpAnswer(response.output_text)),
     responseId: response.id // <-- save this for next call
   };
 }
@@ -2397,7 +2397,7 @@ async function generateGossip(groupName: string, region: string, language: strin
     }), timezone),
     input: [{ role: "user", content: "Start a conversation in the group now." }],
   });
-  return { answer: cleanUpAnswer(res.output_text || "no answer"), responseId: res.id };
+  return { answer: u.groupAnswer(cleanUpAnswer(res.output_text || "no answer")), responseId: res.id };
 }
 
 // The note a group gets on a big name day (nameDays.ts): one short, funny line
@@ -2416,7 +2416,7 @@ async function generateNameDayNote(x: { groupName: string; saint: string; celebr
     }), x.timezone) + (x.noFilter ? `\n\n${u.noFilterBlock(true)}` : ""),
     input: [{ role: "user", content: "Write the name-day message for the group now." }],
   });
-  return cleanUpAnswer(res.output_text || "no answer");
+  return u.groupAnswer(cleanUpAnswer(res.output_text || "no answer"));
 }
 
 // Did the group react badly to Gepetel's unprompted post? Small classifier run only
@@ -3345,6 +3345,9 @@ async function groupReplyBehindWall(
         if (!m.toolFunctions[name as keyof typeof m.toolFunctions]) {
           throw new Error(`Function not implemented: ${name}`);
         }
+        // His own poll: a "(via @Name)" the model put in the title isn't the
+        // platform's credit, and would make the poll read as relayed (GEP-296).
+        if (name === "create_poll" && args.question) args.question = u.stripCredit(String(args.question));
         result = await m.toolFunctions[name as keyof typeof m.toolFunctions](args);
         if (name === "create_poll") {
           const opts = Array.isArray(args.options) ? args.options : [];
@@ -3487,7 +3490,7 @@ async function generateDailyLimitMessage(language: string, timezone: string = "U
     instructions: withNow(p.loadPrompt("daily-limit", { language }), timezone),
     input: [{ role: "user", content: `${sample.length ? `The group's last lines, for the language only — do not answer them:\n${sample.map(s => `> ${s}`).join("\n")}\n\n` : ""}Tell the group you've hit your daily limit.` }],
   });
-  return { answer: cleanUpAnswer(res.output_text || ""), responseId: res.id };
+  return { answer: u.stripCredit(cleanUpAnswer(res.output_text || "")), responseId: res.id };
 }
 
 // Exhaustively extract everything from an image. This text becomes the ONLY

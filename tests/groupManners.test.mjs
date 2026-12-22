@@ -203,8 +203,8 @@ test("a group asked to phone a business is pointed to the private chat, or told 
 // GEP-270: only the sender's own words call him by name, never the message
 // they quote. These run the same two steps handleIncomingMessage and
 // processIncomingMessage do: quotesHim on the reply's own text, then addressing.
-function decide({ ownText, quotedFrom = null, isGroup = true }) {
-  const repliedToBot = quotedFrom ? u.quotesHim(quotedFrom, ownText) : false;
+function decide({ ownText, quotedFrom = null, quotedText = "hello all", isGroup = true }) {
+  const repliedToBot = quotedFrom ? u.quotesHim(quotedFrom, ownText, quotedText) : false;
   return { repliedToBot, ...u.addressing({ isGroup, ownText, repliedToBot }) };
 }
 
@@ -242,4 +242,29 @@ test("GEP-270: tagging someone else under his line is neither a call nor a reply
 test("GEP-270: a 1:1 chat is always addressed to him; a forwarded text's own words still count", () => {
   assert.equal(decide({ ownText: "😂😂", quotedFrom: "Gepetel", isGroup: false }).mentioned, true);
   assert.equal(decide({ ownText: "Gepetel, ce zici de asta?" }).byName, true);
+});
+
+// GEP-296: a post he passed on for a member is that member's, not his.
+const RELAYED = [
+  "Days off, please.\n\n— via @Dan",
+  "Days off, please.\n\n— via @dan marin (office), HR",   // as archived: any full name
+  "Days off, please. - via @Dan Pop",
+  "Days off, please. (via @Dan)",
+  "Days off, please.\n\n— via @40700000000",
+  "Days off, please.\n\n— via @Member-a1b",
+  "[poll] Lunch? (via @Dan) — options: Pizza, Sushi",
+];
+
+test("GEP-296: quoting a post he relayed is not a call; his name in the reply still is", () => {
+  for (const quotedText of RELAYED) {
+    const plain = decide({ ownText: "please enter your days off for December", quotedFrom: "Gepetel", quotedText });
+    assert.deepEqual(plain, { repliedToBot: false, byName: false, mentioned: false }, quotedText);
+    assert.equal(decide({ ownText: "@gepetel you seem undecided", quotedFrom: "Gepetel", quotedText }).mentioned, true, quotedText);
+  }
+});
+
+test("GEP-296: quoting a line of his own still wakes him", () => {
+  for (const quotedText of ["Done, 3 PM.", "Directions - via Google Maps", "Two rooms left (via Booking)", "Mail it — via @Dan — by Friday", "[poll] Lunch? — options: Pizza, Sushi"]) {
+    assert.equal(decide({ ownText: "and tomorrow?", quotedFrom: "Gepetel", quotedText }).mentioned, true, quotedText);
+  }
 });

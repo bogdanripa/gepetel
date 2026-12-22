@@ -2632,6 +2632,12 @@ test("normalizePhone fixes what can be fixed and asks about what cannot", () => 
 });
 
 describe("answersHisQuestion", () => {
+  test("a question in a post he only relayed is its author's (GEP-296)", () => {
+    const R2 = (his) => [{ from: "Dan", text: "hi" }, { from: "Gepetel", text: his }, { from: "Dan", text: "by Friday" }];
+    assert.equal(u.answersHisQuestion(R2("When are you off?"), "Dan"), true);
+    assert.equal(u.answersHisQuestion(R2("When are you off?\n\n— via @Dan"), "Dan"), false);
+    assert.equal(u.answersHisQuestion(R2("[poll] Lunch? (via @Dan) — options: Pizza, Sushi"), "Dan"), false);
+  });
   const R = (...l) => l.map(([from, text]) => ({ from, text }));
   test("his question, then the same person answers", () => {
     assert.equal(u.answersHisQuestion(R(["Razvan", "Amintește-mi azi la 11 ceva"], ["Gepetel", "Ce să-ți amintesc la 11:00?"], ["Razvan", "Sa mă duc la piata"]), "Razvan"), true);
@@ -2848,5 +2854,32 @@ describe("postKey (GEP-135 duplicate posts)", () => {
   });
   test("the window is ten minutes", () => {
     assert.equal(u.DUPLICATE_POST_WINDOW_MS, 10 * 60 * 1000);
+  });
+});
+
+describe("stripCredit (GEP-296)", () => {
+  test("a trailing credit goes, in every form", () => {
+    for (const credit of [
+      "\n\n— via @Dan", " — via @Dan", " – via @Dan", " - via @Dan", "—via @Dan", " -- via @Dan", " - VIA @Dan Pop.", " (via @Dan)", " (Via @Dan Pop)!",
+      "\n— via @dan pop", "\n- via @40700000000", " - via @+40 700 000 000", " — via @Member-a1b", " — via @J.R. Smith", " — via @Ana-Maria de Vries",
+      " — via @דן לוי", " — via @Dan 🚀", "\n_— via @Dan_", " — via @Dan \n", "\n— via @Dan\n— via @Ana", " (via @Dan) — via @Dan",
+    ]) assert.equal(u.stripCredit("Days off, please." + credit), "Days off, please.", JSON.stringify(credit));
+    assert.equal(u.stripCredit("— via @Dan"), "");
+  });
+  test("anything else stays, byte for byte", () => {
+    for (const text of [
+      "Directions - via Google Maps", "Two rooms left (via Booking)", "Sent — via @Dan — this morning ", "(via @Dan) the list is ready",
+      "I got it - via @Dan at the office", "It came - via @Dan, who has the keys", "  hello  \n", "Ask @Dan", "", "no answer", "Go via @Dan",
+    ]) assert.equal(u.stripCredit(text), text, JSON.stringify(text));
+  });
+  test("an answer that was only a credit is no answer", () => {
+    assert.equal(u.groupAnswer("— via @Dan"), "no answer");
+    assert.equal(u.groupAnswer(""), "no answer");
+    assert.equal(u.groupAnswer("👍 — via @Dan"), "👍");
+  });
+  test("a long run of near-misses is still quick", () => {
+    const t0 = Date.now();
+    u.stripCredit(" ".repeat(20000) + "- via @" + "a ".repeat(5000) + "- via @a.a.".repeat(2000) + ",x" + ".".repeat(20000) + "x");
+    assert.ok(Date.now() - t0 < 1500, `${Date.now() - t0} ms`);
   });
 });

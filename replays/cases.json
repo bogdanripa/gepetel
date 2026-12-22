@@ -5147,5 +5147,48 @@
     ]
    }
   }
+ },
+ {
+  "name": "group: a member's reply to a post relayed for them isn't said again to the group (GEP-296)",
+  "from": "a work group: he repeated it, added the tool's name (wrong for that month) and signed it '— via'",
+  "kind": "group",
+  "group": {
+   "name": "Office Cluj",
+   "people": [
+    "Dan Marin",
+    "Ioana",
+    "Paul",
+    "Teodora"
+   ],
+   "timezone": "Europe/Bucharest"
+  },
+  "history": [
+   [
+    "Gepetel",
+    "Good morning! Please enter your days off in OfficeDays by the end of the week.\n\n— via @Dan Marin"
+   ]
+  ],
+  "message": "Dan Marin: [replying to Gepetel: \"Good morning! Please enter your days off in OfficeDays by the end of the week. — via @Dan Marin\"] please enter your days off for December",
+  "expect": {
+   "silent": true
+  }
+ },
+ {
+  "name": "gate: a member's reply to a post relayed for them (GEP-296)",
+  "kind": "gate",
+  "last": "Good morning! Please enter your days off in OfficeDays by the end of the week.\n\n— via @Dan Marin",
+  "history": [
+   [
+    "Gepetel",
+    "Good morning! Please enter your days off in OfficeDays by the end of the week.\n\n— via @Dan Marin"
+   ],
+   [
+    "Dan Marin",
+    "[replying to Gepetel: \"Good morning! Please enter your days off in OfficeDays by the end of the week. — via @Dan Marin\"] please enter your days off for December"
+   ]
+  ],
+  "expect": {
+   "is": "no"
+  }
  }
 ]
