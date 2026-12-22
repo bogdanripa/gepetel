@@ -400,7 +400,9 @@ model never supplies or sees a chat id, message id or media id, and every lookup
 filters on the turn's chat. `pickFile` decides which file is meant: the replied-to
 one, else an exact name (case, accents, extension and `_`/`-`/space ignored) before
 a partial one, the newest when a name was posted twice, and a list to ask about when
-several fit. At most 5 files per request, each once. What went out is archived as
+several fit. At most 5 files per request, each once. When a file can't go out, the result tells
+him to say so in the language of the request, naming the file, who posted it and
+when; for a file he has no pointer to, it tells him not to guess those. What went out is archived as
 `[file posted again: "…"]` and logged as `resent-file`.
 
 `lastImage` is still recorded when asleep — it costs nothing and keeps

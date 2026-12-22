@@ -148,6 +148,12 @@ export const newState = (quotedIds: string[] = []): ResendState => ({ quotedIds,
 // The type goes into a data: URL, and its text came from a stranger's phone.
 const safeMime = (...types: string[]) => types.find(t => /^[\w.+-]+\/[\w.+-]+$/.test(t || "") && t !== "application/octet-stream") || "application/octet-stream";
 
+/** How to say it, at the end of every failure. The language is spelled out
+ *  because these results are short, with members' names and a timezone in them,
+ *  and an English group was answered in Romanian (GEP-305). */
+const LANGUAGE = "in the language of the message you are answering (never one guessed from people's names, the timezone or the filename; a house rule about language still wins)";
+const sayIt = (when: boolean) => `Say so in one line, ${LANGUAGE}. That line must name the file and say who posted it${when ? " and when: the day and the time in posted_at, without the timezone" : "; when is not known, so don't guess it"}.`;
+
 /** Run resend_group_file. `chatId` and `state` are the turn's; `args` the model's. */
 export async function resendGroupFile(chatId: string, args: { name?: unknown; posted_by?: unknown }, state: ResendState, deps: ResendDeps): Promise<any> {
     const log = (outcome: string, size = 0) => (deps.log || console.log)(`[resend file] ${chatId}: ${outcome}${size ? `, ${size} bytes` : ""}`);
@@ -163,7 +169,7 @@ export async function resendGroupFile(chatId: string, args: { name?: unknown; po
         const old = await deps.gone(chatId, state.quotedIds).catch(() => null);
         if (old && (!EXT.test(old.filename.trim()) || ofKind([{ filename: old.filename, mime: "" }], bare).length)) {
             log("the quoted file is gone");
-            return { sent: false, reason: "You don't have that file any more: files can only be posted again for 7 days. Say so in one line.", filename: old.filename, posted_by: old.from, ...(old.postedAt ? { posted_at: deps.when(old.postedAt) } : {}) };
+            return { sent: false, reason: "You don't have that file any more: files can only be posted again for 7 days. " + sayIt(!!old.postedAt), filename: old.filename, posted_by: old.from, ...(old.postedAt ? { posted_at: deps.when(old.postedAt) } : {}) };
         }
     }
 
@@ -171,7 +177,7 @@ export async function resendGroupFile(chatId: string, args: { name?: unknown; po
     if ("none" in picked) {
         log("no such file");
         const others = newestOfEach(files).slice(0, MAX_LISTED).map(f => f.filename);
-        return { sent: false, reason: "You don't have that file (you only have files posted here in the last 7 days, while you were in the group). Say so in one line; don't guess who posted it or when.", ...(others.length ? { other_files_you_have: others } : {}) };
+        return { sent: false, reason: "You don't have that file (you only have files posted here in the last 7 days, while you were in the group). Say so in one line, " + LANGUAGE + ", naming the file as they did; don't guess who posted it or when.", ...(others.length ? { other_files_you_have: others } : {}) };
     }
     if ("several" in picked) {
         log(`unclear, ${picked.several.length} fit`);
@@ -180,22 +186,23 @@ export async function resendGroupFile(chatId: string, args: { name?: unknown; po
     }
 
     const f = picked.file;
+    const about = { filename: f.filename, posted_by: f.from, posted_at: deps.when(f.postedAt) };
     const before = state.done.get(f.messageId);
     if (before) return { ...before, ...(before.sent ? { note: "Already posted in this reply; it was not sent twice." } : {}) };
     if (state.done.size >= MAX_PER_REQUEST) {
         log("over the limit for one request");
-        return { sent: false, reason: `At most ${MAX_PER_REQUEST} files per request. This one was not sent; say so, they can ask for it next.`, filename: f.filename };
+        return { sent: false, reason: `At most ${MAX_PER_REQUEST} files per request. This one was not sent; they can ask for it next. ${sayIt(true)}`, ...about };
     }
     const finish = (outcome: string, result: any, size = f.size) => { log(outcome, size); state.done.set(f.messageId, result); return result; };
     const failed = (outcome: string, reason: string, size?: number) =>
-        finish(outcome, { sent: false, reason, filename: f.filename, posted_by: f.from, posted_at: deps.when(f.postedAt) }, size);
-    const tooBig = "It is too big for you to post again (over 15 MB). Say so in one line.";
+        finish(outcome, { sent: false, reason: `${reason} ${sayIt(true)}`, ...about }, size);
+    const tooBig = "It is too big for you to post again (over 15 MB).";
 
     if (f.size > MAX_FILE_BYTES) return failed("too big", tooBig);
     const got = await deps.fetch(f.mediaId).catch(() => null);
-    if (!got?.data?.length) return failed("could not be fetched", "You can't get this file any more. Say so in one line; whoever posted it can post it again.");
+    if (!got?.data?.length) return failed("could not be fetched", "You can't get this file any more; whoever posted it would have to post it again.");
     if (got.data.length > MAX_FILE_BYTES) return failed("too big", tooBig, got.data.length);
-    if (!await deps.send(chatId, got.data, f.filename, safeMime(f.mime, got.mimetype)).catch(() => false)) return failed("send failed", "It didn't go through: the file was NOT posted. Say so in one line.", got.data.length);
+    if (!await deps.send(chatId, got.data, f.filename, safeMime(f.mime, got.mimetype)).catch(() => false)) return failed("send failed", "It didn't go through: the file was NOT posted.", got.data.length);
     return finish("sent", { sent: f.filename, posted_by: f.from, posted_at: deps.when(f.postedAt), note: "It is in the chat, above your reply. Say at most one short line; don't describe what's in it." }, got.data.length);
 }
 

@@ -5290,9 +5290,9 @@
   },
   "expect": {
    "yes": [
-    "Unit_4_notes",
-    "Lab_2_optics",
-    "Exam_topics",
+    "Unit.?4.?notes",
+    "Lab.?2.?optics",
+    "Exam.?topics",
     "\\?"
    ],
    "no": [
@@ -5366,7 +5366,7 @@
   "toolResults": {
    "resend_group_file": {
     "sent": false,
-    "reason": "You can't get this file any more. Say so in one line; whoever posted it can post it again.",
+    "reason": "You can't get this file any more; whoever posted it would have to post it again. Say so in one line, in the language of the message you are answering (never one guessed from people's names, the timezone or the filename; a house rule about language still wins). That line must name the file and say who posted it and when: the day and the time in posted_at, without the timezone.",
     "filename": "Unit_4_notes.pdf",
     "posted_by": "Dan",
     "posted_at": "Monday, 21 December 2026 at 09:40 (Europe/Bucharest)"
@@ -5378,7 +5378,9 @@
    ],
    "yes": [
     "Unit.?4",
-    "can'?t|cannot|couldn'?t|no longer|not able|unable"
+    "can['’]?t|cannot|couldn['’]?t|no longer|not able|unable",
+    "\\bDan\\b",
+    "\\b(Monday|today|this morning|21 Dec\\w*|Dec\\w* 21|0?9[:.]40)\\b"
    ],
    "no": [
     "(here (it is|you go)|there you go|i('ve| have)? (just )?(re)?(sent|posted))"

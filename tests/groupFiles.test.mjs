@@ -2,6 +2,7 @@
 // when it can't go out. The database half is in groupFilesDb.test.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { pickFile, resendGroupFile, newState, MAX_FILE_BYTES } from "../dist/groupFiles.js";
 
 const T0 = Date.parse("2026-12-21T04:10:00Z");
@@ -108,6 +109,15 @@ test("whose file", () => {
 });
 
 // ── the tool ──
+/** Every failure that knows the file: its language, name, sender, and the date when there is one. */
+const asksForAll = (out, when = true) => {
+  assert.match(out.reason, /in the language of the message you are answering/);
+  assert.match(out.reason, /must name the file and say who posted it/);
+  if (when) assert.match(out.reason, /the day and the time in posted_at/);
+  else assert.match(out.reason, /when is not known, so don't guess/);
+  assert.ok(out.filename && out.posted_by);
+  assert.equal("posted_at" in out, when);
+};
 const G = "120363297297297297@g.us";
 function rig(files, o = {}) {
   const sent = [], fetched = [], logs = [];
@@ -144,6 +154,7 @@ for (const [what, o, size, reason, sends] of [
   const out = await resendGroupFile(G, {}, newState(), r.deps);
   assert.equal(out.sent, false);
   assert.match(out.reason, reason);
+  asksForAll(out);
   assert.deepEqual([out.filename, out.posted_by, out.posted_at], ["Exp_2.pdf", "Aaron", f.postedAt.toISOString()]);
   assert.equal(r.sent.length, sends);
   if (size > MAX_FILE_BYTES) assert.equal(r.fetched.length, 0, "not fetched for nothing");
@@ -167,6 +178,8 @@ test("one request: each file once, at most 5 files", async () => {
   const sixth = await resendGroupFile(G, { name: "Doc 6" }, state, r.deps);
   assert.equal(sixth.sent, false);
   assert.match(sixth.reason, /At most 5/);
+  assert.equal(sixth.filename, "Doc 6.pdf");
+  asksForAll(sixth);
   assert.equal(r.sent.length, 5);
 });
 
@@ -174,7 +187,10 @@ test("no pointer: he doesn't have it, and names nobody", async () => {
   const out = await resendGroupFile(G, { name: "Thesis" }, newState(), rig([file("A.pdf")]).deps);
   assert.equal(out.sent, false);
   assert.match(out.reason, /don't have that file/);
-  assert.ok(!("posted_by" in out));
+  assert.match(out.reason, /in the language of the message you are answering/);
+  assert.match(out.reason, /don't guess who posted it or when/);
+  assert.ok(!/must name|say who posted/.test(out.reason));
+  assert.ok(!("posted_by" in out) && !("posted_at" in out));
 });
 
 test("replying to a file past its week never brings back another one", async () => {
@@ -182,7 +198,16 @@ test("replying to a file past its week never brings back another one", async () 
   const out = await resendGroupFile(G, {}, newState(["old-message"]), r.deps);
   assert.equal(out.sent, false);
   assert.equal(out.filename, "Old.pdf");
+  asksForAll(out, false);
   assert.equal(r.sent.length, 0);
+  const dated = rig([file("A.pdf")], { gone: { filename: "Old.pdf", from: "Dan", postedAt: new Date(T0) } });
+  asksForAll(await resendGroupFile(G, {}, newState(["old-message"]), dated.deps));
+});
+
+test("the live replay of a file that can't be fetched is given what the code really answers", async () => {
+  const c = JSON.parse(fs.readFileSync(new URL("../replays/cases.json", import.meta.url), "utf8")).find(c => c.name.includes("be fetched any more"));
+  const canned = c.toolResults.resend_group_file, r = rig([file("Unit_4_notes.pdf", { from: "Dan" })], { fetch: () => null });
+  assert.deepEqual(await resendGroupFile(G, {}, newState(), { ...r.deps, when: () => canned.posted_at }), canned);
 });
 
 test("a stranger's mime type can't shape the data: URL", async () => {
