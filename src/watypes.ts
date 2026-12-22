@@ -36,6 +36,7 @@ export type WaIncomingMessage = {
     fromName: string;
     chatName: string;        // group subject when the provider tells us, else ""
     text: string;            // plain body; "" when the message is media
+    sentAt?: Date;           // when it was sent, by WhatsApp's clock, if the provider says
     image?: { link: string; caption?: string };
     gif?: { link: string; caption?: string };     // also covers inbound video
     voice?: { link: string };                     // voice note or audio file

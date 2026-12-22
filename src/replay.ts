@@ -166,6 +166,7 @@ const CANNED: Record<string, any> = {
     only_reply_when_asked: { ok: true, tell_the_group: "you may now say, in one short line, that you'll only speak when asked — the code enforces it" },
     join_group: { ok: true, joined: true, group: "Schi 2027", tell_them: "one short line: you are in \"Schi 2027\" now and are saying hello there. Nothing about how it works." },
     leave_group: { ok: true, left: true, tell_the_group: "nothing — you have left and already said goodbye; your whole answer is: no answer" },
+    resend_group_file: { sent: "Unit_4_notes.pdf", posted_by: "Dan", posted_at: "Monday, 21 December 2026 at 09:40 (Europe/Bucharest)", note: "It is in the chat, above your reply. Say at most one short line; don't describe what's in it." },
     create_poll: { ok: true, poll_id: "p1", note: "The poll has been posted to the group." },
     set_reminder: { set: true, reminder_id: "r2" },
     cancel_my_reminder: { deleted: true },

@@ -1,0 +1,172 @@
+// Posting a file from this group again (GEP-297).
+//
+// A group's documents are never kept, only a pointer to each (mongo.ts,
+// GroupFile): the gateway can still serve the bytes for a week. Asked for one,
+// Gepetel finds it here, fetches it and posts it back into the same chat.
+//
+// Two rules hold whatever the model asks for:
+//   - the chat and the quoted message ids come from the turn. Nothing in the
+//     model's arguments can point at another chat, and a media id is never in
+//     anything it is given back;
+//   - `sent` is only ever the name of a file the gateway took.
+//
+// Finding the file is a pure function; all I/O is injected, so both are tested
+// without a socket or a database (tests/groupFiles.test.mjs).
+
+export type GroupFilePointer = {
+    messageId: string; mediaId: string; filename: string; mime: string; size: number; from: string; postedAt: Date;
+};
+export type Asked = { name?: string; postedBy?: string };
+export type Picked = { file: GroupFilePointer } | { several: GroupFilePointer[] } | { none: true };
+
+/** What the gateway hands over at most (wagateway.fetchDocument). */
+export const MAX_FILE_BYTES = 15_000_000;
+/** Files one request may bring back, and names listed when it isn't clear which. */
+export const MAX_PER_REQUEST = 5, MAX_LISTED = 5;
+
+// ── Which file ──────────────────────────────────────────────────────────────
+
+/** Case, accents, invisible marks, and spaces versus "_" or "-" don't count. */
+const norm = (s: string) => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]|\p{Cf}/gu, "").toLowerCase().replace(/[\s_\-\u2010-\u2015]+/g, " ").trim();
+// An extension has a letter in it: "Lab 3.1" is not a "Lab 3" of type "1".
+const EXT = /\.(?=\w*[a-z])(\w{1,5})$/i;
+const stem = (s: string) => norm(String(s || "").trim().replace(EXT, ""));
+const extOf = (f: GroupFilePointer) => (EXT.exec(f.filename.trim())?.[1] || (/pdf/i.test(f.mime) ? "pdf" : "")).toLowerCase();
+const squeeze = (s: string) => s.replace(/ /g, "");
+const words = (s: string) => norm(s.replace(/\./g, " ")).split(" ").filter(Boolean);
+
+/** `part` inside `text`, never cutting a number in two ("Lab 1" is not in
+ *  "Lab 10"), and for one or two characters only as a word of its own. */
+function contains(text: string, part: string): boolean {
+    if (!part) return false;
+    for (let at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + 1)) {
+        const before = text[at - 1] || " ", after = text[at + part.length] || " ";
+        if (/\d/.test(part[0]) && /\d/.test(before)) continue;
+        if (/\d/.test(part[part.length - 1]) && /\d/.test(after)) continue;
+        if (part.length < 3 && /[\p{L}\p{N}]/u.test(before + after)) continue;
+        return true;
+    }
+    return false;
+}
+
+// "the PDF" names a kind of file, not a file.
+const GENERIC = new Set(["the", "a", "file", "files", "document", "doc", "attachment", "fisier", "fisierul", "documentul"]);
+const KINDS = new Set(["pdf", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "txt", "zip", "rar", "epub", "apk"]);
+
+/** The newest of each filename, newest first. */
+function newestOfEach(files: GroupFilePointer[]): GroupFilePointer[] {
+    const seen = new Set<string>();
+    return files.filter(f => { const k = f.filename.trim().toLowerCase(); return seen.has(k) ? false : (seen.add(k), true); });
+}
+const settle = (files: GroupFilePointer[]): Picked => {
+    const each = newestOfEach(files);
+    return !each.length ? { none: true } : each.length === 1 ? { file: each[0] } : { several: each };
+};
+
+/**
+ * Which of this group's files is meant. `quotedIds` are the messages the
+ * request replied to: a file among them is the one meant, unless the name asked
+ * for is plainly another's. An exact name beats a partial one.
+ */
+export function pickFile(files: GroupFilePointer[], asked: Asked, quotedIds: string[] = []): Picked {
+    let pool = [...files].sort((a, b) => b.postedAt.getTime() - a.postedAt.getTime());
+    const quoted = (list: GroupFilePointer[]) => list.filter(f => quotedIds.includes(f.messageId));
+    // The replied-to file itself, not the newest one that shares its name.
+    const choose = (list: GroupFilePointer[]) => settle(quoted(list).length ? quoted(list) : list);
+
+    const by = norm(asked.postedBy || "").replace(/^@/, "");
+    if (by) pool = pool.filter(f => contains(norm(f.from), by) || contains(by, norm(f.from)));
+
+    const name = String(asked.name || "").trim(), full = norm(name), base = stem(name);
+    if (!full) return choose(pool);
+    const first = (tests: ((f: GroupFilePointer) => boolean)[]) => tests.map(t => pool.filter(t)).find(hits => hits.length);
+
+    const exact = first([
+        f => f.filename.trim().toLowerCase() === name.toLowerCase(),
+        f => norm(f.filename) === full,
+        f => stem(f.filename) === full,
+        f => stem(f.filename) === base,
+        f => squeeze(stem(f.filename)) === squeeze(base),
+    ]);
+    if (exact) return choose(exact);
+
+    const said = words(name), kinds = said.filter(w => KINDS.has(w));
+    if (said.every(w => GENERIC.has(w) || KINDS.has(w))) return choose(kinds.length ? pool.filter(f => kinds.includes(extOf(f))) : pool);
+
+    const partial = first([
+        f => contains(stem(f.filename), base),
+        f => { const its = words(f.filename).join(" "); return said.every(w => GENERIC.has(w) || contains(its, w)); },
+    ]);
+    return partial ? choose(partial) : { none: true };
+}
+
+// ── Sending it ──────────────────────────────────────────────────────────────
+
+export type ResendDeps = {
+    /** This chat's pointers, newest first. */
+    files(chatId: string): Promise<GroupFilePointer[]>;
+    /** A file one of these messages of THIS chat posted, that has no pointer any more. */
+    gone(chatId: string, messageIds: string[]): Promise<{ filename: string; from: string; postedAt: Date | null } | null>;
+    fetch(mediaId: string): Promise<{ data: Buffer; mimetype: string } | null>;
+    /** Post it in the chat and remember that it went out. True only when it did. */
+    send(chatId: string, data: Buffer, filename: string, mime: string): Promise<boolean>;
+    /** A date in the group's local time. */
+    when(d: Date): string;
+    log?: (line: string) => void;
+};
+/** What one turn carries between calls: the ids it quoted, and what each file came to. */
+export type ResendState = { quotedIds: string[]; done: Map<string, any> };
+export const newState = (quotedIds: string[] = []): ResendState => ({ quotedIds, done: new Map() });
+
+// The type goes into a data: URL, and its text came from a stranger's phone.
+const safeMime = (...types: string[]) => types.find(t => /^[\w.+-]+\/[\w.+-]+$/.test(t || "") && t !== "application/octet-stream") || "application/octet-stream";
+
+/** Run resend_group_file. `chatId` and `state` are the turn's; `args` the model's. */
+export async function resendGroupFile(chatId: string, args: { name?: unknown; posted_by?: unknown }, state: ResendState, deps: ResendDeps): Promise<any> {
+    const log = (outcome: string, size = 0) => (deps.log || console.log)(`[resend file] ${chatId}: ${outcome}${size ? `, ${size} bytes` : ""}`);
+    const asked = { name: String(args?.name ?? ""), postedBy: String(args?.posted_by ?? "") };
+    const files = await deps.files(chatId);
+
+    // They replied to a file that is past its week. Without a name of its own
+    // the request means that file — never the one other file still around.
+    if (!asked.name.trim() && state.quotedIds.length && !files.some(f => state.quotedIds.includes(f.messageId))) {
+        const old = await deps.gone(chatId, state.quotedIds).catch(() => null);
+        if (old) {
+            log("the quoted file is gone");
+            return { sent: false, reason: "You don't have that file any more: files can only be posted again for 7 days. Say so in one line.", filename: old.filename, posted_by: old.from, ...(old.postedAt ? { posted_at: deps.when(old.postedAt) } : {}) };
+        }
+    }
+
+    const picked = pickFile(files, asked, state.quotedIds);
+    if ("none" in picked) {
+        log("no such file");
+        const others = newestOfEach(files).slice(0, MAX_LISTED).map(f => f.filename);
+        return { sent: false, reason: "You don't have that file (you only have files posted here in the last 7 days, while you were in the group). Say so in one line; don't guess who posted it or when.", ...(others.length ? { other_files_you_have: others } : {}) };
+    }
+    if ("several" in picked) {
+        log(`unclear, ${picked.several.length} fit`);
+        const more = picked.several.length - MAX_LISTED;
+        return { sent: false, which: picked.several.slice(0, MAX_LISTED).map(f => f.filename), ...(more > 0 ? { and_more: more } : {}), note: "Nothing was sent. If the conversation makes clear which one is meant, call again with that filename; if they asked for all of these, call once for each. Otherwise ask which one, listing these filenames." };
+    }
+
+    const f = picked.file;
+    const before = state.done.get(f.messageId);
+    if (before) return { ...before, ...(before.sent ? { note: "Already posted in this reply; it was not sent twice." } : {}) };
+    if (state.done.size >= MAX_PER_REQUEST) {
+        log("over the limit for one request");
+        return { sent: false, reason: `At most ${MAX_PER_REQUEST} files per request. This one was not sent; say so, they can ask for it next.`, filename: f.filename };
+    }
+    const finish = (outcome: string, result: any, size = f.size) => { log(outcome, size); state.done.set(f.messageId, result); return result; };
+    const failed = (outcome: string, reason: string, size?: number) =>
+        finish(outcome, { sent: false, reason, filename: f.filename, posted_by: f.from, posted_at: deps.when(f.postedAt) }, size);
+    const tooBig = "It is too big for you to post again (over 15 MB). Say so in one line.";
+
+    if (f.size > MAX_FILE_BYTES) return failed("too big", tooBig);
+    const got = await deps.fetch(f.mediaId).catch(() => null);
+    if (!got?.data?.length) return failed("could not be fetched", "You can't get this file any more. Say so in one line; whoever posted it can post it again.");
+    if (got.data.length > MAX_FILE_BYTES) return failed("too big", tooBig, got.data.length);
+    if (!await deps.send(chatId, got.data, f.filename, safeMime(f.mime, got.mimetype)).catch(() => false)) return failed("send failed", "It didn't go through: the file was NOT posted. Say so in one line.", got.data.length);
+    return finish("sent", { sent: f.filename, posted_by: f.from, posted_at: deps.when(f.postedAt), note: "It is in the chat, above your reply. Say at most one short line; don't describe what's in it." }, got.data.length);
+}
+
+export default { pickFile, resendGroupFile, newState, MAX_FILE_BYTES, MAX_PER_REQUEST, MAX_LISTED };

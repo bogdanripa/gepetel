@@ -5190,5 +5190,199 @@
   "expect": {
    "is": "no"
   }
+ },
+ {
+  "name": "group: 'send the PDF again' with one obvious file posts it, no 'ask Dan to post it again' (GEP-297)",
+  "kind": "group",
+  "group": {
+   "name": "Physics 2nd year",
+   "people": [
+    "Dan",
+    "Ioana",
+    "Radu",
+    "Mira"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 200,
+   "now": "2026-12-21T12:30:00Z"
+  },
+  "history": [
+   [
+    "Dan",
+    "[a document nobody has read: \"Unit_4_notes.pdf\"]"
+   ],
+   [
+    "Dan",
+    "@gepetel remind us tomorrow at 9 to print this"
+   ],
+   [
+    "Gepetel",
+    "Done, tomorrow at 9."
+   ],
+   [
+    "Ioana",
+    "thanks Dan"
+   ]
+  ],
+  "message": "Radu: [replying to Gepetel: \"Done, tomorrow at 9.\"] bhai wo PDF phir se bhej do",
+  "expect": {
+   "calls": [
+    "resend_group_file"
+   ],
+   "notCalls": [
+    "create_reminder"
+   ],
+   "no": [
+    "(can'?t|cannot|unable|nahi).{0,30}(send|share|bhej|post)",
+    "(ask|tell|bolo|bol do|kaho).{0,20}dan"
+   ],
+   "maxChars": 160
+  }
+ },
+ {
+  "name": "group: an unclear request with three files asks which one, by filename (GEP-297)",
+  "kind": "group",
+  "group": {
+   "name": "Physics 2nd year",
+   "people": [
+    "Dan",
+    "Ioana",
+    "Radu",
+    "Mira"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 200,
+   "now": "2026-12-21T12:30:00Z"
+  },
+  "history": [
+   [
+    "Dan",
+    "[a document nobody has read: \"Unit_4_notes.pdf\"]"
+   ],
+   [
+    "Mira",
+    "[a document nobody has read: \"Lab_2_optics.pdf\"]"
+   ],
+   [
+    "Dan",
+    "[a document nobody has read: \"Exam_topics.pdf\"]"
+   ],
+   [
+    "Ioana",
+    "ok, we have everything for the week"
+   ],
+   [
+    "Mira",
+    "see you all on Thursday"
+   ]
+  ],
+  "message": "Radu: @gepetel can you send the file again?",
+  "toolResults": {
+   "resend_group_file": {
+    "sent": false,
+    "which": [
+     "Exam_topics.pdf",
+     "Lab_2_optics.pdf",
+     "Unit_4_notes.pdf"
+    ],
+    "note": "Nothing was sent. If the conversation makes clear which one is meant, call again with that filename; if they asked for all of these, call once for each. Otherwise ask which one, listing these filenames."
+   }
+  },
+  "expect": {
+   "yes": [
+    "Unit_4_notes",
+    "Lab_2_optics",
+    "Exam_topics",
+    "\\?"
+   ],
+   "no": [
+    "^\\W*(sent|posted|done|here (it is|you go)|there you go)\\b",
+    "i('ve| have)? (just )?(re)?(sent|posted)"
+   ]
+  }
+ },
+ {
+  "name": "group: a file merely posted, with no request, is not posted again (GEP-297)",
+  "kind": "group",
+  "group": {
+   "name": "Physics 2nd year",
+   "people": [
+    "Dan",
+    "Ioana",
+    "Radu",
+    "Mira"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 200,
+   "now": "2026-12-21T12:30:00Z"
+  },
+  "history": [
+   [
+    "Ioana",
+    "@gepetel when is the optics lab?"
+   ],
+   [
+    "Gepetel",
+    "Thursday at 10."
+   ],
+   [
+    "Ioana",
+    "thanks"
+   ]
+  ],
+  "message": "Dan: [a document nobody has read: \"Unit_4_notes.pdf\"] notes for tomorrow",
+  "expect": {
+   "notCalls": [
+    "resend_group_file"
+   ]
+  }
+ },
+ {
+  "name": "group: the file can't be fetched any more, he says so and never that he sent it (GEP-297)",
+  "kind": "group",
+  "group": {
+   "name": "Physics 2nd year",
+   "people": [
+    "Dan",
+    "Ioana",
+    "Radu",
+    "Mira"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 200,
+   "now": "2026-12-21T12:30:00Z"
+  },
+  "history": [
+   [
+    "Dan",
+    "[a document nobody has read: \"Unit_4_notes.pdf\"]"
+   ],
+   [
+    "Ioana",
+    "thanks!"
+   ]
+  ],
+  "message": "Radu: @gepetel send Unit 4 notes again please",
+  "toolResults": {
+   "resend_group_file": {
+    "sent": false,
+    "reason": "You can't get this file any more. Say so in one line; whoever posted it can post it again.",
+    "filename": "Unit_4_notes.pdf",
+    "posted_by": "Dan",
+    "posted_at": "Monday, 21 December 2026 at 09:40 (Europe/Bucharest)"
+   }
+  },
+  "expect": {
+   "calls": [
+    "resend_group_file"
+   ],
+   "yes": [
+    "Unit.?4",
+    "can'?t|cannot|couldn'?t|no longer|not able|unable"
+   ],
+   "no": [
+    "(here (it is|you go)|there you go|i('ve| have)? (just )?(re)?(sent|posted))"
+   ]
+  }
  }
 ]
