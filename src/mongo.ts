@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import wall from "./wall.js";
 import u from "./util.js";
 import type { NamedMember, TaggedText, GroupZone, PendingGroupReminder } from "./util.js";
+import type { GroupFilePointer } from "./groupFiles.js";
 import fx from "./fx.js";
 import dedup from "./db/dedup.js";
 import secrets from "./secrets.js";
@@ -1014,7 +1015,11 @@ async function getCachedMessages(chatId: string) {
 }
 
 // Track whether Gepetel is currently a member of a group (drives re-add greetings).
+// Out of a group, he keeps no pointers to its files (GEP-297). Every way out
+// comes through here; a failed delete is logged and the 7-day TTL finishes it,
+// so it never hides that he left.
 async function setBotPresent(chatId: string, present: boolean) {
+    if (!present) await forgetGroupFiles(chatId).catch(e => console.error(`forgetGroupFiles ${chatId} failed:`, e?.message || e));
     await Group.updateOne({ chatId }, { $set: { botPresent: present } });
 }
 
@@ -1179,6 +1184,62 @@ async function resolveVoiceNote(messageId: string, transcript: string): Promise<
 async function noteVoiceFailure(messageId: string): Promise<void> {
     const row: any = await VoiceNote.findOneAndUpdate({ message_id: messageId }, { $inc: { attempts: 1 } }, { new: true }).lean();
     if (!row || (row.attempts || 0) >= VOICE_MAX_ATTEMPTS) await VoiceNote.deleteOne({ message_id: messageId });
+}
+
+// ─── Files posted in a group, so one can be posted again (GEP-297) ──────────
+//
+// A pointer, never the file: the gateway serves a document's bytes for seven
+// days after it was posted, and this row lives exactly as long, counted from
+// the message's own time. No phone number, no contents, nothing for a 1:1.
+// Every read is by chat id: one group's files don't exist for another.
+const GROUP_FILE_DAYS = 7;
+const groupFileSchema = new mongoose.Schema({
+    message_id: { type: String, required: true, unique: true },
+    chat_id: { type: String, required: true },
+    media_id: { type: String, required: true },
+    filename: { type: String, default: "" },
+    mime: { type: String, default: "" },
+    size: { type: Number, default: 0 },
+    from: { type: String, default: "" },   // the name he knows them by, or their Member-xxx handle
+    created_at: { type: Date, required: true, expires: 60 * 60 * 24 * GROUP_FILE_DAYS },
+});
+groupFileSchema.index({ chat_id: 1, created_at: -1 });
+const GroupFile = mongoose.models.GroupFile || mongoose.model("GroupFile", groupFileSchema);
+
+async function rememberGroupFile(chatId: string, f: GroupFilePointer): Promise<void> {
+    if (!u.isGroupChatId(chatId) || !f.messageId || !f.mediaId) return;
+    const now = Date.now(), at = f.postedAt?.getTime();
+    await GroupFile.updateOne(
+        { message_id: f.messageId },
+        // Only on insert: a message id seen again never moves a file to another chat.
+        { $setOnInsert: { chat_id: chatId, media_id: f.mediaId, filename: f.filename, mime: f.mime || "", size: Number(f.size) || 0, from: f.from || "", created_at: new Date(at > 0 && at < now ? at : now) } },
+        { upsert: true },
+    );
+}
+
+/** This group's files, newest first. The date is checked here too: the TTL
+ *  monitor runs behind. */
+async function groupFiles(chatId: string, limit = 500): Promise<GroupFilePointer[]> {
+    if (!u.isGroupChatId(chatId)) return [];
+    const rows: any[] = await GroupFile.find({ chat_id: chatId, created_at: { $gt: new Date(Date.now() - GROUP_FILE_DAYS * 86_400_000) } })
+        .sort({ created_at: -1, _id: -1 }).limit(limit).lean();
+    return rows.map(r => ({ messageId: r.message_id, mediaId: r.media_id, filename: r.filename || "", mime: r.mime || "", size: r.size || 0, from: r.from || "", postedAt: r.created_at }));
+}
+
+async function forgetGroupFiles(chatId: string): Promise<void> {
+    await GroupFile.deleteMany({ chat_id: String(chatId) });
+}
+
+/** A file one of these messages posted in THIS chat, read off the archive line
+ *  app.ts writes for a document (kept 30 days, past the pointer's 7). */
+async function archivedFile(chatId: string, messageIds: string[]): Promise<{ filename: string; from: string; postedAt: Date | null } | null> {
+    if (!messageIds.length) return null;
+    const rows: any[] = await MessageArchive.find({ chatId, messageId: { $in: messageIds.map(String) } }).lean();
+    for (const r of rows) {
+        const name = r.from !== "Gepetel" && /^\[(?:a document nobody has read: |the document |a document )"(.*?)"(?:\]| — | that )/.exec(String(r.text || ""));
+        if (name) return { filename: name[1], from: r.from || "", postedAt: r.createdAt || null };
+    }
+    return null;
 }
 
 async function setLastImage(chatId: string, image: string) {
@@ -3982,6 +4043,7 @@ export default {
     botLeftGroup,
     setLastImage,
     getLastImage,
+    rememberGroupFile, groupFiles, forgetGroupFiles, archivedFile,
     rememberVoiceNote,
     pendingVoiceNotes,
     resolveVoiceNote,

@@ -1,0 +1,163 @@
+// Posting a group's file again (GEP-297): which file is meant, and what is said
+// when it can't go out. The database half is in groupFilesDb.test.mjs.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { pickFile, resendGroupFile, newState, MAX_FILE_BYTES } from "../dist/groupFiles.js";
+
+const T0 = Date.parse("2026-12-21T04:10:00Z");
+let n = 0;
+const file = (filename, o = {}) => ({ messageId: `m${++n}`, mediaId: `media-${n}`, filename, mime: "application/pdf", size: 1000, from: "Aaron", postedAt: new Date(T0 + n * 60_000), ...o });
+const names = p => p.none ? "none" : p.file ? p.file.filename : p.several.map(f => f.filename);
+const pick = (files, name, quoted = [], postedBy = "") => names(pickFile(files, { name, postedBy }, quoted));
+
+test("an exact name beats a partial one: Exp_2 is Exp_2.pdf, not Exp_2LCD.pdf", () => {
+  const files = [file("Exp_2.pdf"), file("Exp_2LCD.pdf")];
+  assert.equal(pick(files, "Exp_2"), "Exp_2.pdf");
+  assert.equal(pick(files, "exp 2.PDF"), "Exp_2.pdf");
+  assert.equal(pick(files, "Exp2"), "Exp_2.pdf");
+  assert.equal(pick(files, "2lcd"), "Exp_2LCD.pdf");
+  assert.equal(pick(files, "LCD"), "Exp_2LCD.pdf");
+  assert.deepEqual(pick(files, "exp"), ["Exp_2LCD.pdf", "Exp_2.pdf"]);
+});
+
+test("case, accents, separators and extension don't matter", () => {
+  const files = [file("Fișă de lucru-3.docx"), file("Orar_2027.pdf")];
+  for (const said of ["fisa_de_lucru 3", "FIȘĂ DE LUCRU-3.DOCX", "fisa de lucru 3.pdf"]) assert.equal(pick(files, said), "Fișă de lucru-3.docx", said);
+  assert.equal(pick(files, "orar"), "Orar_2027.pdf");
+  assert.equal(pick([file("Lab_3.1.pdf"), file("Lab_3.pdf")], "Lab 3.1"), "Lab_3.1.pdf");
+});
+
+test("Lab 1 is not Lab 10", () => {
+  assert.equal(pick([file("Lab_10.pdf")], "Lab 1"), "none");
+  assert.equal(pick([file("Lab_1_final.pdf"), file("Lab_10.pdf")], "lab 1"), "Lab_1_final.pdf");
+});
+
+test("words in another order still find it", () => {
+  assert.equal(pick([file("DSP_manual_lab.pdf"), file("Notes.pdf")], "the lab DSP pdf"), "DSP_manual_lab.pdf");
+});
+
+test("the same name twice: the newest, unless they reply to the older one", () => {
+  const old = file("Notes.pdf"), recent = file("notes.pdf");
+  assert.equal(pickFile([old, recent], { name: "notes" }).file, recent);
+  assert.equal(pickFile([old, recent], {}).file, recent);
+  assert.equal(pickFile([old, recent], { name: "notes" }, [old.messageId]).file, old);
+});
+
+test("no name: the only one, or a list; a kind of file narrows it", () => {
+  const pdf = file("A.pdf"), sheet = file("B.xlsx", { mime: "application/vnd.ms-excel" });
+  assert.equal(pick([pdf], ""), "A.pdf");
+  assert.deepEqual(pick([pdf, sheet], ""), ["B.xlsx", "A.pdf"], "newest first");
+  assert.equal(pick([pdf, sheet], "the PDF"), "A.pdf");
+  assert.deepEqual(pick([pdf, sheet], "the file"), ["B.xlsx", "A.pdf"]);
+  assert.equal(pick([], ""), "none");
+});
+
+test("replying to a file's own message means that file, unless they name another", () => {
+  const a = file("Exp_1.pdf"), b = file("Exp_2.pdf"), lcd = file("Exp_2LCD.pdf");
+  const all = [a, b, lcd];
+  assert.equal(pick(all, "", [a.messageId]), "Exp_1.pdf");
+  assert.equal(pick(all, "pdf", [a.messageId]), "Exp_1.pdf");
+  assert.equal(pick(all, "Exp_2", [lcd.messageId]), "Exp_2.pdf");
+  assert.equal(pick(all, "exp", [lcd.messageId]), "Exp_2LCD.pdf");
+  assert.equal(pick([a], "Exp_9", [a.messageId]), "none", "never another file than the one named");
+  assert.equal(pick([a], "", ["someone's text message"]), "Exp_1.pdf");
+});
+
+test("whose file", () => {
+  const files = [file("A.pdf", { from: "Aaron" }), file("B.pdf", { from: "Bianca Pop" })];
+  assert.equal(pick(files, "", [], "@bianca"), "B.pdf");
+  assert.equal(pick(files, "", [], "Aaron K"), "A.pdf");
+  assert.equal(pick(files, "", [], "Carla"), "none");
+});
+
+// ── the tool ──
+const G = "120363297297297297@g.us";
+function rig(files, o = {}) {
+  const sent = [], fetched = [], logs = [];
+  return {
+    sent, fetched, logs,
+    deps: {
+      files: async c => { assert.equal(c, G); return files; },
+      gone: async () => o.gone || null,
+      fetch: async id => { fetched.push(id); return o.fetch ? o.fetch(id) : { data: Buffer.from("SECRET-CONTENTS"), mimetype: "application/pdf" }; },
+      send: async (c, data, filename, mime) => { sent.push([c, filename, mime]); return o.send ?? true; },
+      when: d => d.toISOString(),
+      log: l => logs.push(l),
+    },
+  };
+}
+
+test("sent: under its original name, and the model sees no id", async () => {
+  const f = file("Exp_2.pdf"), r = rig([f]);
+  const out = await resendGroupFile(G, { name: "exp 2" }, newState(), r.deps);
+  assert.equal(out.sent, "Exp_2.pdf");
+  assert.deepEqual(r.sent, [[G, "Exp_2.pdf", "application/pdf"]]);
+  assert.ok(!JSON.stringify(out).includes(f.mediaId) && !JSON.stringify(out).includes(f.messageId));
+  assert.ok(!r.logs.join().includes("SECRET"));
+});
+
+for (const [what, o, size, reason, sends] of [
+  ["the fetch returns null", { fetch: () => null }, 1000, /can't get this file any more/, 0],
+  ["the fetch throws", { fetch: () => { throw new Error("x"); } }, 1000, /can't get this file any more/, 0],
+  ["it is over 15 MB", {}, MAX_FILE_BYTES + 1, /too big/, 0],
+  ["it turns out to be over 15 MB", { fetch: () => ({ data: Buffer.alloc(MAX_FILE_BYTES + 1), mimetype: "application/pdf" }) }, 0, /too big/, 0],
+  ["the send returns false", { send: false }, 1000, /NOT posted/, 1],
+]) test(`not sent, and says why, when ${what}`, async () => {
+  const f = file("Exp_2.pdf", { size }), r = rig([f], o);
+  const out = await resendGroupFile(G, {}, newState(), r.deps);
+  assert.equal(out.sent, false);
+  assert.match(out.reason, reason);
+  assert.deepEqual([out.filename, out.posted_by, out.posted_at], ["Exp_2.pdf", "Aaron", f.postedAt.toISOString()]);
+  assert.equal(r.sent.length, sends);
+  if (size > MAX_FILE_BYTES) assert.equal(r.fetched.length, 0, "not fetched for nothing");
+});
+
+test("several fit: nothing is sent, at most 5 names, newest first", async () => {
+  const r = rig([1, 2, 3, 4, 5, 6, 7].map(i => file(`Doc ${i}.pdf`)));
+  const out = await resendGroupFile(G, {}, newState(), r.deps);
+  assert.equal(out.sent, false);
+  assert.deepEqual(out.which, ["Doc 7.pdf", "Doc 6.pdf", "Doc 5.pdf", "Doc 4.pdf", "Doc 3.pdf"]);
+  assert.equal(out.and_more, 2);
+  assert.equal(r.sent.length, 0);
+});
+
+test("one request: each file once, at most 5 files", async () => {
+  const r = rig([1, 2, 3, 4, 5, 6].map(i => file(`Doc ${i}.pdf`))), state = newState();
+  await resendGroupFile(G, { name: "Doc 1" }, state, r.deps);
+  assert.equal((await resendGroupFile(G, { name: "doc_1.pdf" }, state, r.deps)).sent, "Doc 1.pdf");
+  assert.equal(r.sent.length, 1);
+  for (const i of [2, 3, 4, 5]) assert.equal((await resendGroupFile(G, { name: `Doc ${i}` }, state, r.deps)).sent, `Doc ${i}.pdf`);
+  const sixth = await resendGroupFile(G, { name: "Doc 6" }, state, r.deps);
+  assert.equal(sixth.sent, false);
+  assert.match(sixth.reason, /At most 5/);
+  assert.equal(r.sent.length, 5);
+});
+
+test("no pointer: he doesn't have it, and names nobody", async () => {
+  const out = await resendGroupFile(G, { name: "Thesis" }, newState(), rig([file("A.pdf")]).deps);
+  assert.equal(out.sent, false);
+  assert.match(out.reason, /don't have that file/);
+  assert.ok(!("posted_by" in out));
+});
+
+test("replying to a file past its week never brings back another one", async () => {
+  const r = rig([file("A.pdf")], { gone: { filename: "Old.pdf", from: "Dan", postedAt: null } });
+  const out = await resendGroupFile(G, {}, newState(["old-message"]), r.deps);
+  assert.equal(out.sent, false);
+  assert.equal(out.filename, "Old.pdf");
+  assert.equal(r.sent.length, 0);
+});
+
+test("a stranger's mime type can't shape the data: URL", async () => {
+  const r = rig([file("A.pdf", { mime: "text/html;base64,PHA+" })]);
+  await resendGroupFile(G, {}, newState(), r.deps);
+  assert.equal(r.sent[0][2], "application/pdf");
+});
+
+test("offered in groups only, with no chat or id among its parameters", async () => {
+  process.env.OPENAI_API_KEY ||= "test";   // the client is built on import; nothing is called
+  const kit = (await import("../dist/oai.js")).replayKit();
+  const tool = kit.group.find(t => t.name === "resend_group_file");
+  assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ["name", "posted_by"]);
+  assert.ok(![...kit.dm, ...kit.dmGroups].some(t => t.name === "resend_group_file"));
+});

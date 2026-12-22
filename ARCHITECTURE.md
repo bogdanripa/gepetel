@@ -385,10 +385,23 @@ feeds `isAwakeFor` like an image caption does, so tagging him alongside a file
 works. Unlike the other media types this reads the same asleep or awake — there is
 no download to skip.
 
-`mediaId` is stored against the message for a future "read it" feature: exchange
-it at `GET /<MEDIA_ID>` for a URL, then download that with the bearer token. Both
-calls need auth (unlike image links, which are deliberately unauthenticated so
-they can be handed to a model), and the pointer is TTL'd to **about seven days**.
+**A group's files can be posted again** (`src/groupFiles.ts`, GEP-297). For every
+document posted in a group, awake or asleep, a pointer is stored in `groupfiles`:
+chat id, message id, `mediaId`, filename, mime type, size, the sender's name (or
+`Member-xxx` handle, never the number) and the message's own time. Never the bytes,
+and nothing for a 1:1. A TTL index removes it **7 days** after the file was posted,
+which is how long the gateway can serve it (`GET /documents/<MEDIA_ID>`, with the
+bearer token, at most 15 MB); `setBotPresent(chatId, false)` removes a group's
+pointers when he leaves or is removed.
+
+`resend_group_file({ name?, posted_by? })` is a group-only tool. The chat id and the
+ids of the messages being replied to (`turn.quotedIds`) come from the webhook; the
+model never supplies or sees a chat id, message id or media id, and every lookup
+filters on the turn's chat. `pickFile` decides which file is meant: the replied-to
+one, else an exact name (case, accents, extension and `_`/`-`/space ignored) before
+a partial one, the newest when a name was posted twice, and a list to ask about when
+several fit. At most 5 files per request, each once. What went out is archived as
+`[file posted again: "…"]` and logged as `resent-file`.
 
 `lastImage` is still recorded when asleep — it costs nothing and keeps
 "edit that picture" working if the group tags him right afterwards.

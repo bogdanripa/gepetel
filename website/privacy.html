@@ -66,7 +66,7 @@
     <span style="font-family: 'Caveat', cursive; font-size: 26px; color: #CC6B4E; transform: rotate(-1.5deg); display: inline-block;">the plain-language version</span>
     <h1 style="font-family: 'Bricolage Grotesque', sans-serif; font-weight: 800; font-size: clamp(36px, 6vw, 56px); letter-spacing: -0.03em; line-height: 1.0; margin: 6px 0 8px;">Privacy, without the fog.</h1>
     <p style="font-size: 18px; opacity: 0.82; margin: 0 0 14px; max-width: 38em;">Gepetel is a group member, so it sees group messages — that's how any member works. Here's exactly what that means, what's kept, and for how long. No dark patterns, no 40 pages of legalese.</p>
-    <p style="font-size: 14px; opacity: 0.55; margin: 0 0 36px;">Last updated November 2026</p>
+    <p style="font-size: 14px; opacity: 0.55; margin: 0 0 36px;">Last updated December 2026</p>
 
     <div style="display: flex; flex-direction: column; gap: 26px;">
 
@@ -81,6 +81,7 @@
           <li><strong>Group basics</strong> — the group name and its participants (names and phone numbers), so it knows who's in the room.</li>
           <li><strong>Recent unread messages</strong> — cached only briefly to keep context, then cleared once processed.</li>
           <li><strong>Recent chat history</strong> — the last messages of each chat, both sides, so a reply follows the conversation. Deleted automatically after 30 days.</li>
+          <li><strong>A note of files posted in a group</strong> — the file's name, type and size, who posted it (the name, not the phone number) and when, and a reference for fetching it, so it can post the file in that same group again when someone asks. Not the file itself. Deleted automatically after 7 days, or as soon as Gepetel leaves the group.</li>
           <li><strong>Things you ask it to keep</strong> — reminders, tasks, polls, and the occasional fact or decision you tell it to remember. You can ask it to delete these anytime.</li>
           <li><strong>Connections you set up</strong> — when you connect a service like Trello to a group, the login token that service gives Gepetel. It's stored encrypted, opened only for the moment a request to that service is made, used only in that group, and deleted the moment anyone in the group disconnects the service.</li>
           <li><strong>An activity log</strong> — a short record of what it did or chose not to do, which <strong>auto-deletes after 14 days</strong>.</li>

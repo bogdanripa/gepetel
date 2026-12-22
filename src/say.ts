@@ -112,6 +112,16 @@ export async function showAndRemember(chatId: string, image: string, caption = "
     return !!sent;
 }
 
+// A file posted in a group again (groupFiles.ts), remembered as a line saying
+// which one went out — only when it did.
+export async function fileAndRemember(chatId: string, data: Buffer, filename: string, mime: string): Promise<boolean> {
+    const sent = await wa.sendWhatsAppDocument(chatId, data.toString("base64"), filename, mime);
+    if (!sent) return false;
+    try { await m.archiveSent(chatId, true, `[file posted again: "${filename}"]`); } catch (e) { /* non-critical */ }
+    try { await m.confirmBotPresent(chatId, "group file sent"); } catch (e) { console.error("confirmBotPresent failed:", e); }
+    return true;
+}
+
 // A private line to Gepetel's creator (CREATOR_PHONE), kept in that chat's
 // window like any other thing he said there.
 export async function tellCreator(text: string): Promise<boolean> {
@@ -120,4 +130,4 @@ export async function tellCreator(text: string): Promise<boolean> {
     return await sayAndRemember(`${to}@s.whatsapp.net`, text);
 }
 
-export default { sayAndRemember, sayAndArchive, showAndRemember, tellCreator };
+export default { sayAndRemember, sayAndArchive, showAndRemember, fileAndRemember, tellCreator };

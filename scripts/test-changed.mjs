@@ -45,6 +45,7 @@ const MAP = [
     [/^src\/(mongo|util|say|whapi|goals|reminderList|pulse|attention|creditsOutage|creditsBacklog|prompts|llmUsage|telegram)\.ts$/, ["server", "db"]],
     [/^src\/usermcp\/store\.ts$/, ["server", "db"]],
     [/^src\/appleStore\.ts$/, ["server", "db"]],
+    [/^src\/(groupFiles|app|oai|turn|wagateway)\.ts$/, ["server", "db"]],   // groupFilesDb runs the whole app
     [/^src\/(llmUsage|usageReport|wall)\.ts$/, ["server", "db"]],
     [/^src\/device\/signin\.ts$/, ["server", "devicejobs", "device", "db"]],
     [/^tests\/(testDb\.test|helpers\/testDb)\.mjs$/, ["server", "db"]],   // the guard: unit-tested, and in every DB suite

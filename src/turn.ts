@@ -30,6 +30,10 @@ export type Turn = {
     mergedAddressed: boolean[];
     /** True once something addressed at Gepetel was folded in. */
     sawMention: boolean;
+    /** The messages this turn's requests replied to, by id: the one being
+     *  answered and any folded in. From the webhook, never from the model
+     *  (resend_group_file, GEP-297). */
+    quotedIds: string[];
     closed: boolean;
     /** Told each step as the reply runs (steps.ts) — set by a phone call only. */
     onStep?: (s: import("./steps.js").Step) => void;
@@ -121,7 +125,7 @@ export async function settled(chatId: string, maxMs = SETTLE_MAX_MS): Promise<vo
 export function beginTurn(chatId: string): Turn {
     // A previous turn left open by a crash would swallow messages for ever.
     // Starting a new one always wins; the stale entry is simply replaced.
-    const turn: Turn = { chatId, pending: [], pendingAddressed: [], merged: [], mergedAddressed: [], sawMention: false, closed: false };
+    const turn: Turn = { chatId, pending: [], pendingAddressed: [], merged: [], mergedAddressed: [], sawMention: false, quotedIds: [], closed: false };
     live.set(chatId, turn);
     admitted(chatId);    // the next message for this chat may come in now: it joins this turn
     delivered(chatId);   // an older delivery left hanging never blocks this one
@@ -139,7 +143,7 @@ export function beginTurn(chatId: string): Turn {
  * composed. False means there is nothing in flight (or it just finished), and
  * the caller should handle the message normally.
  */
-export function offerToTurn(chatId: string, line: string, isMention = false): boolean {
+export function offerToTurn(chatId: string, line: string, isMention = false, quotedId = ""): boolean {
     const turn = live.get(chatId);
     if (!turn || turn.closed || !String(line || "").trim()) return false;
     turn.pending.push(line);
@@ -147,6 +151,7 @@ export function offerToTurn(chatId: string, line: string, isMention = false): bo
     turn.merged.push(line);
     turn.mergedAddressed.push(!!isMention);
     if (isMention) turn.sawMention = true;
+    if (quotedId) turn.quotedIds.push(quotedId);
     return true;
 }
 

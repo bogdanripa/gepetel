@@ -330,7 +330,7 @@ async function processIncoming(chatId: string, text: string, author: string, gro
     //
     // Only what the model has not already seen: the archive it reads from was
     // written before this line arrived.
-    if (turns.offerToTurn(chatId, `${author}: ${text}`, mentioned)) {
+    if (turns.offerToTurn(chatId, `${author}: ${text}`, mentioned, quotedId)) {
         console.log(`Message from ${author} folded into the reply already being written for ${chatId}.`);
         // He is plainly awake for it — it is going into the answer — so the read
         // receipt is honest here.
@@ -515,7 +515,7 @@ async function processIncoming(chatId: string, text: string, author: string, gro
     // if, meanwhile, another reply started for this chat, this joins it.
     if (!isGroupMessage) {
         await turns.settled(chatId);
-        if (turns.offerToTurn(chatId, `${author}: ${text}`, mentioned)) {
+        if (turns.offerToTurn(chatId, `${author}: ${text}`, mentioned, quotedId)) {
             console.log(`Message from ${author} folded into the reply already being written for ${chatId}.`);
             await m.logInteraction({ chatId, groupName, isGroup: false, author, incoming, action: "folded-into-reply", reply: "" });
             return;
@@ -528,6 +528,7 @@ async function processIncoming(chatId: string, text: string, author: string, gro
     // From here until the answer is in hand, this chat has a live turn: anything
     // that arrives joins this reply rather than starting another.
     const turn = turns.beginTurn(chatId);
+    if (quotedId) turn.quotedIds.push(quotedId);
     // Requests this chat made of him while the balance was empty (GEP-272):
     // this reply takes them and answers them too, so no separate catch-up
     // turn runs here. Only when a reply really is being written — a group
@@ -660,7 +661,7 @@ async function processIncoming(chatId: string, text: string, author: string, gro
             try { await m.archiveSent(chatId, true, `[reacted ${emoji} to ${author || "their"} message]`); } catch (e) { /* non-critical */ }
         } else {
             // Not the same emoji as in the last thing he said (util.dropRepeatedEmoji).
-            const hisLast = [...history].reverse().find(h => h.from === "Gepetel" && !/^\[(reacted|poll|generated image|edited image)\b/.test(h.text))?.text || "";
+            const hisLast = [...history].reverse().find(h => h.from === "Gepetel" && !/^\[(reacted|poll|generated image|edited image|file posted again)\b/.test(h.text))?.text || "";
             reply.answer = u.dropRepeatedEmoji(reply.answer, hisLast);
             await sayAndRemember(chatId, reply.answer);
         }
@@ -789,6 +790,8 @@ async function handleGroupEvents(groups: WaGroupEvent[]): Promise<boolean> {
                 // roster without him: remember it so the next add greets again
                 // and nothing scheduled is posted there.
                 if (existing) await m.setBotPresent(chatId, false);
+                // No row to mark, but there may be pointers to its files (GEP-297).
+                else await m.forgetGroupFiles(chatId).catch(e => console.error(`forgetGroupFiles ${chatId} failed:`, e?.message || e));
                 console.log(`Gepetel is no longer a member of ${chatId}.`);
                 continue;
             case "inconclusive":
@@ -1053,6 +1056,15 @@ async function handleIncoming(message: WaIncomingMessage) {
     const author = realName(message.fromName)
         || realName(await m.getPersonName(message.from).catch(() => null))
         || u.anonymousHandle(message.from);
+
+    // A pointer to a file posted in a group, awake or asleep, so it can be
+    // posted again when someone asks (GEP-297). Never the file, and nothing for
+    // a 1:1; here because it is stored under the name worked out just above.
+    if (message.document && u.isGroupChatId(chatId)) {
+        const d = message.document;
+        try { await m.rememberGroupFile(chatId, { messageId: message.id, mediaId: d.mediaId, filename: d.filename || "un fișier", mime: d.mimeType || "", size: Number(d.size) || 0, from: author, postedAt: message.sentAt || new Date() }); }
+        catch (e: any) { console.error("rememberGroupFile failed:", e?.message || e); }
+    }
 
     // Normalise before anything stores or reads this: the bot's own tag becomes
     // "@gepetel", and everyone else's resolved number becomes their name. Doing it
