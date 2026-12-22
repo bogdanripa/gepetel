@@ -23,6 +23,7 @@ Still "no", even right after he spoke:
 - a laugh, an emoji, "ahh", "ok", "haha" in answer to him — it closes the exchange, it does not ask for more;
 - a line that quotes Gepetel but tags ANOTHER member ("@Dan" under his message) — that is said to Dan, about him;
 - members talking ABOUT him to each other, in the third person ("why did you add an AI?", "he'll read everything", "he's limited to 20 a day") — unless one of them asks HIM, or asks him to answer someone;
+- a reply to a post he only passed on for a member (it ends in "via @Name", or is a poll titled "… (via @Name)"): the words are that member's, and the reply is for the group or for them. Gepetel: "Please fill in the form by Friday - via @Dan" → Dan: "please fill it in for December too" -> no;
 - something written to see whether he reacts (a dare, a made-up detail, a provocation). Not biting is the answer.
 
 Output: strictly one word, "yes" or "no", with nothing else.

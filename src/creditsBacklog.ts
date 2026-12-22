@@ -25,7 +25,7 @@
 // mocked generator.
 import mongoose from "mongoose";
 import prompts from "./prompts.js";
-import { isOutOfCredits } from "./util.js";
+import { groupAnswer, isOutOfCredits } from "./util.js";
 
 export const MAX_ITEMS = 3;
 export const MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -311,11 +311,13 @@ export async function catchUpTurn(chatId: string, isGroup: boolean, items: Item[
         await deps.log(chatId, isGroup, "left-group", "", items);
         return "dropped";
     }
-    if (isStale(r.answer)) {
+    // No "— via @Name" of the model's own in a group (GEP-296).
+    const answer = isGroup ? groupAnswer(r.answer) : r.answer;
+    if (isStale(answer)) {
         await deps.log(chatId, isGroup, "silent:catch-up-stale", "", items);
         return "stale";
     }
-    const sent = await sendTied(chatId, isGroup, r.answer, items, deps);
+    const sent = await sendTied(chatId, isGroup, answer, items, deps);
     await deps.log(chatId, isGroup, "catch-up-after-credits", sent, items);
     return "replied";
 }

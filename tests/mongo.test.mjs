@@ -939,6 +939,38 @@ describe("scheduled tasks — attribution", { skip }, () => {
     assert.equal(d.sent.polls[0].question, "Lunch? (via @Andrei)");
   });
 
+  // GEP-296: the archived line is how a reply quoting the post is recognised.
+  beforeEach(async () => { if (!skip) await db.collection("messagearchives").deleteMany({ chatId: SGID }); });
+  const archivedLine = async () => (await db.collection("messagearchives").findOne({ chatId: SGID, from: "Gepetel" }))?.text;
+
+  test("the archived poll carries the credit it was sent with, and reads as relayed", async () => {
+    await m.createScheduledTask(pollTask({ created_by_name: "Bogdan" }), { requesterChatId: MEMBER });
+    await fire(spyDeps(), DUE);
+    assert.equal(await archivedLine(), "[poll] Lunch? (via @Bogdan) — options: Pizza, Sushi");
+    assert.equal(u.isRelayedPost(await archivedLine()), true);
+  });
+
+  test("a generated text the model signed goes out with the platform's credit only", async () => {
+    await m.createScheduledTask(
+      { chat_id: SGID, kind: "generated", payload: { instruction: "o gluma" }, hour_local: 9, days_of_week: [3], created_by_name: "Bogdan" },
+      { requesterChatId: MEMBER });
+    const d = spyDeps();
+    d.generate = async () => "O glumă.\n\n— via @Ana";
+    await fire(d, DUE);
+    assert.equal(d.sent.messages[0].message, "O glumă.\n\n— via @Bogdan");
+    assert.equal(u.isRelayedPost(await archivedLine()), true);
+  });
+
+  test("a generated text that is only a credit posts nothing", async () => {
+    await m.createScheduledTask(
+      { chat_id: SGID, kind: "generated", payload: { instruction: "o gluma" }, hour_local: 9, days_of_week: [3], created_by_name: "Bogdan" },
+      { requesterChatId: MEMBER });
+    const d = spyDeps();
+    d.generate = async () => "— via @Bogdan";
+    assert.equal((await fire(d, DUE)).fired, 0);
+    assert.equal(d.sent.messages.length, 0);
+  });
+
   test("an unattributable task still sends, just without a credit", async () => {
     await m.createScheduledTask(pollTask(), { admin: true });   // no requester at all
     const d = spyDeps();

@@ -474,8 +474,10 @@ async function processIncoming(chatId: string, text: string, author: string, gro
                     (await m.groupZoneOf(chatId)).timezone,
                     lately.filter(x => x.from !== "Gepetel").slice(-6).map(x => x.text),
                 );
-                await sayAndRemember(chatId, limitMsg.answer);
-                await m.markGroupReplied(chatId, limitMsg.answer);
+                if (limitMsg.answer) {
+                    await sayAndRemember(chatId, limitMsg.answer);
+                    await m.markGroupReplied(chatId, limitMsg.answer);
+                }
                 await m.logInteraction({ chatId, groupName, isGroup: true, author, incoming, action: "silent:daily-limit", reply: limitMsg.answer });
             } else {
                 await m.logInteraction({ chatId, groupName, isGroup: true, author, incoming, action: "silent:daily-limit", reply: "" });
@@ -641,6 +643,9 @@ async function processIncoming(chatId: string, text: string, author: string, gro
         turns.delivered(chatId);
         return;
     }
+    // A "— via @Name" the model wrote itself goes before anything reads the
+    // answer, so what is sent, archived, counted and logged is one text (GEP-296).
+    if (isGroupMessage) reply.answer = u.groupAnswer(reply.answer);
     // In groups Gepetel may still decide there's nothing to add; in a 1:1 he always replies.
     if (isGroupMessage && reply.answer.toLowerCase().includes("no answer")) {
         console.log("No reply generated.");
@@ -820,8 +825,11 @@ async function handleGroupEvents(groups: WaGroupEvent[]): Promise<boolean> {
             }
 
             const reply = await oai.generateGroupGreeting(resolvedName, language, u.groupZone({ participants: participantIds, location: existing?.location }).timezone);
-            await sayAndRemember(chatId, reply.answer);
-            await m.markGroupReplied(chatId, reply.answer);
+            // Empty when the model wrote nothing but a credit (GEP-296).
+            if (reply.answer) {
+                await sayAndRemember(chatId, reply.answer);
+                await m.markGroupReplied(chatId, reply.answer);
+            }
             await m.setBotPresent(chatId, true);
             await m.logInteraction({ chatId, groupName: resolvedName, isGroup: true, author: "", incoming: "(added to group)", action: "greeting", reply: reply.answer });
             return true;
@@ -1092,8 +1100,9 @@ async function handleIncoming(message: WaIncomingMessage) {
             const quoted = await m.getArchivedMessage(message.quoted.id);
             // Quoting him is addressing him — unless the line under the quote
             // tags somebody else ("@Dan": said ABOUT him, TO Dan) or is
-            // only a laugh, which closes an exchange rather than continuing it.
-            repliedToBot = u.quotesHim(quoted?.from, text);
+            // only a laugh, which closes an exchange rather than continuing it —
+            // or the line is a post he only relayed for a member (GEP-296).
+            repliedToBot = u.quotesHim(quoted?.from, text, quoted?.text);
             text = u.formatQuotedContext(quoted, text);
             loggedAs = `↩️ ${loggedAs || text}`;
         } catch (e) { console.error("resolving a quoted message failed:", e); }
@@ -1728,8 +1737,10 @@ const applyPaymentExtension: express.RequestHandler = async (req, res) => {
             console.log(`Payment for ${groupId}: he is no longer in the group — no announcement there.`);
         } else {
             const groupMsg = await oai.generatePaymentGroupMessage(memberName, newLimit, language, timezone);
-            await sayAndRemember(groupId, groupMsg.answer);
-            await m.recordGroupAnnouncement(groupId, groupMsg.answer);
+            if (groupMsg.answer) {
+                await sayAndRemember(groupId, groupMsg.answer);
+                await m.recordGroupAnnouncement(groupId, groupMsg.answer);
+            }
             await m.logInteraction({ chatId: groupId, groupName, isGroup: true, author: "", incoming: "(payment callback)", action: "replied", reply: groupMsg.answer });
         }
 

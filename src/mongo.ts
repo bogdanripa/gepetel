@@ -2530,7 +2530,9 @@ async function deleteScheduledTask(taskId: string, ctx: TaskContext) {
 // instead of being baffled by a group discussing a poll he has no record of.
 function describeSentForContext(kind: string, payload: any, sentText: string): string {
     if (kind === "poll") {
-        return `[poll] ${payload.question} — options: ${(payload.options || []).join(", ")}`;
+        // The title as it was sent, credit included: that is how a reply quoting
+        // it is known to be under a relayed post (util.isRelayedPost, GEP-296).
+        return `[poll] ${sentText} — options: ${(payload.options || []).join(", ")}`;
     }
     return sentText;
 }
@@ -2659,7 +2661,8 @@ async function deliverScheduledTask(t: any, deps: ScheduledTaskDeps, opts: { req
         // through the injected generator.
         const text = t.kind === "text"
             ? String(t.payload.text || "")
-            : (deps.generate ? await deps.generate(t, group) : null);
+            // A credit the model signed with itself goes: ours is added below.
+            : (deps.generate ? u.stripCredit(await deps.generate(t, group) || "") : null);
         if (!text || !text.trim()) {
             // Nothing worth sending (e.g. no news found today). Not an error.
             return { sent: false, reason: "nothing-to-send" };

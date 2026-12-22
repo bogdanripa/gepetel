@@ -1190,8 +1190,12 @@ export function onlyALaugh(ownText: string): boolean {
 // guards that were meant to hold there. `ownText` is the message as sent
 // (mentions normalised, a forwarded message's own text included), without
 // the quote.
-export function quotesHim(quotedFrom: string | null | undefined, ownText: string): boolean {
-    return quotedFrom === "Gepetel" && !addressedToSomeoneElse(ownText) && !onlyALaugh(ownText);
+//
+// `quotedText` is the archived line under the quote. A post he only relayed for
+// a member (isRelayedPost) is that member's: a reply under it is said to the
+// group, so it goes through the gate like any other line (GEP-296).
+export function quotesHim(quotedFrom: string | null | undefined, ownText: string, quotedText: string | null | undefined): boolean {
+    return quotedFrom === "Gepetel" && !isRelayedPost(quotedText) && !addressedToSomeoneElse(ownText) && !onlyALaugh(ownText);
 }
 export function addressing(o: { isGroup: boolean; ownText: string; repliedToBot: boolean }): { byName: boolean; mentioned: boolean } {
     const byName = isMentioned(normalizeMentions(o.ownText || ""));
@@ -1301,11 +1305,12 @@ export function groupStanding(g: { addedAt?: Date | string | null; dailyReplyCou
 // person he was answering, with nobody else in between: it is the answer. "Ce
 // să-ți amintesc la 11:00?" → "Sa mă duc la piata" was left unanswered when a
 // small model judged it (2026-11-08); no model is needed for that. `recent` is
-// the conversation oldest first, ending with the new message.
+// the conversation oldest first, ending with the new message. The question in a
+// post he relayed is its author's, not his (GEP-296).
 export function answersHisQuestion(recent: { from: string; text: string }[], author: string): boolean {
     if (recent.length < 3 || !author) return false;
     const [asker, his, now] = recent.slice(-3);
-    return now.from === author && his.from === "Gepetel" && asker.from === author && his.text.includes("?");
+    return now.from === author && his.from === "Gepetel" && asker.from === author && his.text.includes("?") && !isRelayedPost(his.text);
 }
 
 // How long "only when asked" lasts once he has committed to it. Configurable via
@@ -1776,6 +1781,54 @@ export function attributeToScheduler(kind: string, text: string, schedulerName?:
     const handle = `@${name.split(/\s+/)[0]}`;          // first name is enough in a group
     // A poll has only its title — there's nowhere else to put this.
     return kind === "poll" ? `${text} (via ${handle})` : `${text}\n\n— via ${handle}`;
+}
+
+// GEP-296: a "— via @Name" at the END of a message, however it was typed: any
+// dash (say.ts turns the long ones into "-"), or the poll's "(via @Name)". The @
+// is what makes it a credit: "- via Google Maps" and "(via Booking)" are content.
+// Not postKey's pattern, which takes the @ as optional on purpose.
+//
+// A name is up to four words. On a line of its own they can be anything; at the
+// end of a sentence the words after the first must look like a name, so "I got
+// it - via @Dan at the office" keeps its ending.
+const CREDIT_WORD = String.raw`(?:(?:\p{L}\.)+|[^\s@,;:!?…().]+(?:\.[^\s@,;:!?…().]+)*)`;
+const CREDIT_NAME_WORD = String.raw`(?:(?:de|van|von|der|bin|al|ben|del|di)(?=\s)|(?=[\p{Lu}\p{Lt}\p{Lo}\p{N}\p{S}])${CREDIT_WORD})`;
+const VIA = String.raw`(?:(?<=\s|^)[*_~]+)?[—–-]{1,2}\s*[Vv][Ii][Aa]\s+@${CREDIT_WORD}`;
+const TRAILING_CREDIT = new RegExp("(?:"
+    + String.raw`(?<=^|\n[ \t]*)${VIA}(?:[ \t]+${CREDIT_WORD}){0,3}`
+    + String.raw`|${VIA}(?:[ \t]+${CREDIT_NAME_WORD}){0,3}`
+    + String.raw`|\(\s*[Vv][Ii][Aa]\s+@${CREDIT_WORD}(?:[ \t]+${CREDIT_WORD}){0,3}\s*\)`
+    + String.raw`)[\s\p{P}~]*$`, "u");
+
+/** Does this text end with a relay credit? */
+export function endsWithCredit(text: string | null | undefined): boolean {
+    return TRAILING_CREDIT.test(String(text || ""));
+}
+
+// Is this archived line of his a post he passed on for somebody? As
+// attributeToScheduler wrote it (the archive may hold a full name of any shape
+// there), or a poll, whose options follow the credited title in the archive
+// (mongo.describeSentForContext).
+export function isRelayedPost(archived: string | null | undefined): boolean {
+    const t = String(archived || "");
+    return /\n\n— via @[^\n]+$/.test(t) || /^\[poll\] [\s\S]*\(via @\S+\) — options: /.test(t) || endsWithCredit(t);
+}
+
+// A credit the MODEL wrote, removed: it is the platform's mark on a post somebody
+// asked for, and a member's name under a line of his own says they asked for it
+// when they didn't. For group lines the model composes, never for a relayed
+// post's own credit. Text without one comes back untouched; "" when the credit
+// was all there was.
+export function stripCredit(text: string): string {
+    let t = String(text || "");
+    for (let m = TRAILING_CREDIT.exec(t); m; m = TRAILING_CREDIT.exec(t)) t = t.slice(0, m.index).trimEnd();
+    return t;
+}
+
+/** The model's answer to a group, ready for the "no answer" check: without a
+ *  credit it wrote, and `no answer` when nothing else was there. */
+export function groupAnswer(answer: string): string {
+    return stripCredit(answer) || "no answer";
 }
 
 // GEP-135: the same text posted twice into a group for the same person within
@@ -2823,7 +2876,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     splitBill, nextOccurrence, htmlToText, parseSince, timeAgo, formatQuotedContext, formatReaction,
     splitEvenly, computeBalances, settleUp, formatAmount, currencyForRegion, convertBook,
     localParts, isTaskDue, isTaskMissed, CATCHUP_HOURS, normalizeDaysOfWeek, normalizeDaysOfMonth, describeSchedule, weeksBetween, WORKDAYS,
-    TASK_KINDS, MAX_POLL_OPTIONS, validateTaskPayload, attributeToScheduler, postKey, DUPLICATE_POST_WINDOW_MS, isValidLocalDate, tagMembers, scrubHandles, scrubTagged, untaggedHandles, refreshedRoster,
+    TASK_KINDS, MAX_POLL_OPTIONS, validateTaskPayload, attributeToScheduler, endsWithCredit, isRelayedPost, stripCredit, groupAnswer, postKey, DUPLICATE_POST_WINDOW_MS, isValidLocalDate, tagMembers, scrubHandles, scrubTagged, untaggedHandles, refreshedRoster,
     parseJsonRpcResponse, mcpServerLabel, hostOf, normalizeHeaders, redactSecrets,
     resourceMetadataUrlFrom, protectedResourceMetadataUrls, authServerMetadataUrls, preRegisteredClient,
     connectorSetupMessage, connectorConnectedMessage, connectorFailedMessage, connectorRemovedMessage,
