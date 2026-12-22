@@ -31,7 +31,7 @@ const norm = (s: string) => String(s || "").normalize("NFKD").replace(/[\u0300-\
 // An extension has a letter in it: "Lab 3.1" is not a "Lab 3" of type "1".
 const EXT = /\.(?=\w*[a-z])(\w{1,5})$/i;
 const stem = (s: string) => norm(String(s || "").trim().replace(EXT, ""));
-const extOf = (f: GroupFilePointer) => (EXT.exec(f.filename.trim())?.[1] || (/pdf/i.test(f.mime) ? "pdf" : "")).toLowerCase();
+const extOf = (f: { filename: string; mime: string }) => (EXT.exec(f.filename.trim())?.[1] || (/pdf/i.test(f.mime) ? "pdf" : "")).toLowerCase();
 const squeeze = (s: string) => s.replace(/ /g, "");
 const words = (s: string) => norm(s.replace(/\./g, " ")).split(" ").filter(Boolean);
 
@@ -52,6 +52,33 @@ function contains(text: string, part: string): boolean {
 // "the PDF" names a kind of file, not a file.
 const GENERIC = new Set(["the", "a", "file", "files", "document", "doc", "attachment", "fisier", "fisierul", "documentul"]);
 const KINDS = new Set(["pdf", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "txt", "zip", "rar", "epub", "apk"]);
+const isBare = (w: string) => GENERIC.has(w) || KINDS.has(w);
+
+// The same words as people inflect them (GEP-304): "PDFs", "PDF-ul", "pdfurile",
+// "documentele". Kept apart from the exact words above because a real filename
+// can hold one of these ("Documentele necesare.pdf"), and then it is that file.
+const LOAN_ENDING = /^(.+?)['\u2019]?(?:s|u|ul|ului|uri|urile|urilor)$/;
+const NATIVE = /^(?:(?:file|document|attachment)s|(?:fisier|document|atasament)(?:u|ul|ului|e|ele|elor)?)$/;
+const isLoan = (w: string) => w === "doc" || KINDS.has(w);
+function uninflect(said: string[]): string[] {
+    const out: string[] = [];
+    for (const w of said) {
+        // norm() splits "PDF-ul" in two. One letter is not an ending there: "Doc S" is a name.
+        if (/^(?:ul|ului|uri|urile|urilor)$/.test(w) && isLoan(out[out.length - 1] || "")) continue;
+        const loan = LOAN_ENDING.exec(w)?.[1] || "";
+        out.push(isBare(w) ? w : isLoan(loan) ? loan : NATIVE.test(w) ? "file" : w);
+    }
+    return out;
+}
+
+/** The files of the kinds these words name, all of them when they name none.
+ *  "XLS" is also what people call an .xlsx, when there is no .xls. */
+function ofKind<F extends { filename: string; mime: string }>(files: F[], bare: string[]): F[] {
+    const kinds = bare.filter(w => KINDS.has(w)), old = (e: string) => e.replace(/x$/, "");
+    if (!kinds.length) return files;
+    const exact = files.filter(f => kinds.includes(extOf(f)));
+    return exact.length ? exact : files.filter(f => kinds.map(old).includes(old(extOf(f))));
+}
 
 /** The newest of each filename, newest first. */
 function newestOfEach(files: GroupFilePointer[]): GroupFilePointer[] {
@@ -90,14 +117,14 @@ export function pickFile(files: GroupFilePointer[], asked: Asked, quotedIds: str
     ]);
     if (exact) return choose(exact);
 
-    const said = words(name), kinds = said.filter(w => KINDS.has(w));
-    if (said.every(w => GENERIC.has(w) || KINDS.has(w))) return choose(kinds.length ? pool.filter(f => kinds.includes(extOf(f))) : pool);
+    const said = words(name), bare = uninflect(said), onlyKind = bare.every(isBare);
+    const kind = onlyKind ? ofKind(pool, bare) : [];
+    if (said.every(isBare) || quoted(kind).length) return choose(kind);
 
-    const partial = first([
-        f => contains(stem(f.filename), base),
-        f => { const its = words(f.filename).join(" "); return said.every(w => GENERIC.has(w) || contains(its, w)); },
-    ]);
-    return partial ? choose(partial) : { none: true };
+    const has = (ws: string[]) => (f: GroupFilePointer) => { const its = words(f.filename).join(" "); return ws.every(w => GENERIC.has(w) || contains(its, w)); };
+    const partial = first([f => contains(stem(f.filename), base), has(said)]);
+    if (partial) return choose(partial);
+    return choose(onlyKind ? kind : pool.filter(has(bare)));
 }
 
 // ── Sending it ──────────────────────────────────────────────────────────────
@@ -135,9 +162,12 @@ export async function resendGroupFile(chatId: string, args: { name?: unknown; po
 
     // They replied to a file that is past its week. Without a name of its own
     // the request means that file — never the one other file still around.
-    if (!asked.name.trim() && state.quotedIds.length && !files.some(f => state.quotedIds.includes(f.messageId))) {
+    // "The PDF" is no name of its own either, when a PDF is what they replied to.
+    const bare = uninflect(words(asked.name));
+    const unnamed = bare.every(isBare) && !files.some(f => stem(f.filename) === stem(asked.name));
+    if (unnamed && state.quotedIds.length && !files.some(f => state.quotedIds.includes(f.messageId))) {
         const old = await deps.gone(chatId, state.quotedIds).catch(() => null);
-        if (old) {
+        if (old && (!EXT.test(old.filename.trim()) || ofKind([{ filename: old.filename, mime: "" }], bare).length)) {
             log("the quoted file is gone");
             return { sent: false, reason: "You don't have that file any more: files can only be posted again for 7 days. " + sayIt(!!old.postedAt), filename: old.filename, posted_by: old.from, ...(old.postedAt ? { posted_at: deps.when(old.postedAt) } : {}) };
         }
