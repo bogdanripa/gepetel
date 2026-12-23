@@ -1,8 +1,9 @@
 // GEP-309: Telegram the owner when OpenAI no longer has a model we ask for.
 //
-// OpenAI shut gpt-5-nano down on 2026-12-11 and every call to it failed, 96 of
-// 96, without anyone noticing: its callers all treat a failure as a harmless
-// "no". So the first failed call for a retired (or mistyped) model says so.
+// On 2026-12-11 OpenAI shut down a small model we used, and every call to it
+// failed, 96 of 96, without anyone noticing: its callers all treat a failure as
+// a harmless "no". So the first failed call for a retired (or mistyped) model
+// says so.
 //
 // One message per model, ever. The claim is a document per model in Mongo, so
 // two calls failing at once, or a restart, don't send a second one. A message
@@ -32,7 +33,7 @@ export type Failure = { api?: string; site?: string; source?: string };
 
 const textOf = (e: any) => String(e?.message || e?.error?.message || "");
 
-// "The model gpt-5-nano has been deprecated", "The model `x` does not exist or
+// "The model x has been deprecated", "The model `x` does not exist or
 // you do not have access to it". "model" has to be a word of its own, so a
 // missing file called model.csv isn't one.
 const GONE = /\bmodel:?\s.{0,200}?\b(deprecated|retired|discontinued|decommissioned|shut ?down|removed|no longer (available|supported|exists)|does(n['’]t| not) exist|not found)\b/is;
