@@ -13,8 +13,18 @@ const jobs = (await import("../dist/device/jobs.js")).default;
 describe("what may be sent to the model", () => {
   test("the default model is luna, and only allowlisted models pass", () => {
     assert.equal(sanitize({ input: "hi" }).req.model, "gpt-5.6-luna");
-    assert.ok(MODELS.includes("gpt-5-nano"));
-    assert.equal(sanitize({ input: "hi", model: "gpt-5.6-luna-pro-max" }).status, 400);
+    assert.deepEqual([...MODELS], ["gpt-5.6-luna"]);
+    for (const model of ["gpt-5.6-luna-pro-max", "gpt-5-mini", "constructor", ""]) assert.equal(sanitize({ input: "hi", model }).status, 400, model);
+  });
+  test("an installed agent's gpt-5-nano runs as luna, and its minimal effort as none (GEP-309)", () => {
+    const { req } = sanitize({ input: "hi", model: "gpt-5-nano", reasoning: { effort: "minimal" }, max_output_tokens: 150 });
+    assert.equal(req.model, "gpt-5.6-luna");
+    assert.deepEqual(req.reasoning, { effort: "none" });
+    assert.equal(req.max_output_tokens, 150);
+  });
+  test("efforts luna takes are kept; anything else is dropped", () => {
+    for (const effort of ["none", "low", "medium", "high"]) assert.deepEqual(sanitize({ input: "hi", reasoning: { effort } }).req.reasoning, { effort });
+    assert.equal(sanitize({ input: "hi", reasoning: { effort: "lots" } }).req.reasoning, undefined);
   });
   test("only plain function tools — no hosted tools that spend on other things", () => {
     const fn = { type: "function", name: "click", parameters: {} };
@@ -73,6 +83,15 @@ describe("the route", () => {
     // One prompt cache per job (else per device), set by the relay, not the device.
     assert.match(sent.at(-1).prompt_cache_key, /^gepetel-/);
     assert.equal(charged, 1280);
+  });
+  test("a call for the retired nano is sent, and logged, as luna", async () => {
+    const lines = [], log = console.log;
+    console.log = (...a) => { lines.push(a.join(" ")); };
+    try { assert.equal((await post({ input: "hi", model: "gpt-5-nano", reasoning: { effort: "minimal" } })).status, 200); }
+    finally { console.log = log; }
+    assert.equal(sent.at(-1).model, "gpt-5.6-luna");
+    assert.deepEqual(sent.at(-1).reasoning, { effort: "none" });
+    assert.ok(lines.some(l => l.includes("llm gpt-5.6-luna")) && !lines.some(l => l.includes("nano")), lines.join("\n"));
   });
   test("a body far over Express's 100 KB default gets through (a page snapshot)", async () => {
     const r = await post({ input: "x".repeat(300_000) });

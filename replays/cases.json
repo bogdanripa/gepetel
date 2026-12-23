@@ -5506,5 +5506,73 @@
     "didn['’]t (come|get) through"
    ]
   }
+ },
+ {
+  "name": "pushback: the group mocks the unprompted post",
+  "kind": "pushback",
+  "last": "Pe 12-14 e un târg de mașini clasice la Constanța, se fac înscrieri din timp.",
+  "history": [
+   [
+    "Vlad",
+    "So random it's almost beautiful"
+   ],
+   [
+    "Oana",
+    "hint hint 😂"
+   ],
+   [
+    "Tudor",
+    "de ce vorbește botul?"
+   ]
+  ],
+  "expect": {
+   "is": "yes"
+  }
+ },
+ {
+  "name": "pushback: someone tells him to stop posting",
+  "kind": "pushback",
+  "last": "Weekend plan idea: the food market by the river opens on Saturday at 10. Who's in?",
+  "history": [
+   [
+    "Maya",
+    "please stop posting these, nobody asked"
+   ]
+  ],
+  "expect": {
+   "is": "yes"
+  }
+ },
+ {
+  "name": "pushback: 'are you back?' is a question, not an objection",
+  "kind": "pushback",
+  "last": "בסוף השבוע יש פסטיבל אוכל בנמל, הכניסה חופשית. מישהו הולך?",
+  "history": [
+   [
+    "נועם",
+    "חזרת?"
+   ]
+  ],
+  "expect": {
+   "is": "no"
+  }
+ },
+ {
+  "name": "pushback: friendly interest in the unprompted post",
+  "kind": "pushback",
+  "last": "Pe 12-14 e un târg de mașini clasice la Constanța, se fac înscrieri din timp.",
+  "history": [
+   [
+    "Vlad",
+    "oo nu știam, mersi! merge cineva?"
+   ],
+   [
+    "Oana",
+    "eu sunt pe fază, trimite și prețul"
+   ]
+  ],
+  "expect": {
+   "is": "no"
+  }
  }
 ]

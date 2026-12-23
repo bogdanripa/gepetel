@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { createRequire } from "node:module";
-import { cleanUrl, parameterize, anchorFacts, readFacts, fill, readMatch, RecipeStore, Recorder } from "../dist/recipes.js";
+import { cleanUrl, parameterize, anchorFacts, readFacts, fill, readMatch, matchRequest, RecipeStore, Recorder } from "../dist/recipes.js";
 import { browse } from "../dist/browse.js";
 import { McpClient } from "../dist/mcpClient.js";
 
@@ -51,7 +51,7 @@ describe("the pieces", () => {
     assert.equal(anchorFacts(BILL("1 lei", "x"), "Total: 1 lei", { amount: "2 lei" }), null);
     assert.equal(anchorFacts(BILL("1 lei", "x"), "Total: 9 lei", { amount: "9 lei" }), null);
   });
-  test("nano's answer: a pick with every parameter, or nothing", () => {
+  test("the match's answer: a pick with every parameter, or nothing", () => {
     const r = [{ intent: "a", params: [{ name: "p1", example: "x" }] }];
     assert.deepEqual(readMatch({ output_text: '{"pick":1,"params":{"p1":"Cluj"}}' }, r).params, { p1: "Cluj" });
     assert.equal(readMatch({ output_text: '{"pick":1,"params":{}}' }, r), null, "missing parameter");
@@ -62,7 +62,9 @@ describe("the pieces", () => {
 });
 
 const chrome = ["/Applications/Google Chrome.app", path.join(os.homedir(), "Applications", "Google Chrome.app")].some(p => fs.existsSync(p));
-describe("twice: the second time costs no luna", chrome ? {} : { skip: "needs Google Chrome installed" }, () => {
+// Every call is luna now: the matching one is known by its instructions.
+const isMatch = req => req.instructions === matchRequest("", []).instructions;
+describe("twice: the second time the model doesn't drive", chrome ? {} : { skip: "needs Google Chrome installed" }, () => {
   let server, port, mcp, dir, store, site = { link: "Facturi", amount: "142,30 lei", due: "15 oct 2026" };
   before(async () => {
     server = http.createServer((req, res) => {
@@ -80,16 +82,16 @@ describe("twice: the second time costs no luna", chrome ? {} : { skip: "needs Go
   });
   after(() => { mcp?.close(); server?.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
-  // The stand-in models. luna: open the bills, answer with intent and facts.
-  // nano: pick the first saved recipe.
+  // The stand-in model. The loop: open the bills, answer with intent and facts.
+  // The match: pick the first saved recipe.
   const run = async (goal = "cât am de plată la Enel?") => {
-    const calls = { luna: 0, nano: 0 }, seen = [];
+    const calls = { loop: 0, match: 0 }, seen = [];
     let checks = 0;
     const llm = async req => {
-      // The goal check before an answer: a luna call of its own, counted apart.
+      // The goal check before an answer: a call of its own, counted apart.
       if (req.tool_choice?.name === "goal_check") { checks++; return { output: [{ type: "function_call", name: "goal_check", arguments: '{"achieved":true,"missing":""}' }], usage: { input_tokens: 120 } }; }
-      if (req.model === "gpt-5-nano") { calls.nano++; return { output_text: '{"pick":1,"params":{}}', output: [], usage: { input_tokens: 180 } }; }
-      calls.luna++;
+      if (isMatch(req)) { calls.match++; return { output_text: '{"pick":1,"params":{}}', output: [], usage: { input_tokens: 180 } }; }
+      calls.loop++;
       const text = req.input[0].content[0].text; seen.push(text);
       const link = text.match(/link "(Facturi[^"]*)" \[ref=([A-Za-z0-9_]+)\]/);
       if (link && !/Total de plată/.test(text)) return { output: [{ type: "function_call", name: "click", arguments: JSON.stringify({ ref: link[2] }) }], usage: { input_tokens: 900 } };
@@ -107,16 +109,16 @@ describe("twice: the second time costs no luna", chrome ? {} : { skip: "needs Go
     const { r, calls, checks } = await run();
     assert.equal(r.content, "Factura: 142,30 lei, scadentă pe 15 oct 2026.");
     assert.equal(r.recipe, "saved");
-    assert.deepEqual(calls, { luna: 2, nano: 0 });
+    assert.deepEqual(calls, { loop: 2, match: 0 });
     assert.equal(checks, 1, "the model's answer is checked against the goal");
     assert.equal(store.all().length, 1);
   });
 
-  test("2nd, with new numbers: one nano call, no luna, and today's values", async () => {
+  test("2nd, with new numbers: one match call, no model steps, and today's values", async () => {
     site.amount = "131,05 lei"; site.due = "15 nov 2026";
     const { r, calls, checks } = await run();
     assert.equal(r.recipe, "hit");
-    assert.deepEqual(calls, { luna: 0, nano: 1 });
+    assert.deepEqual(calls, { loop: 0, match: 1 });
     assert.equal(checks, 0, "a replayed recipe's answer is not checked — no model");
     assert.equal(r.content, "Factura: 131,05 lei, scadentă pe 15 nov 2026.");
   });
@@ -125,8 +127,8 @@ describe("twice: the second time costs no luna", chrome ? {} : { skip: "needs Go
     site.link = "Facturile mele"; site.amount = "98,00 lei";
     const { r, calls, seen } = await run();
     assert.equal(r.recipe, "repaired");
-    assert.equal(calls.nano, 1);
-    assert.ok(calls.luna >= 1);
+    assert.equal(calls.match, 1);
+    assert.ok(calls.loop >= 1);
     assert.match(seen[0], /saved procedure .* couldn't find the link "Facturi"/);
     assert.match(r.content, /98,00 lei/);
     const saved = store.all()[0];
@@ -134,11 +136,11 @@ describe("twice: the second time costs no luna", chrome ? {} : { skip: "needs Go
     assert.equal(saved.repaired, 1);
   });
 
-  test("and after the repair, no luna again", async () => {
+  test("and after the repair, no model steps again", async () => {
     site.amount = "77,10 lei";
     const { r, calls } = await run();
     assert.equal(r.recipe, "hit");
-    assert.deepEqual(calls, { luna: 0, nano: 1 });
+    assert.deepEqual(calls, { loop: 0, match: 1 });
     assert.match(r.content, /77,10 lei/);
   });
 
@@ -152,7 +154,7 @@ describe("twice: the second time costs no luna", chrome ? {} : { skip: "needs Go
     const other = new RecipeStore(path.join(dir, "other"));
     let turn = 0;
     const llm = async req => {
-      if (req.model === "gpt-5-nano") return { output_text: '{"pick":0}', output: [] };
+      if (isMatch(req)) return { output_text: '{"pick":0}', output: [] };
       turn++;
       if (turn === 1) return { output: [{ type: "function_call", name: "ask_user", arguments: JSON.stringify({ question: "Which account?", options: ["A", "B"] }) }] };
       return { output: [{ type: "function_call", name: "finish", arguments: JSON.stringify({ answer: "Account A: 77,10 lei", intent: "x", facts: { amount: "77,10 lei" } }) }] };

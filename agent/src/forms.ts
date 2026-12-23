@@ -259,7 +259,7 @@ export function formPurposeRequest(model: string | undefined, f: FormGroup): any
             parameters: { type: "object", additionalProperties: false, required: ["purpose"],
                 properties: { purpose: { type: "string", enum: ["sign-in", "code", "change-password", "sign-up", "search", "newsletter", "payment", "other"] } } } }],
         tool_choice: { type: "function", name: "form_purpose" }, parallel_tool_calls: false,
-        reasoning: { effort: "minimal" }, max_output_tokens: 150,
+        reasoning: { effort: "none" }, max_output_tokens: 150,
     };
 }
 

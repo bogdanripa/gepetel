@@ -7,7 +7,7 @@
 // the model says what the job was ("intent") and the loop works out, without
 // asking it, where on the final page each fact of the answer came from.
 //
-// Next time: a cheap model (nano) is asked whether a saved recipe fits the new
+// Next time: a cheap call (no thinking) is asked whether a saved recipe fits the new
 // goal, and with what parameters; then the steps run with NO model, the facts
 // are read off the page from their anchors, and the answer is the saved
 // template with today's values. If a step can't find its element — the site
@@ -41,7 +41,7 @@ export type Recipe = {
     id: string;
     intent: string;
     site: string;
-    /** Parameters, with the value they had when recorded — the example nano
+    /** Parameters, with the value they had when recorded — the example the match
      *  sees, and how a typed text is recognised as one. */
     params: { name: string; example: string }[];
     steps: Step[];
@@ -204,11 +204,11 @@ export class RecipeStore {
 export function matchRequest(goal: string, cands: Recipe[]): any {
     const list = cands.map((r, i) => `${i + 1}. ${r.intent} (on ${r.site})${r.params.length ? ` — parameters: ${r.params.map(p => `${p.name} (last time: "${p.example}")`).join(", ")}` : ""}`).join("\n");
     return {
-        model: "gpt-5-nano",
+        model: "gpt-5.6-luna",
         instructions: "Decide whether one of the saved procedures does exactly what the request asks — same task, same site — differing at most in its parameters. If none fits exactly, answer 0. Reply with JSON only.",
         input: [{ role: "user", content: [{ type: "input_text", text: `Request: ${goal}\n\nSaved procedures:\n${list}\n\nJSON: {"pick": <number or 0>, "params": {"<name>": "<value from the request>"}}` }] }],
         max_output_tokens: 300,
-        reasoning: { effort: "minimal" },
+        reasoning: { effort: "none" },
     };
 }
 
