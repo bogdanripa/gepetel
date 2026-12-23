@@ -39,6 +39,7 @@ export const DB_SUITES = [
     "tests/privateHelloDb.test.mjs",
     "tests/leftGroupDb.test.mjs",
     "tests/llmUsageDb.test.mjs",
+    "tests/longMessagesDb.test.mjs",
     "tests/noFilterDb.test.mjs",
     "tests/oauthLinkDb.test.mjs",
     "tests/pulseNightDb.test.mjs",

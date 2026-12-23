@@ -125,8 +125,8 @@ is the whole conversational memory. There is no cross-turn thread.
 entire history as input. Unbounded, it reached **450,000 input tokens** on one 1:1
 — the two-word message "mai multe" cost 454,033 — with 9.3M input tokens over two
 days of which only 8% were cached, because prompts that large mostly miss the
-prompt cache too. A window is ~600–3,000 tokens depending on the chat, and cannot
-grow.
+prompt cache too. A window is ~600–3,000 tokens depending on the chat, plus up to
+~10,000 for long messages (below), and cannot grow past that.
 
 It also removed a whole bug class. A thread carried stale state indefinitely: old
 refusals survived a prompt change and had to be overridden explicitly, and a voice
@@ -154,6 +154,25 @@ happened, and to ask how it went rather than give advice about it.
 
 Details that matter:
 
+- **Long messages (GEP-308).** Ordinarily a window shows 3,000 characters of each
+  of the last 10 messages and 500 of older ones. A call that writes a reply to a
+  person (group, 1:1, voice, follow-up and catch-up turns) says whom it is for
+  (`getRecentMessages(chatId, limit, { answering, currentId, quotedId })`) and
+  sees in full, up to the 20,000 the archive keeps: the message being answered,
+  the message it quotes if that is anywhere in this chat's window, and what the
+  person being answered wrote among the last 10. The messages over their ordinary
+  limit share 40,000 characters, counted whole, in that order and newest first;
+  one that doesn't fit falls back to its ordinary limit. Every other caller (the
+  gate, check-ins, name days) keeps the ordinary limits. The rules are one pure
+  function, `util.windowTexts`.
+- **A cut says so.** Someone's cut text ends with
+  `[… N more characters not shown to you]`; both prompts say what to do about it.
+  Gepetel's own cut lines end with `…`, so he doesn't learn to write the note, and
+  `util.dropCutMarks` removes it from anything he sends. A row of exactly 4,000
+  characters from before GEP-308 is marked without a number.
+- **The message being answered is sent once.** It is archived before the window is
+  read, so its row is left out (`oai.withoutCurrent`), recognised by message id:
+  the text differs once it is long, forwarded or a reply.
 - **Only user-facing messages.** Tool calls and tool results never enter the
   window; they belong to the single reply that produced them.
 - **Gepetel's own lines come back as `assistant`**, so he recognises his own voice.
@@ -300,6 +319,11 @@ message seen — keyed by WhatsApp id, 30-day TTL — and a reply is rewritten f
 model as `[replying to Ana: "…"] mie îmi convine`. Gepetel's own sends are archived
 too (`sendWhatsAppMessage` now returns the id where the gateway reports one), since
 people reply to him as often as to each other.
+
+A message is kept up to 20,000 characters (`util.ARCHIVE_TEXT_MAX`), with the
+number of characters beyond that in `dropped`. The quote in front of a reply is
+160 characters; the whole quoted message is in the window (see *Conversation
+Memory*). Reads other than a reply's window keep their own, smaller limits.
 
 Kept separate from `Message`, the unread backlog, which is *deleted* once consumed —
 an archive has to survive being read. Two limits follow from taking only the id: a

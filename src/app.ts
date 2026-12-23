@@ -94,7 +94,8 @@ async function followUpTurn(chatId: string, note: string, what: string): Promise
         await m.logInteraction({ chatId, groupName: "", isGroup: false, author: "(gepetel)", incoming: `(${what})`, action: "folded-into-reply", reply: "" });
         return "(folded)";
     }
-    const history = await m.getRecentMessages(chatId, CONVERSATION_WINDOW);
+    // Nobody named: the long messages of whoever wrote last come in full.
+    const history = await m.getRecentMessages(chatId, CONVERSATION_WINDOW, { answering: [] });
     const author = [...history].reverse().find(x => x.from && x.from !== "Gepetel")?.from || "";
     // The open goal goes with it: the turn serves what they asked, not just
     // the event (a connection made, a job done).
@@ -122,7 +123,7 @@ const catchUpDeps: import("./creditsBacklog.js").TurnDeps = {
         ? u.groupZone({ participants: (await m.getGroupMetadata(chatId).catch(() => null) as any)?.participants || [], location: ((await m.getGroupByChatId(chatId).catch(() => null)) as any)?.location }).timezone
         : u.inferTimezone([chatId]),
     generate: async (chatId, isGroup, note, items) => {
-        const history = await m.getRecentMessages(chatId, CONVERSATION_WINDOW);
+        const history = await m.getRecentMessages(chatId, CONVERSATION_WINDOW, { answering: items.map(i => i.author) });
         if (!isGroup) {
             const author = [...items].reverse().find(i => i.author)?.author || [...history].reverse().find(x => x.from && x.from !== "Gepetel")?.from || "";
             return outage.withChat({ id: chatId, name: author || chatId }, async () => turns.withTurn(chatId, async turn =>
@@ -524,7 +525,8 @@ async function processIncoming(chatId: string, text: string, author: string, gro
     // The last N messages, both sides, re-sent each turn. This replaces the old
     // previous_response_id chain, which grew without limit and re-billed the
     // entire history every message.
-    const history = await m.getRecentMessages(chatId, CONVERSATION_WINDOW);
+    // Long messages in full where this reply is about them (GEP-308).
+    const history = await m.getRecentMessages(chatId, CONVERSATION_WINDOW, { answering: [author], currentId: messageId, quotedId });
     // From here until the answer is in hand, this chat has a live turn: anything
     // that arrives joins this reply rather than starting another.
     const turn = turns.beginTurn(chatId);
@@ -1107,6 +1109,9 @@ async function handleIncoming(message: WaIncomingMessage) {
     // What they wrote, before any quote is folded in: the only words that can
     // call him by name (GEP-270). A forwarded message's text is in it, unmarked.
     const ownText = text;
+    // The model gets what the archive kept, and the same note about the rest, so
+    // this turn and the next ones see the same message (GEP-308).
+    text = u.shownText({ from: author, ...u.archivedText(text) }, u.ARCHIVE_TEXT_MAX);
     if (message.quoted?.id && !message.reaction) {
         try {
             const quoted = await m.getArchivedMessage(message.quoted.id);
@@ -1114,7 +1119,7 @@ async function handleIncoming(message: WaIncomingMessage) {
             // tags somebody else ("@Dan": said ABOUT him, TO Dan) or is
             // only a laugh, which closes an exchange rather than continuing it —
             // or the line is a post he only relayed for a member (GEP-296).
-            repliedToBot = u.quotesHim(quoted?.from, text, quoted?.text);
+            repliedToBot = u.quotesHim(quoted?.from, ownText, quoted?.text);
             text = u.formatQuotedContext(quoted, text);
             loggedAs = `↩️ ${loggedAs || text}`;
         } catch (e) { console.error("resolving a quoted message failed:", e); }
@@ -1448,7 +1453,7 @@ const voiceDeps = {
         limitNote: (chatId: string) => callLimitNote(chatId),
     },
     ask: async (chatId: string, author: string, text: string, onStep?: (s: Step) => void) => {
-        const history = await m.getRecentMessages(chatId, CONVERSATION_WINDOW);
+        const history = await m.getRecentMessages(chatId, CONVERSATION_WINDOW, { answering: author ? [author] : [] });
         const reply = await turns.withTurn(chatId, async turn => {
             // A call says each step out loud as it happens; a chat doesn't listen.
             if (onStep) turn.onStep = onStep;

@@ -274,7 +274,7 @@ function stripOpenAiUtm(match: string): string {
 }
 
 export function cleanWhatsAppText(message: string): string {
-    const text = plainDashes(message || "")
+    const text = plainDashes(dropCutMarks(message))
         .replace(/\[[^\]]+\]\((http[^\)]+)\)/g, "$1")   // [text](url) -> url
         .replace(/^\s*#{1,6}\s*(.+)$/gm, "*$1*")          // # heading -> *heading*
         .replace(/(\*\*)(.*?)\1/g, "*$2*")                // **bold** -> *bold*
@@ -302,7 +302,7 @@ export function cleanWhatsAppText(message: string): string {
 // the model decided to write. Also tidies the wreckage ("(ID )", stray commas)
 // so the sentence still reads naturally once the id is gone.
 export function stripInternalIds(text: string): string {
-    return (text || "")
+    return dropCutMarks(text)
         // "(ID 6a71f8...)" / "[id: 6a71f8...]" / "— ID 6a71f8..."
         .replace(/[\(\[][^\)\]]*\b[0-9a-f]{24}\b[^\)\]]*[\)\]]/gi, "")
         .replace(/[,;—-]?\s*\b(?:ID|id)\s*[:=]?\s*[0-9a-f]{24}\b/g, "")
@@ -1415,6 +1415,88 @@ export function timeAgo(when: Date | string | null | undefined, now: Date = new 
     if (days < 30) return `${days}d ago`;
     const months = Math.floor(days / 30);
     return months < 12 ? `${months}mo ago` : `${Math.floor(months / 12)}y ago`;
+}
+
+// --- Long messages (GEP-308) ---
+//
+// A member pasted a plan of 4,917 characters; from the next turn on the model
+// had the first 3,000, unmarked, and told them THEIR message was cut off. So a
+// reply gets in full what the person hands him, and any cut says it is one.
+
+/** What the archive keeps of one message. */
+export const ARCHIVE_TEXT_MAX = 20_000;
+/** What it kept before GEP-308. A row that long with no `dropped` may have been cut. */
+const ARCHIVE_TEXT_WAS = 4000;
+/** A window's ordinary limits: the last few messages, and the older ones. */
+export const WINDOW_RECENT = 10, WINDOW_RECENT_CHARS = 3000, WINDOW_OLDER_CHARS = 500;
+/** What the messages over their ordinary limit may take together in one reply. */
+export const WINDOW_LONG_CHARS = 40_000;
+
+/** The note where someone's text was cut; no number when nobody counted. */
+export function cutMark(hidden?: number): string {
+    return `[… ${hidden === undefined ? "" : `${hidden} `}more characters not shown to you]`;
+}
+/** The note is for the model only: gone from anything he says. */
+export function dropCutMarks(text: string): string {
+    return String(text || "").replace(/[ \t]*\[(?:…|\.{3})\s*(?:\d[\d.,\s]*)?more characters? not shown to you\]/gi, "");
+}
+/** The first `max` characters, never half of an emoji. */
+function firstChars(text: string, max: number): string {
+    if (text.length <= max) return text;
+    return text.slice(0, /[\uD800-\uDBFF]/.test(text[max - 1]) ? max - 1 : max);
+}
+/** What to store of a message, and how many characters were left out. */
+export function archivedText(text: string): { text: string; dropped: number } {
+    const all = String(text || ""), kept = firstChars(all, ARCHIVE_TEXT_MAX);
+    return { text: kept, dropped: all.length - kept.length };
+}
+
+export type WindowRow = { id?: string; from: string; text: string; dropped?: number };
+/** Up to `max` characters of a stored message. A cut is marked, counted from the
+ *  original's length. His own lines end in a plain "…": he copies how he talks. */
+export function shownText(row: WindowRow, max: number): string {
+    const text = String(row.text || ""), shown = firstChars(text, max);
+    const uncounted = row.dropped === undefined && text.length === ARCHIVE_TEXT_WAS;
+    const hidden = text.length - shown.length + (row.dropped || 0);
+    if (!hidden && !uncounted) return text;
+    return row.from === "Gepetel" ? `${shown}…` : `${shown} ${cutMark(uncounted ? undefined : hidden)}`;
+}
+
+/** Who and what a reply is for. `answering`: the people, by the name their
+ *  messages carry; empty means whoever wrote last. */
+export type ReplyFor = { answering: string[]; currentId?: string; quotedId?: string };
+/**
+ * The texts of a conversation window, oldest first. Every message has its
+ * ordinary limit. For a reply (`reply` given), these are shown whole instead,
+ * while together they stay within WINDOW_LONG_CHARS: the message being
+ * answered (always), the one it quotes, then the last few from the people
+ * being answered, newest first. Only these rows are looked at, so a quoted id
+ * from another chat finds nothing.
+ */
+export function windowTexts(rows: WindowRow[], reply?: ReplyFor): string[] {
+    const n = rows.length;
+    const ordinary = (i: number) => i >= n - WINDOW_RECENT ? WINDOW_RECENT_CHARS : WINDOW_OLDER_CHARS;
+    const whole = new Set<number>();
+    if (reply) {
+        const people = new Set(reply.answering.filter(Boolean));
+        if (!people.size) {
+            const last = [...rows].reverse().find(r => r.from && r.from !== "Gepetel");
+            if (last) people.add(last.from);
+        }
+        const at = (id?: string) => id ? rows.findIndex(r => r.id === id) : -1;
+        const current = at(reply.currentId);
+        const wanted = [current, at(reply.quotedId)];
+        for (let i = n - 1; i >= Math.max(0, n - WINDOW_RECENT); i--) if (rows[i].from !== "Gepetel" && people.has(rows[i].from)) wanted.push(i);
+        let left = WINDOW_LONG_CHARS;
+        for (const i of wanted) {
+            if (i < 0 || whole.has(i)) continue;
+            const size = String(rows[i].text || "").length;
+            if (size <= ordinary(i) || (size > left && i !== current)) continue;
+            whole.add(i);
+            left -= size;
+        }
+    }
+    return rows.map((r, i) => shownText(r, whole.has(i) ? ARCHIVE_TEXT_MAX : ordinary(i)));
 }
 
 // How a reply is shown to the model. The quoted text is trimmed hard: it's
@@ -2873,7 +2955,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     CONTINUATION_WINDOW_MS, replyGateDecision, answersHisQuestion, reactionOnly, looksReadOnlyTool, ASKED_ONLY_MS, askedOnlyUntil, isAskedOnly,
     BOT_PHONE_DIGITS, BOT_PHONE_DISPLAY, rosterHasBot, groupMembership, removesBot, stripBot, phoneDigits, isParticipant, firstName, shouldGreetGroup, REJOIN_SILENCE_MS,
     CREATOR_NAME, isOutOfCredits, outOfCreditsMessage, OUT_OF_CREDITS_NOTE, dmLimitMessage, dmUnlimited, memoryArgsBrief,
-    splitBill, nextOccurrence, htmlToText, parseSince, timeAgo, formatQuotedContext, formatReaction,
+    splitBill, nextOccurrence, htmlToText, parseSince, timeAgo, ARCHIVE_TEXT_MAX, WINDOW_LONG_CHARS, cutMark, dropCutMarks, archivedText, shownText, windowTexts, formatQuotedContext, formatReaction,
     splitEvenly, computeBalances, settleUp, formatAmount, currencyForRegion, convertBook,
     localParts, isTaskDue, isTaskMissed, CATCHUP_HOURS, normalizeDaysOfWeek, normalizeDaysOfMonth, describeSchedule, weeksBetween, WORKDAYS,
     TASK_KINDS, MAX_POLL_OPTIONS, validateTaskPayload, attributeToScheduler, endsWithCredit, isRelayedPost, stripCredit, groupAnswer, postKey, DUPLICATE_POST_WINDOW_MS, isValidLocalDate, tagMembers, scrubHandles, scrubTagged, untaggedHandles, refreshedRoster,

@@ -1611,7 +1611,6 @@ function taskPayloadFromArgs(kind: string, a: any): any {
 // back as `assistant` so he recognises his own voice; everyone else is `user`.
 // Only user-facing messages are in here — no tool calls, no tool results. Those
 // belong to the single reply that produced them, not to the conversation.
-/** The history without its last line when that's the message being answered. */
 /**
  * Did they ask for this to be posted in a group? Their last messages against
  * what's about to go out — a second look before anything lands in front of a
@@ -1636,7 +1635,12 @@ export async function askedToPost(message: string, history: { from: string; text
   }
 }
 
-export function withoutCurrent<T extends { from: string; text: string }>(history: T[], message: string, named = false): T[] {
+/** The history without the message being answered, which the model is sent on
+ *  its own. By id when the reader knew it (mongo.getRecentMessages): the text
+ *  differs once it is long, forwarded or a reply (GEP-308). Else the last line,
+ *  when it says the same. */
+export function withoutCurrent<T extends { from: string; text: string; current?: boolean }>(history: T[], message: string, named = false): T[] {
+    if (history.some(h => h.current)) return history.filter(h => !h.current);
     const last = history[history.length - 1];
     if (!last || last.from === "Gepetel") return history;
     const said = named ? `${last.from}: ${last.text}` : last.text;
