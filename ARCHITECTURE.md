@@ -1306,8 +1306,12 @@ wherever it records a failed call, so replies, pictures, voice notes and device
 calls all count, and so does a streamed call refused before it starts. A phone
 call OpenAI refuses to start counts too, on Live and on Realtime, for a caller, a
 call to a business and the test page: `voice.ts` records it as a failed row
-(`voice:callStart`), and there the code `model_not_found` is enough on any 4xx
-except a 429. Every OpenAI client in `src/` is created inside `meter()`, which
+(`voice:callStart`), and there the code alone is enough, `invalid_model` or
+`model_not_found`, on any 4xx except a 429. For a model it doesn't have, OpenAI
+answers `400 invalid_model` ("Model … is not supported in realtime mode.") on
+`/v1/live/sessions` and `/v1/realtime/calls` (tried 2026-12-23); the phone line's
+`/accept` routes need a real incoming call, so theirs isn't known. On any other
+call `invalid_model` sends nothing. Every OpenAI client in `src/` is created inside `meter()`, which
 `tests/meteredClients.test.mjs` checks. Replays never alert. It is one message per model, ever: the claim is a document per model
 in `modelalerts` (delete it to be told again). If Telegram doesn't take the
 message, the claim is given back and the next failed call tries again.

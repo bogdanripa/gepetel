@@ -53,13 +53,39 @@ test("what counts as a missing model, and what doesn't", () => {
   ]) assert.equal(a.isModelGone(e), false, String(e?.message ?? e));
 });
 
-test("a call OpenAI refused to start: model_not_found counts on any 4xx but a 429, and only there", () => {
-  const code = "model_not_found", text = "The requested model 'x' does not exist.";
-  for (const status of [400, 403, 404, 422]) assert.equal(a.isModelGone(err(status, text, code), true), true, String(status));
-  for (const e of [err(429, text, code), err(500, text, code), err(400, text), err(404, "No session found with id rtc_1"), err(404, "Call not found", "call_not_found"), new Error("fetch failed")])
+// What OpenAI answered to a model it doesn't have, on 2026-12-23 (GEP-321).
+const REFUSED = {
+  live: 'Model "gpt-made-up-317" is not supported in realtime mode.',
+  realtime: 'Model "gpt-made-up-317" is not supported in realtime mode. See https://platform.openai.com/docs/models for a list of supported models.',
+};
+
+test("a call OpenAI refused to start: invalid_model and model_not_found count on any 4xx but a 429, and only there", () => {
+  for (const text of Object.values(REFUSED)) {
+    const e = err(400, text, "invalid_model");
+    assert.equal(a.isModelGone(e, true), true, text);
+    assert.equal(a.isModelGone({ status: 400, code: e.code }, true), true, "the code on the error");
+    assert.equal(a.isModelGone({ status: 400, error: e.error }, true), true, "the code in the body");
+  }
+  for (const [code, text] of [["invalid_model", REFUSED.live], ["model_not_found", "The requested model 'x' does not exist."]]) {
+    for (const status of [400, 403, 404, 422]) assert.equal(a.isModelGone(err(status, text, code), true), true, `${status} ${code}`);
+    for (const status of [429, 500]) assert.equal(a.isModelGone(err(status, text, code), true), false, `${status} ${code}`);
+    assert.equal(a.isModelGone(err(400, text, code)), false, `${code}: any other call keeps GEP-309's rule`);
+  }
+  assert.equal(a.isModelGone(err(404, REFUSED.live, "invalid_model")), false);
+  for (const e of [err(400, REFUSED.live), err(400, REFUSED.live, "invalid_value"), err(404, "No session found with id rtc_1"), err(404, "Call not found", "call_not_found"), new Error("fetch failed")])
     assert.equal(a.isModelGone(e, true), false, e.message);
-  assert.equal(a.isModelGone(err(400, text, code)), false, "any other call keeps GEP-309's rule");
 });
+
+for (const [api, text] of Object.entries(REFUSED)) {
+  test(`a call refused on ${api} for its model sends one message; the same answer to an ordinary call sends none`, { skip }, async () => {
+    const refused = () => err(400, text, "invalid_model");
+    await fail("gpt-made-up-317", refused(), { site: "oai:reply" });
+    assert.equal(sent.length, 0);
+    for (let i = 0; i < 2; i++) await fail("gpt-made-up-317", refused(), { site: "voice:callStart", api, callStart: true });
+    assert.equal(sent.length, 1);
+    assert.match(sent[0], /OpenAI says: 400 Model "gpt-made-up-317" is not supported in realtime mode\./);
+  });
+}
 
 test("the first failure says which model, what for, when, and what OpenAI said", { skip }, async () => {
   await fail("my_model", unknown("my_model"));

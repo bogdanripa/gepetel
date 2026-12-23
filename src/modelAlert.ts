@@ -40,13 +40,15 @@ const textOf = (e: any) => String(e?.message || e?.error?.message || "");
 const GONE = /\bmodel:?\s.{0,200}?\b(deprecated|retired|discontinued|decommissioned|shut ?down|removed|no longer (available|supported|exists)|does(n['’]t| not) exist|not found)\b/is;
 
 /** Did this call fail because its model doesn't exist (any more)? Pure.
- *  Any other 404 (an expired response id, a file) is not that. When a phone
- *  call is refused, the code `model_not_found` is enough on any 4xx but a 429:
- *  which status those endpoints use isn't known. */
+ *  Any other 404 (an expired response id, a file) is not that.
+ *  When a phone call is refused, the code is enough, on any 4xx but a 429. For a
+ *  model it doesn't have, OpenAI answers 400 `invalid_model` on /v1/live/sessions
+ *  and /v1/realtime/calls (tried 2026-12-23). The phone line's /accept routes
+ *  need a real incoming call and weren't tried, so `model_not_found` counts too. */
 export function isModelGone(e: any, callStart = false): boolean {
-    const status = Number(e?.status), code = e?.code === "model_not_found" || e?.error?.code === "model_not_found";
-    if (status === 404) return code || GONE.test(textOf(e));
-    return callStart && code && status >= 400 && status < 500 && status !== 429;
+    const status = Number(e?.status), has = (code: string) => e?.code === code || e?.error?.code === code;
+    if (status === 404 && (has("model_not_found") || GONE.test(textOf(e)))) return true;
+    return callStart && (has("invalid_model") || has("model_not_found")) && status >= 400 && status < 500 && status !== 429;
 }
 
 export function goneMessage(model: string, f: Failure, at: Date, error: string): string {
