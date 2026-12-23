@@ -27,7 +27,7 @@ test("what must and must not be said, and what must be called", () => {
 test("every case says what kind it is and what should happen", () => {
   assert.ok(cases.length >= 25);
   for (const c of cases) {
-    assert.ok(c.name && ["group", "dm", "gate", "work-claim", "follow-up", "gossip"].includes(c.kind), c.name);
+    assert.ok(c.name && ["group", "dm", "gate", "work-claim", "follow-up", "gossip", "pushback"].includes(c.kind), c.name);
     assert.ok(c.expect && Object.keys(c.expect).length, `${c.name}: expects something`);
     for (const r of [...(c.expect.yes || []), ...(c.expect.no || [])]) assert.doesNotThrow(() => new RegExp(r, "iu"), `${c.name}: /${r}/`);
   }
@@ -152,4 +152,12 @@ test("all replays together share one daily budget", async () => {
   assert.equal(budgetGuard({ usedToday: DAILY_RUNS - 10, planned: 10, confirmed: false }), null, "up to the ceiling exactly");
   assert.match(budgetGuard({ usedToday: DAILY_RUNS - 10, planned: 11, confirmed: false }), /last 24 hours/);
   assert.equal(budgetGuard({ usedToday: DAILY_RUNS, planned: 50, confirmed: true }), null, "the owner's flag lets it through");
+});
+
+test("the pushback cases are the four --only pushback runs, each with a post and a yes or no (GEP-309)", () => {
+  const picked = cases.filter(c => `${c.name} ${c.from || ""} ${c.kind}`.toLowerCase().includes("pushback"));
+  assert.equal(picked.length, 4);
+  for (const c of picked) assert.ok(c.kind === "pushback" && c.name.includes("pushback") && c.last && c.history?.length && /^(yes|no)$/.test(c.expect.is), c.name);
+  assert.deepEqual(picked.map(c => c.expect.is).sort(), ["no", "no", "yes", "yes"]);
+  assert.ok(judge({ is: "no" }, "", []).length, "an empty answer is a failure, not a no");
 });
