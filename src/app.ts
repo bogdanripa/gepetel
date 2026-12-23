@@ -1428,7 +1428,7 @@ async function handleWebhook(req: express.Request, res: express.Response) {
 // Phone calls (voice.ts), off unless VOICE_ENABLED=1. What the call does is
 // an ordinary 1:1 turn, answered out loud instead of sent.
 const voiceDeps = {
-    client: new OpenAI({ apiKey: process.env.OPENAI_API_KEY }),
+    client: usage.meter(new OpenAI({ apiKey: process.env.OPENAI_API_KEY })),
     lookup: async (chatId: string) => {
         const history = await m.getRecentMessages(chatId, CONVERSATION_WINDOW);
         const theirs = [...history].reverse().filter(x => x.from && x.from !== "Gepetel");

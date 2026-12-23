@@ -53,6 +53,14 @@ test("what counts as a missing model, and what doesn't", () => {
   ]) assert.equal(a.isModelGone(e), false, String(e?.message ?? e));
 });
 
+test("a call OpenAI refused to start: model_not_found counts on any 4xx but a 429, and only there", () => {
+  const code = "model_not_found", text = "The requested model 'x' does not exist.";
+  for (const status of [400, 403, 404, 422]) assert.equal(a.isModelGone(err(status, text, code), true), true, String(status));
+  for (const e of [err(429, text, code), err(500, text, code), err(400, text), err(404, "No session found with id rtc_1"), err(404, "Call not found", "call_not_found"), new Error("fetch failed")])
+    assert.equal(a.isModelGone(e, true), false, e.message);
+  assert.equal(a.isModelGone(err(400, text, code)), false, "any other call keeps GEP-309's rule");
+});
+
 test("the first failure says which model, what for, when, and what OpenAI said", { skip }, async () => {
   await fail("my_model", unknown("my_model"));
   assert.equal(sent.length, 1);

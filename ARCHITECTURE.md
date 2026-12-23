@@ -1303,8 +1303,12 @@ for, when, and OpenAI's error text. It is recognised by a 404 with the code
 `model_not_found`, or a 404 whose text says the model is deprecated or doesn't
 exist; any other 404, a 429 or a 5xx sends nothing. `llmUsage.ts` reports to it
 wherever it records a failed call, so replies, pictures, voice notes and device
-calls all count, and so does a streamed call refused before it starts. Replays
-never alert. It is one message per model, ever: the claim is a document per model
+calls all count, and so does a streamed call refused before it starts. A phone
+call OpenAI refuses to start counts too, on Live and on Realtime, for a caller, a
+call to a business and the test page: `voice.ts` records it as a failed row
+(`voice:callStart`), and there the code `model_not_found` is enough on any 4xx
+except a 429. Every OpenAI client in `src/` is created inside `meter()`, which
+`tests/meteredClients.test.mjs` checks. Replays never alert. It is one message per model, ever: the claim is a document per model
 in `modelalerts` (delete it to be told again). If Telegram doesn't take the
 message, the claim is given back and the next failed call tries again.
 

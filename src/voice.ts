@@ -331,6 +331,19 @@ export function markTest(text: string, test: boolean): string {
 // creator's own chat — the page is behind the admin password and never speaks
 // as anyone else.
 
+/** What OpenAI answered to a `fetch` it refused, as the error its SDK would throw. No status: it never answered. */
+export function refusal(status: number, body: string): Error {
+    let error: any;
+    try { error = JSON.parse(body)?.error; } catch { /* not JSON: the text is all there is */ }
+    const said = calls.oneLine(String((typeof error === "string" ? error : error?.message) || body || "no body"));
+    return Object.assign(new Error(status ? `${status} ${said}` : said), status ? { status, code: error?.code, type: error?.type, error } : {});
+}
+
+/** Count a call OpenAI didn't start (GEP-317): a failed row, and the alert if its model is gone. Never throws or waits. */
+function countRefused(api: "live" | "realtime", model: string, e: any, chatId: string, ref = ""): void {
+    usage.failed(model, e, { api, site: "voice:callStart", chatId, ref, callStart: true });
+}
+
 /** Browser SDP offer → OpenAI's SDP answer; the call then runs like a phone call. */
 export async function startBrowserCall(offerSdp: string, chatId: string, deps: VoiceDeps, env: Record<string, string | undefined> = process.env, fetchImpl: typeof fetch = fetch, mission?: Mission): Promise<{ status: number; sdp?: string; why?: string }> {
     if (!offerSdp.startsWith("v=")) return { status: 400, why: "not an SDP offer" };
@@ -343,10 +356,12 @@ export async function startBrowserCall(offerSdp: string, chatId: string, deps: V
     if (isLiveModel(env.VOICE_MODEL)) return startLiveBrowserCall(offerSdp, chatId, who, deps, env, fetchImpl);
     const fd = new FormData();
     fd.set("sdp", offerSdp);
-    fd.set("session", JSON.stringify(sessionConfig(who, env)));
-    const r = await fetchImpl("https://api.openai.com/v1/realtime/calls", { method: "POST", headers: { Authorization: `Bearer ${env.OPENAI_API_KEY || ""}` }, body: fd });
+    const session = sessionConfig(who, env);
+    fd.set("session", JSON.stringify(session));
+    const r = await fetchImpl("https://api.openai.com/v1/realtime/calls", { method: "POST", headers: { Authorization: `Bearer ${env.OPENAI_API_KEY || ""}` }, body: fd })
+        .catch(e => { countRefused("realtime", session.model, e, chatId); throw e; });
     const body = await r.text();
-    if (!r.ok) { console.error(`[voice] test call refused by OpenAI: ${r.status} ${calls.oneLine(body)}`); return { status: 502, why: `OpenAI said ${r.status}` }; }
+    if (!r.ok) { countRefused("realtime", session.model, refusal(r.status, body), chatId); console.error(`[voice] test call refused by OpenAI: ${r.status} ${calls.oneLine(body)}`); return { status: 502, why: `OpenAI said ${r.status}` }; }
     const callId = callIdFromLocation(r.headers.get("location"));
     if (!callId) return { status: 502, why: "no call id from OpenAI" };
     live.set(chatId, callId);
@@ -440,9 +455,9 @@ async function startLiveBrowserCall(offerSdp: string, chatId: string, who: Who, 
         method: "POST",
         headers: { Authorization: `Bearer ${env.OPENAI_API_KEY || ""}`, "Content-Type": "application/json" },
         body: JSON.stringify(liveSessionBody(who, offerSdp, env)),
-    });
+    }).catch(e => { countRefused("live", LIVE_MODEL, e, chatId); throw e; });
     const text = await r.text();
-    if (!r.ok) { console.error(`[voice] live test call refused by OpenAI: ${r.status} ${calls.oneLine(text)}`); return { status: 502, why: `OpenAI said ${r.status}: ${text.slice(0, 200)}` }; }
+    if (!r.ok) { countRefused("live", LIVE_MODEL, refusal(r.status, text), chatId); console.error(`[voice] live test call refused by OpenAI: ${r.status} ${calls.oneLine(text)}`); return { status: 502, why: `OpenAI said ${r.status}: ${text.slice(0, 200)}` }; }
     let j: any = {};
     try { j = JSON.parse(text); } catch { /* below */ }
     const sessionId = String(j?.session?.id || "");
@@ -580,7 +595,8 @@ function runLiveCall(sessionId: string, chatId: string, who: { author: string; l
                 // On a business call the only hand-off is a phone menu: press the key.
                 const delegationId = String(ev.delegation?.id || ev.delegation_id || ev.id || "");
                 const recent = lines.slice(-8).map(l => `${l.who === "them" ? who.mission!.business_name : "You"}: ${l.text.trim()}`).join("\n");
-                const h = await outbound.resolveHandOff(deps.client, who.mission, recent);
+                // A socket's event is outside inChat: say whose call it is, or the row has no chat.
+                const h = await usage.inChat(who.mission.chatId, () => outbound.resolveHandOff(deps.client, who.mission!, recent));
                 if (h.press && who.sip) for (const k of h.press) send({ type: "transport.dtmf.send", event: k });
                 console.log(`[voice] ${sessionId} hand-off on a business call: ${h.press ? `pressed ${h.press}` : "no key"}`);
                 rec.ev("hand-off (phone menu)", h.press ? `pressed ${h.press}` : "no key");
@@ -1125,15 +1141,18 @@ function rejected(rec: ReturnType<typeof calls.ensure>, route: string): void {
     rec.flush();
 }
 
-async function takeLiveCall(sessionId: string, headers: SipHeader[], deps: VoiceDeps, env: Record<string, string | undefined>, fetchImpl: typeof fetch = fetch): Promise<void> {
+/** Exported for the tests: handleWebhook sends every call to a business to Realtime (Live SIP needs SRTP), so no webhook reaches that half. */
+export async function takeLiveCall(sessionId: string, headers: SipHeader[], deps: VoiceDeps, env: Record<string, string | undefined>, fetchImpl: typeof fetch = fetch): Promise<void> {
     const api = (what: string, body: any) => fetchImpl(`https://api.openai.com/v1/live/sessions/${encodeURIComponent(sessionId)}/${what}`, {
         method: "POST",
         headers: { Authorization: `Bearer ${env.OPENAI_API_KEY || ""}`, "Content-Type": "application/json" },
         body: JSON.stringify(body),
     });
     const rec = calls.ensure(sessionId).set({ model: LIVE_MODEL, route: "live" });
-    const acceptFailed = async (r: any, what: string) => {
-        const body = calls.oneLine(await r.text().catch(() => ""));
+    const acceptFailed = async (r: any, what: string, forChat: string) => {
+        const raw = await r.text().catch(() => "");
+        countRefused("live", LIVE_MODEL, refusal(r.status, raw), forChat, sessionId);
+        const body = calls.oneLine(raw);
         rec.acceptFailed = `${r.status} ${body}`;
         rec.ev("accept failed", rec.acceptFailed);
         rec.flush();
@@ -1148,7 +1167,7 @@ async function takeLiveCall(sessionId: string, headers: SipHeader[], deps: Voice
         live.set(key, sessionId);
         rec.ev("accept sent");
         const r = await api("accept", liveAcceptBody(mw, env)).catch(e => ({ ok: false, status: 0, text: async () => calls.errLine(e) }) as any);
-        if (!r.ok) { live.delete(key); await acceptFailed(r, `the call to ${mission.business_name}`); return; }
+        if (!r.ok) { live.delete(key); await acceptFailed(r, `the call to ${mission.business_name}`, mission.chatId); return; }
         console.log(`[voice] ${sessionId} accepted in ${rec.accepted()} ms (route ${rec.route}, call to ${mission.business_name})`);
         rec.flush();
         console.log(`[voice] call to ${mission.business_name} connected on ${LIVE_MODEL} (${sessionId})`);
@@ -1172,7 +1191,7 @@ async function takeLiveCall(sessionId: string, headers: SipHeader[], deps: Voice
     if (!r.ok) {
         live.delete(chatId);
         lastLiveEventAt = 0;   // Live couldn't take it: the realtime announcement may
-        await acceptFailed(r, tail);
+        await acceptFailed(r, tail, chatId);
         return;
     }
     console.log(`[voice] ${sessionId} accepted in ${rec.accepted()} ms (route ${rec.route})`);
@@ -1183,8 +1202,10 @@ async function takeLiveCall(sessionId: string, headers: SipHeader[], deps: Voice
 }
 
 async function takeCall(callId: string, headers: SipHeader[], deps: VoiceDeps, env: Record<string, string | undefined>): Promise<void> {
-    const rec = calls.ensure(callId).set({ model: env.VOICE_MODEL || "gpt-realtime-2.1" });
-    const acceptFailed = (e: any, what: string) => {
+    const model = env.VOICE_MODEL || "gpt-realtime-2.1";
+    const rec = calls.ensure(callId).set({ model });
+    const acceptFailed = (e: any, what: string, forChat: string) => {
+        countRefused("realtime", model, e, forChat, callId);
         rec.acceptFailed = calls.errLine(e);
         rec.ev("accept failed", rec.acceptFailed);
         rec.flush();
@@ -1197,7 +1218,7 @@ async function takeCall(callId: string, headers: SipHeader[], deps: VoiceDeps, e
         rec.ev("accept sent");
         try { await deps.client.realtime.calls.accept(callId, sessionConfig({ ...mw, dialled: true }, env) as any); }
         catch (e: any) {
-            acceptFailed(e, `the call to ${mission.business_name}`);
+            acceptFailed(e, `the call to ${mission.business_name}`, mission.chatId);
             // Their phone never rang: place it again (voiceOutbound.redialMission).
             if (!mission.test) void outbound.redialMission(mission.id, env).catch(err => console.error(`[voice] redial failed: ${calls.errLine(err)}`));
             return;
@@ -1227,7 +1248,7 @@ async function takeCall(callId: string, headers: SipHeader[], deps: VoiceDeps, e
         await deps.client.realtime.calls.accept(callId, sessionConfig({ ...who!, calledBack: calledBackLeg, dialled: calledBackLeg, reason }, env) as any);
     } catch (e: any) {
         live.delete(chatId);
-        acceptFailed(e, tail);
+        acceptFailed(e, tail, chatId);
         return;
     }
     console.log(`[voice] ${callId} accepted in ${rec.accepted()} ms (route ${rec.route || "realtime"})`);
