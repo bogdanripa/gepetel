@@ -1558,11 +1558,21 @@ describe("message archive (reply resolution)", { skip }, () => {
     assert.deepEqual(await m.getArchivedMessage("wamid.CCC"), { from: "Gepetel", text: "am pus poll-ul" });
   });
 
-  test("a very long message is truncated rather than stored whole", async () => {
-    // 4000: a pasted invitation must fit (2000 cut one, 2026-10-15).
+  test("a long message is kept whole up to 20,000 characters, with the count of what was dropped", async () => {
+    // GEP-308: 4,000 lost the end of a pasted plan.
+    const row = id => db.collection("messagearchives").findOne({ messageId: id });
     await m.archiveMessage(CHAT, "wamid.DDD", "Ana", "y".repeat(5000));
-    const got = await m.getArchivedMessage("wamid.DDD");
-    assert.equal(got.text.length, 4000);
+    assert.deepEqual([(await row("wamid.DDD")).text.length, (await row("wamid.DDD")).dropped], [5000, 0]);
+    await m.archiveMessage(CHAT, "wamid.DD2", "Ana", "y".repeat(25000));
+    assert.deepEqual([(await row("wamid.DD2")).text.length, (await row("wamid.DD2")).dropped], [20000, 5000]);
+    assert.equal((await m.getArchivedMessage("wamid.DDD")).text.length, 5000);
+  });
+
+  test("a voice note's words, written over the placeholder, are kept the same way", async () => {
+    await m.archiveMessage(CHAT, "wamid.VVV", "Ana", "a voice message");
+    await m.resolveVoiceNote("wamid.VVV", "z".repeat(20010));
+    const r = await db.collection("messagearchives").findOne({ messageId: "wamid.VVV" });
+    assert.deepEqual([r.text.length, r.dropped], [20000, 10]);
   });
 
   test("what Gepetel sent is remembered even when the provider gave no id", async () => {
@@ -1702,7 +1712,7 @@ describe("conversation window", { skip }, () => {
     assert.deepEqual(w.map(x => x.from), ["Ana", "Gepetel"]);
   });
 
-  test("one enormous message can't crowd out the rest; the latest few are kept whole (up to 3000)", async () => {
+  test("one enormous message can't crowd out the rest; the latest few get 3000, and every cut is marked", async () => {
     await m.archiveMessage(C, "big", "Ana", "x".repeat(5000));
     await db.collection("messagearchives").updateOne({ messageId: "big" }, { $set: { createdAt: new Date(Date.UTC(2026, 0, 1)) } });
     for (let i = 1; i <= 10; i++) {
@@ -1710,8 +1720,12 @@ describe("conversation window", { skip }, () => {
       await db.collection("messagearchives").updateOne({ messageId: `n${i}` }, { $set: { createdAt: new Date(Date.UTC(2026, 0, 2, 0, i)) } });
     }
     const w = await m.getRecentMessages(C, 50);
-    assert.equal(w[0].text.length, 500, "an older one: 500");
-    assert.equal(w[w.length - 1].text.length, 3000, "the newest (a pasted invitation): 3000");
+    assert.equal(w[0].text, "x".repeat(500) + " [… 4500 more characters not shown to you]", "an older one: 500");
+    assert.equal(w[w.length - 1].text, "y".repeat(3000) + " [… 2000 more characters not shown to you]", "the newest (a pasted invitation): 3000");
+    const r = await m.getRecentMessages(C, 50, { answering: ["Ana"], currentId: "n9", quotedId: "big" });
+    assert.equal(r[0].text.length, 5000, "quoted: whole, however old");
+    assert.equal(r[r.length - 1].text.length, 5000, "theirs, among the last ten: whole");
+    assert.deepEqual(r.filter(x => x.current).map(x => x.text), ["msg 9"]);
   });
 
   test("an empty chat gives an empty window, not an error", async () => {

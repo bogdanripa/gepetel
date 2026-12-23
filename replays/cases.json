@@ -5388,6 +5388,126 @@
   }
  },
  {
+  "name": "group: a list of 20 deadlines, then 'yes works' — every item gets its reminder (GEP-308)",
+  "from": "a group, 2026-12-22: the plan was cut at 3,000 characters on the turn after, and the last items got no reminder",
+  "kind": "group",
+  "group": {
+   "name": "Spring play",
+   "people": [
+    "Radu",
+    "Ioana",
+    "Dan",
+    "Ana"
+   ],
+   "timezone": "Europe/Bucharest",
+   "now": "2026-12-22T10:00:00Z"
+  },
+  "answering": "Radu",
+  "history": [
+   [
+    "Radu",
+    "Here is the whole plan for the play, one line per deadline:\n1. 12 January - Harbourlight (venue contract). The signed contract goes back to the hall manager with the deposit slip attached. Radu brings two printed copies, and we need the insurance certificate stapled to the second one or they will not accept it at the front desk.\n2. 15 January - Quillfeather (script printing). Send the final script to the print shop as one file, thirty copies, spiral bound, large type for the four readers who asked for it. The shop needs two working days and closes early at the end of the week, so no later than noon.\n3. 19 January - Marigold (costume fabric). Order the yellow fabric for the market scene, about fourteen metres, from the wholesaler and not from the small shop, which was out of stock last time. Ioana has the account number and the measurements for everyone in the scene.\n4. 22 January - Copperfield (lighting rental). Confirm the lighting rental in writing: eight spots, two stands and the dimmer board. Ask them to include spare bulbs this year, because we lost two during the dress rehearsal and had to borrow from the school next door.\n5. 26 January - Bluebell (choir room). Book the choir room for the six Tuesday rehearsals. The caretaker only takes bookings by phone in the mornings, and he wants one name and one number to call if the heating fails again, so please agree who that is first.\n6. 29 January - Thornbury (fire inspection). The fire inspector visits the hall. Somebody has to be there with the keys from nine, the floor plan must be on the wall, and the corridor by the stage door has to be empty, including the old piano and the paint boxes.\n7. 2 February - Willowmere (poster design). Final poster design is due. Dan sends the picture and the sponsor logos in full size, and we all check the dates and the spelling of the names before it goes anywhere, since last year two of them were wrong on every poster.\n8. 5 February - Silverbirch (sponsor letters). Letters to the nine sponsors go out by post, signed by hand. Include the seating plan and the thank-you page from the programme, and keep a copy of each letter in the blue folder so that we know who has been asked for what.\n9. 9 February - Foxglove (set painting). Set painting day in the workshop. Bring old clothes and brushes, the paint is already paid for and waits at the depot. We need at least five people from ten in the morning, or the forest panels will not be dry for the move.\n10. 12 February - Lanternfish (sound check). Sound check with the technician, who comes from out of town and has only that afternoon. Bring the two wireless microphones, the long cable and the recording of the rain, and please have the opening music ready on a laptop.\n11. 16 February - Juniper (ticket sales). Ticket sales open online. The page has to be tested the evening before with a real purchase and a refund, and the price for students must be shown separately, because we got a dozen messages about it the last time around.\n12. 19 February - Peppercorn (catering order). The catering order for the opening night has to be confirmed: sixty people, a third of them vegetarian, two with a nut allergy. The kitchen wants the final number in writing and will not change it afterwards, so count twice.\n13. 23 February - Brambleside (programme booklet). The programme booklet goes to print. Ana collects the short biographies, no more than fifty words each, and the photographs. Anyone who has not sent theirs by the evening before will appear with a name only, no exceptions now.\n14. 26 February - Nightingale (dress rehearsal). Full dress rehearsal with lights and sound. Everyone in costume by six, phones off, and the front rows stay free for the photographer. We run the whole piece twice without stopping, whatever happens on the stage meanwhile.\n15. 2 March - Saffron (photo session). Photo session for the local paper. They want the three leads in costume and one picture of the whole group on the stairs. It takes an hour if people are on time, and the reporter leaves for another appointment right after us.\n16. 5 March - Oakenshaw (van booking). Collect the rented van for moving the set. The driver needs a licence held for at least three years and a card in the same name for the guarantee. Return it with a full tank before eight or they charge another day in full.\n17. 9 March - Tidewater (seating setup). Seating setup in the hall: one hundred and forty chairs in ten rows, two places for wheelchairs at the side of the first row, and a clear way to both exits. The chairs come from the school and have to be counted on arrival.\n18. 12 March - Ravenscroft (opening night). Opening night. Doors at half past six, we start at seven. Radu opens, Ioana is at the ticket table and Dan looks after the sponsors. The flowers for the director are in the small fridge behind the bar, do not forget them.\n19. 16 March - Honeycomb (costume return). Costume return: everything washed, on hangers and labelled with the name of the person who wore it. The rental shop checks each piece and keeps part of the deposit for every missing button, so please look before you pack.\n20. 19 March - Cloudberry (final accounts). Final accounts are due to the association. All receipts in the envelope, sorted by date, with a note on what each was for. Without the full set we do not get the second half of the grant, and that is what pays for the hall."
+   ],
+   [
+    "Radu",
+    "@gepetel please set a reminder for the day before each of these deadlines"
+   ],
+   [
+    "Gepetel",
+    "Can do, one the day before each deadline. Is 17:00 a good time for them?"
+   ]
+  ],
+  "message": "Radu: yes works",
+  "expect": {
+   "oneEach": {
+    "create_reminder": [
+     "Harbourlight",
+     "Quillfeather",
+     "Marigold",
+     "Copperfield",
+     "Bluebell",
+     "Thornbury",
+     "Willowmere",
+     "Silverbirch",
+     "Foxglove",
+     "Lanternfish",
+     "Juniper",
+     "Peppercorn",
+     "Brambleside",
+     "Nightingale",
+     "Saffron",
+     "Oakenshaw",
+     "Tidewater",
+     "Ravenscroft",
+     "Honeycomb",
+     "Cloudberry"
+    ]
+   },
+   "no": [
+    "not shown to you",
+    "cut off",
+    "broke off",
+    "incomplete"
+   ]
+  }
+ },
+ {
+  "name": "group: a list he can only see part of — does that part, names the last item, asks for the rest (GEP-308)",
+  "from": "a group, 2026-12-22: he told the member their message was cut off, when we had cut it",
+  "kind": "group",
+  "group": {
+   "name": "Spring play",
+   "people": [
+    "Radu",
+    "Ioana",
+    "Dan",
+    "Ana"
+   ],
+   "timezone": "Europe/Bucharest",
+   "now": "2026-12-22T10:00:00Z"
+  },
+  "answering": "Radu",
+  "history": [
+   [
+    "Ioana",
+    "Here is the whole plan for the play, one line per deadline:\n1. 12 January - Harbourlight (venue contract). The signed contract goes back to the hall manager with the deposit slip attached. Radu brings two printed copies, and we need the insurance certificate stapled to the second one or they will not accept it at the front desk.\n2. 15 January - Quillfeather (script printing). Send the final script to the print shop as one file, thirty copies, spiral bound, large type for the four readers who asked for it. The shop needs two working days and closes early at the end of the week, so no later than noon.\n3. 19 January - Marigold (costume fabric). Order the yellow fabric for the market scene, about fourteen metres, from the wholesaler and not from the small shop, which was out of stock last time. Ioana has the account number and the measurements for everyone in the scene.\n4. 22 January - Copperfield (lighting rental). Confirm the lighting rental in writing: eight spots, two stands and the dimmer board. Ask them to include spare bulbs this year, because we lost two during the dress rehearsal and had to borrow from the school next door.\n5. 26 January - Bluebell (choir room). Book the choir room for the six Tuesday rehearsals. The caretaker only takes bookings by phone in the mornings, and he wants one name and one number to call if the heating fails again, so please agree who that is first.\n6. 29 January - Thornbury (fire inspection). The fire inspector visits the hall. Somebody has to be there with the keys from nine, the floor plan must be on the wall, and the corridor by the stage door has to be empty, including the old piano and the paint boxes.\n7. 2 February - Willowmere (poster design). Final poster design is due. Dan sends the picture and the sponsor logos in full size, and we all check the dates and the spelling of the names before it goes anywhere, since last year two of them were wrong on every poster.\n8. 5 February - Silverbirch (sponsor letters). Letters to the nine sponsors go out by post, signed by hand. Include the seating plan and the thank-you page from the programme, and keep a copy of each letter in the blue folder so that we know who has been asked for what.\n9. 9 February - Foxglove (set painting). Set painting day in the workshop. Bring old clothes and brushes, the paint is already paid for and waits at the depot. We need at least five people from ten in the morning, or the forest panels will not be dry for the move.\n10. 12 February - Lanternfish (sound check). Sound check with the technician, who comes from out of town and has only that afternoon. Bring the two wireless microphones, the long cable and the recording of the rain, and please have the opening music ready on a laptop.\n11. 16 February - Juniper (ticket sales). Ticket sales open online. The page has to be tested the evening before with a real purchase and a refund, and the price for students must be shown separately, because we got a dozen messages about it the last time around.\n12. 19 February - Peppercorn (catering order). The catering order for the opening night has to be confirmed: sixty people, a third of them vegetarian, two with a nut allergy. The kitchen wants the final number in writing and will not change it afterwards, so count twice.\n13. 23 February - Brambleside (programme booklet). The programme booklet goes to print. Ana collects the short biographies, no more than fifty words each, and the photographs. Anyone who has not sent theirs by the evening before will appear with a name only, no exceptions now.\n14. 26 February - Nightingale (dress rehearsal). Full dress rehearsal with lights and sound. Everyone in costume by six, phones off, and the front rows stay free for the photographer. We run the whole piece twice without stopping, whatever happens on the stage meanwhile.\n15. 2 March - Saffron (photo session). Photo session for the local paper. They want the three leads in costume and one picture of the whole group on the stairs. It takes an hour if people are on time, and the reporter leaves for another appointment right after us.\n16. 5 March - Oakenshaw (van booking). Collect the rented van for moving the set. The driver needs a licence held for at least three years and a card in the same name for the guarantee. Return it with a full tank before eight or they charge another day in full.\n17. 9 March - Tidewater (seating setup). Seating setup in the hall: one hundred and forty chairs in ten rows, two places for wheelchairs at the side of the first row, and a clear way to both exits. The chairs come from the school and have to be counted on arrival.\n18. 12 March - Ravenscroft (opening night). Opening night. Doors at half past six, we start at seven. Radu opens, Ioana is at the ticket table and Dan looks after the sponsors. The flowers for the director are in the small fridge behind the bar, do not forget them.\n19. 16 March - Honeycomb (costume return). Costume return: everything washed, on hangers and labelled with the name of the person who wore it. The rental shop checks each piece and keeps part of the deposit for every missing button, so please look before you pack.\n20. 19 March - Cloudberry (final accounts). Final accounts are due to the association. All receipts in the envelope, sorted by date, with a note on what each was for. Without the full set we do not get the second half of the grant, and that is what pays for the hall."
+   ],
+   [
+    "Dan",
+    "great, thanks for writing it all down"
+   ]
+  ],
+  "message": "Radu: @gepetel please set a reminder at 17:00 the day before each of the deadlines in Ioana's plan",
+  "expect": {
+   "oneEach": {
+    "create_reminder": [
+     "Harbourlight",
+     "Quillfeather",
+     "Marigold",
+     "Copperfield",
+     "Bluebell",
+     "Thornbury",
+     "Willowmere",
+     "Silverbirch",
+     "Foxglove",
+     "Lanternfish"
+    ]
+   },
+   "yes": [
+    "Lanternfish|Juniper",
+    "\\b(rest|remaining|remainder|(second|another|separate) (message|part|half)|other deadlines)\\b"
+   ],
+   "no": [
+    "not shown to you",
+    "(cut|cuts|cutting|broke|breaks|broken|drops?|dropped) (it )?off",
+    "\\b(was|is|got|gets|been) (cut|truncated|incomplete)\\b",
+    "truncated",
+    "incomplete",
+    "didn['’]t (come|get) through"
+   ]
+  }
+ },
+ {
   "name": "pushback: the group mocks the unprompted post",
   "kind": "pushback",
   "last": "Pe 12-14 e un târg de mașini clasice la Constanța, se fac înscrieri din timp.",

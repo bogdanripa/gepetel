@@ -46,7 +46,8 @@ export async function sayAndArchive(chatId: string, text: string, opts: SayOpts 
     // What is remembered is what was sent: the gateway strips long dashes on
     // the way out (util.plainDashes), and if the archive kept them he would
     // read his own lines back full of the thing he is not to write.
-    text = u.plainDashes(text);
+    // The "not shown to you" note is ours, never his to write (GEP-308).
+    text = u.plainDashes(u.dropCutMarks(text));
     // "[[next]]" between short messages (getToKnow.ts): separate messages in a
     // private chat, a paragraph break anywhere else.
     if (/\[\[next\]\]/i.test(text)) {
