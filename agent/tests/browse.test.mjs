@@ -519,6 +519,9 @@ describe("the loop acting in a real browser", chrome ? {} : { skip: "needs Googl
     server = http.createServer((req, res) => {
       hits.push(req.url);
       res.setHeader("content-type", "text/html");
+      // An address the site always sends elsewhere (a second webmail account
+      // that isn't signed in, sent back to the first one).
+      if (req.url.split("?")[0] === "/mail/u/1") { res.writeHead(302, { location: "/mail/u/0" }); res.end(); return; }
       res.end(PAGES[req.url.split("?")[0]] || `<title>${req.url}</title><main><h1>${req.url}</h1></main>`);
     });
     await new Promise(r => server.listen(0, "127.0.0.1", r));
@@ -769,6 +772,29 @@ describe("the loop acting in a real browser", chrome ? {} : { skip: "needs Googl
     assert.ok(/The other inbox/.test(seen[2] || ""), `the job reached the other page at once: ${String(seen[2] || "").slice(0, 300)}`);
     assert.match(seen[2], /asked .*leave/i, "the model is told the page asked to leave");
     assert.match(r.content, /Two new messages/);
+  });
+
+  test("an address the site sends elsewhere: the model is told where it landed, and isn't let open it again and again (a webmail's second account, 2026-12-22)", async () => {
+    // The job opened the second account's searches seven times; each time the
+    // site sent it back to the first account, the job was never told, and it
+    // read the first account's results as the second's.
+    PAGES["/mail/u/0"] = `<title>Inbox</title><main><h1>Inbox, first account</h1><p>A parcel is on its way</p><a href="/mail/u/1">Other account</a></main>`;
+    const base = `http://127.0.0.1:${port}/mail/u/1`;
+    const before = hits.filter(h => h === "/mail/u/1").length;
+    const told = [];
+    let i = 0;
+    const llm = async req => {
+      if (req.tool_choice?.name === "goal_check") return checked(true);
+      told.push(req.input[0].content[0].text); i++;
+      if (i > 6 || req.tool_choice?.name === "finish") return { output: [{ type: "function_call", name: "finish", arguments: '{"answer":"A parcel is on its way","done":true}' }] };
+      return { output: [{ type: "function_call", name: "navigate", arguments: JSON.stringify({ url: `${base}#search/try${i}` }) }] };
+    };
+    const r = await browse({ goal: "mail in both accounts", start_url: `http://127.0.0.1:${port}/mail/u/0` }, { call, llm, allowLoopback: true, sleep: async () => {} });
+    assert.match(told[1], /mail\/u\/1[\s\S]*sent you to[\s\S]*mail\/u\/0/, `told where it landed: ${told[1].slice(0, 400)}`);
+    const opened = hits.filter(h => h === "/mail/u/1").length - before;
+    assert.ok(opened <= 2, `the address that sends elsewhere was opened ${opened} times`);
+    assert.ok(told.some(t => /Not opened: .*sent you to/.test(t)), "a later try is refused, saying why");
+    assert.match(r.content, /parcel/);
   });
 
   test("a list opened by its address, an item opened from it, and the list again: a hub, not a loop", async () => {

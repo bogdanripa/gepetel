@@ -1831,7 +1831,12 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
     /** Hand the page to the person: a numbered screenshot, the takeover link,
      *  and wait for "done". Used by the model's handoff, and by the loop
      *  itself at a sign-in page or when stuck. Returns the note for the model. */
+    /** Addresses (host + path) a navigate asked for and the site sent
+     *  somewhere else, with where and how often. Typing (a sign-in) or a hand-over to the
+     *  person clears it. */
+    const sentElsewhere = new Map<string, { to: string; times: number }>();
     const handOver = async (reason: string): Promise<string> => {
+        sentElsewhere.clear();
         const { image: img, map } = await clean();
         // Said before the link is opened: on a locked Mac some boxes ("I'm
         // not a robot") can't be ticked from the phone (Phase 11).
@@ -3504,6 +3509,16 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
                     // front page, a link on this page, a page already been on,
                     // or one a saved recipe used. booking.com/signin.html was
                     // a guess, and the job sat on it.
+                    // An address the site sent elsewhere twice already (a
+                    // webmail's second account, not signed in, sent back to
+                    // the first one: opened seven times, 2026-12-22).
+                    const was = sentElsewhere.get(pageKey(g.url.href));
+                    if (was && was.times >= 2) {
+                        note = `Not opened: ${logUrl(g.url.href)} sent you to ${logUrl(was.to)} each time you opened it — it will again. That page isn't reachable from here; carry on with what you can reach, or finish and say what you couldn't get to.`;
+                        d.log?.(`browse: refused ${logUrl(g.url.href)}, sent elsewhere ${was.times} times`);
+                        steps.push(`${n}. refused ${logUrl(g.url.href)} (it sends you elsewhere)`);
+                        break;
+                    }
                     if (!knownAddress(g.url, here)) {
                         note = `Not opened: ${logUrl(g.url.href)} is a guess — it isn't a link on this page or a page you've been on. Follow the site's own links (find, clickables), or open its front page.`;
                         d.log?.(`browse: refused a guessed address ${logUrl(g.url.href)}`);
@@ -3526,6 +3541,19 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
                     await look();
                     await fitCheck(true);
                     rec.navigate(g.url.href);
+                    // Landed on another page than the one asked for (not a
+                    // front page, which may lead anywhere): said, so the
+                    // model doesn't read this page as the one it wanted.
+                    const landed = (page as Page | null)?.url ?? "";
+                    const askedKey = pageKey(g.url.href);
+                    if (landed && g.url.pathname.replace(/\/+$/, "") && pageKey(landed).replace(/^www\./, "") !== askedKey.replace(/^www\./, "")) {
+                        const prev = sentElsewhere.get(askedKey);
+                        sentElsewhere.set(askedKey, { to: landed, times: (prev?.times ?? 0) + 1 });
+                        note = `${note ? `${note} ` : ""}You asked for ${logUrl(g.url.href)}, but the site sent you to ${logUrl(landed)} instead — this page is not the one you asked for. Opening that address again will most likely land here again.`;
+                        d.log?.(`browse: ${logUrl(g.url.href)} sent the job to ${logUrl(landed)}`);
+                        steps.push(`${n}. asked for ${logUrl(g.url.href)}; the site sent it to ${logUrl(landed)}`);
+                        break;
+                    }
                     steps.push(`${n}. opened ${g.url.href}`);
                     break;
                 }
@@ -3617,6 +3645,9 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
                     break;
                 }
                 case "type": {
+                    // Something typed (a sign-in, an account picked) may open
+                    // what was sent elsewhere before.
+                    sentElsewhere.clear();
                     const el = els().get(String(a.ref ?? ""));
                     if (!el || !TYPABLE.has(el.role)) { note = "Not typed: that is not a field. Take a fresh look."; steps.push(`${n}. refused to type into ${a.ref}`); break; }
                     // The field's real type, read by the agent's own check —
