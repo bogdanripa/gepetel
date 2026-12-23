@@ -42,7 +42,7 @@ const MAP = [
     [/^chrome\/(src|guard|manifest\.json|vite|package)/, ["chrome", "ext:all"]],
     // The DB suites (DB_SUITES in scripts/with-mongo.mjs), by what they import
     // from dist/. Before the general src/tests lines: first match wins.
-    [/^src\/(mongo|util|say|whapi|goals|reminderList|pulse|attention|creditsOutage|creditsBacklog|prompts|llmUsage|telegram)\.ts$/, ["server", "db"]],
+    [/^src\/(mongo|util|say|whapi|goals|reminderList|pulse|attention|creditsOutage|creditsBacklog|modelAlert|prompts|llmUsage|telegram)\.ts$/, ["server", "db"]],
     [/^src\/usermcp\/store\.ts$/, ["server", "db"]],
     [/^src\/appleStore\.ts$/, ["server", "db"]],
     [/^src\/(groupFiles|app|oai|turn|wagateway)\.ts$/, ["server", "db"]],   // groupFilesDb runs the whole app
