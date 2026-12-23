@@ -67,8 +67,10 @@ The Express app is still wrapped with `@google-cloud/functions-framework`, so it
 | `prompts.ts` | Prompt template loader with variable substitution |
 
 **Models used**:
-- `gpt-5.6-luna` — main reply generation (group, DM, gossip, greeting) and image description
-- `gpt-5-nano` — fast gatekeeper decision (`should-reply.txt`)
+- `gpt-5.6-sol` — replies in groups, anything unprompted (greeting, gossip, scheduled posts), and a second look at a picture
+- `gpt-5.6-luna` — private replies, pictures in groups, and the small checks: the gatekeeper (`should-reply.txt`), pushback after an unprompted post (`pushback.txt`), first names (`first-name.txt`)
+- `gpt-5.6-terra` — pictures in private chats
+- `gpt-5.6-luna` for the Mac agent too, through `/device/llm`. Agents already installed still ask for the retired `gpt-5-nano` with effort `minimal`; the server runs that as luna with effort `none` (`device/llm.ts`)
 - `gpt-image-2` (quality `medium`) — image generation and editing
 - `gpt-transcribe` — voice note transcription
 
@@ -453,7 +455,7 @@ when; for a file he has no pointer to, it tells him not to guess those. What wen
 └─────────────────────────────────────────────────────┘
 ```
 
-**The gatekeeper** (`should-reply.txt` / `gpt-5-nano`): given Gepetel's last message and the recent conversation, it answers "yes" only if the new message is a direct follow-up *to Gepetel's own line* — an answer, a follow-up question, or a clear continuation. Any topic change, side comment, or conversation between other members returns "no". When in doubt the gatekeeper says "no".
+**The gatekeeper** (`should-reply.txt` / `gpt-5.6-luna`): given Gepetel's last message and the recent conversation, it answers "yes" only if the new message is a direct follow-up *to Gepetel's own line* — an answer, a follow-up question, or a clear continuation. Any topic change, side comment, or conversation between other members returns "no". When in doubt the gatekeeper says "no".
 
 The 5-minute window exists because reacting to messages that arrived long after Gepetel last spoke would be intrusive random interjections. Re-engaging a quiet group is handled deliberately by the unprompted cron, not reactively here.
 

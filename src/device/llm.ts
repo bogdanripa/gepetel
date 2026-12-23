@@ -8,7 +8,8 @@
 // Which makes this the place every limit lives, because a device token that
 // leaks must not become an open OpenAI account:
 //
-//  - **Models:** an allowlist. Default luna; nano for cheap checks.
+//  - **Models:** an allowlist, luna only. A retired model an installed agent
+//    still names is run as its replacement (RETIRED), not refused.
 //  - **Tools:** plain function tools only — the loop's own. No hosted tools
 //    (web search, code interpreter, MCP, file search): those would let the
 //    caller spend on things that are not this loop.
@@ -26,7 +27,10 @@ import { meter } from "../llmUsage.js";
 import store from "./store.js";
 import jobs from "./jobs.js";
 
-export const MODELS = ["gpt-5.6-luna", "gpt-5-nano"] as const;
+export const MODELS = ["gpt-5.6-luna"] as const;
+/** Models OpenAI has shut down that installed Mac agents still ask for, and
+ *  what runs instead: a Mac that never updates must keep working (GEP-309). */
+const RETIRED = new Map<string, string>([["gpt-5-nano", "gpt-5.6-luna"]]);
 export const DEFAULT_MODEL = "gpt-5.6-luna";
 /** Characters of input, all of it (instructions + messages + tool schemas). */
 export const MAX_INPUT_CHARS = 400_000;
@@ -77,7 +81,8 @@ export const openai = {
  * for — or why not. Everything not named here is dropped, not passed through.
  */
 export function sanitize(body: any): { req: any } | { status: number; why: string } {
-    const model = body?.model === undefined ? DEFAULT_MODEL : String(body.model);
+    const asked = body?.model === undefined ? DEFAULT_MODEL : String(body.model);
+    const model = RETIRED.get(asked) ?? asked;
     if (!(MODELS as readonly string[]).includes(model)) return { status: 400, why: `model not allowed: ${model}` };
     if (!Array.isArray(body?.input) && typeof body?.input !== "string") return { status: 400, why: "input is required" };
 
@@ -106,8 +111,11 @@ export function sanitize(body: any): { req: any } | { status: number; why: strin
         && Array.isArray(tools) && tools.some((t: any) => t?.name === body.tool_choice.name))
         req.tool_choice = { type: "function", name: body.tool_choice.name };
     if (body?.parallel_tool_calls === false) req.parallel_tool_calls = false;
-    const effort = body?.reasoning?.effort;
-    if (["minimal", "low", "medium", "high"].includes(effort)) req.reasoning = { effort };
+    // Luna has no "minimal", which installed agents send with their small
+    // helper calls. It goes on as "none", never dropped: luna would then think
+    // at "medium" and could spend those calls' 150–400 tokens writing nothing.
+    const effort = body?.reasoning?.effort === "minimal" ? "none" : body?.reasoning?.effort;
+    if (["none", "low", "medium", "high"].includes(effort)) req.reasoning = { effort };
 
     const size = JSON.stringify([req.instructions ?? "", req.input, req.tools ?? []]).length;
     if (size > MAX_INPUT_CHARS) return { status: 413, why: `input too large (${size} chars, max ${MAX_INPUT_CHARS})` };

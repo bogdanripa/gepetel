@@ -2441,16 +2441,22 @@ async function generateNameDayNote(x: { groupName: string; saint: string; celebr
   return u.groupAnswer(cleanUpAnswer(res.output_text || "no answer"));
 }
 
+/** detectPushback's request, apart so a replay (replay.ts, kind "pushback")
+ *  sends exactly what production sends. */
+export function pushbackRequest(post: string, messages: { from: string; text: string }[]) {
+  return {
+    model: "gpt-5.6-luna",
+    reasoning: { effort: "medium" as const },
+    instructions: p.loadPrompt("pushback"),
+    input: [{ role: "user" as const, content: `Gepetel's unprompted post:\n${post}\n\nWhat the group said next:\n${messages.map(x => `${x.from}: ${x.text}`).join("\n")}` }],
+  };
+}
+
 // Did the group react badly to Gepetel's unprompted post? Small classifier run only
 // while a post is being watched. Errors mean "no": a failed check must never silence a group.
 async function detectPushback(post: string, messages: { from: string; text: string }[]): Promise<boolean> {
   try {
-    const res = await client.responses.create({
-      model: "gpt-5-nano",
-      reasoning: { effort: "medium" },
-      instructions: p.loadPrompt("pushback"),
-      input: [{ role: "user", content: `Gepetel's unprompted post:\n${post}\n\nWhat the group said next:\n${messages.map(x => `${x.from}: ${x.text}`).join("\n")}` }],
-    });
+    const res = await client.responses.create(pushbackRequest(post, messages));
     return u.parsePushbackVerdict(res.output_text || "");
   } catch (e) {
     console.error("detectPushback error:", e);
@@ -2535,7 +2541,7 @@ async function decideFollowUp(
     const convo = [...history.slice(-14), { from: author, text: message }, { from: "Gepetel", text: reply }].map(line).join("\n")
       + (already.length ? `\n\n[You have already come back to these with ${author}, on your own. Never the same thing again, however it is worded, and nothing that is the same errand under another name:\n${already.map(a => `- ${a}`).join("\n")}]` : "");
     const res = await client.responses.create({
-      // Not nano, which the other classifiers here use: this one has to judge
+      // Not nano, which the other classifiers here used then: this one has to judge
       // AND phrase. Measured on real conversations, nano kept nudging after a
       // shopping lookup (the one case its own prompt quotes as "research, not
       // an event") and handed the person their own question back instead of
@@ -3686,7 +3692,7 @@ async function firstNameOf(phoneNumber: string, storedName: string): Promise<str
   let accepted = "";
   try {
     const res = await client.responses.create({
-      model: "gpt-5-nano",
+      model: "gpt-5.6-luna",
       reasoning: { effort: "low" },
       instructions: p.loadPrompt("first-name"),
       input: [{ role: "user", content: stored }],

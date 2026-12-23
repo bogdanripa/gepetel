@@ -625,10 +625,10 @@ export function statusRequest(c: { model?: string; asked: string; goal: string; 
             "Never a password, a code, or anyone's personal details.",
         ].join("\n"),
         input: [{ role: "user", content: [{ type: "input_text", text }] }],
-        // Minimal: with "low" and 200 tokens the small model could spend them
+        // None: with "low" and 200 tokens the small model could spend them
         // all thinking and write nothing — no update reached the owner for a
         // day, and nothing said why (2026-10-17: "I don't get those anymore").
-        reasoning: { effort: "minimal" }, max_output_tokens: 400,
+        reasoning: { effort: "none" }, max_output_tokens: 400,
     };
 }
 
@@ -2011,7 +2011,7 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
             const known = purposeSaid.get(formSig(f));
             if (known) { f.purpose = known; f.sure = true; continue; }
             try {
-                const out = await d.llm({ ...formPurposeRequest(d.smallModel || "gpt-5-nano", f), job_id: d.jobId });
+                const out = await d.llm({ ...formPurposeRequest(d.smallModel || "gpt-5.6-luna", f), job_id: d.jobId });
                 calls++; inputTokens += Number(out.usage?.input_tokens) || 0;
                 const p = readFormPurpose(out);
                 if (p) { j("form purpose", `${f.purpose}? → ${p} ("${f.heading.slice(0, 40)}", ${f.region})`); f.purpose = p === "sign-in" && !f.controls.some(c => c.kind === "password") ? "sign-in step" : p; f.sure = true; purposeSaid.set(formSig(f), f.purpose); }
@@ -3372,8 +3372,8 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
         if (d.update && now() - lastUpdate >= (d.updateEveryMs ?? UPDATE_EVERY_MS)) {
             lastUpdate = now();
             try {
-                // A sentence for the person: the small model is plenty.
-                const sr = statusRequest({ model: "gpt-5-nano", asked, goal, learned, steps: steps.slice(-10), page: here, ro, lang: args.chat_lang });
+                // A sentence for the person: a small call is plenty.
+                const sr = statusRequest({ model: "gpt-5.6-luna", asked, goal, learned, steps: steps.slice(-10), page: here, ro, lang: args.chat_lang });
                 const out = await d.llm({ ...sr, input: scrubInput(sr.input, scrub), job_id: d.jobId });
                 calls++; inputTokens += Number(out.usage?.input_tokens) || 0;
                 const line = readStatus(out);
