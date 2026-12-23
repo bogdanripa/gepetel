@@ -52,7 +52,13 @@ const rows = async () => { await usage.flush(); return usage.LlmCall.find({}).le
 
 // OpenAI's error body: { error: { message, type, param, code } }.
 const answer = (status, message, code = null) => async () => new Response(JSON.stringify({ error: { message, type: "invalid_request_error", param: null, code } }), { status, headers: { "content-type": "application/json" } });
-const gone = (model, status = 404) => answer(status, `The model \`${model}\` does not exist or you do not have access to it.`, "model_not_found");
+// What /v1/live/sessions and /v1/realtime/calls answered to a model OpenAI doesn't have, on 2026-12-23
+// (GEP-321). That the phone line's /accept routes answer the same is assumed: they need a real call.
+const REFUSED = {
+  live: answer(400, 'Model "gpt-made-up-317" is not supported in realtime mode.', "invalid_model"),
+  realtime: answer(400, 'Model "gpt-made-up-317" is not supported in realtime mode. See https://platform.openai.com/docs/models for a list of supported models.', "invalid_model"),
+};
+const notFound = (model, status) => answer(status, `The model \`${model}\` does not exist or you do not have access to it.`, "model_not_found");
 
 let n = 0;
 const mission = () => outbound.saveMission(outbound.missionFrom({ business_name: "Restaurant Bun", phone: "021 312 45 67", goal: "o masă pentru 4" }, { chatId: CHAT, author: "Ana", timezone: "Europe/Bucharest" }));
@@ -112,32 +118,33 @@ async function refuse(name, openai) {
 
 for (const [name, s] of Object.entries(STARTS)) {
   test(`${name}: a refused start is one failed row, and a missing model sends one message`, { skip }, async () => {
-    const { id, row, placed, ...page } = await refuse(name, gone(s.model));
+    const { id, row, placed, ...page } = await refuse(name, REFUSED[s.api]);
     assert.deepEqual({ api: row.api, model: row.model, site: row.site, chatId: row.chatId, ref: row.ref, ok: row.ok, usd: row.usd, source: row.source },
       { api: s.api, model: s.model, site: SITE, chatId: s.chatId, ref: id, ok: false, usd: 0, source: "relay" });
-    assert.equal(row.error, "404 model_not_found");
+    assert.equal(row.error, "400 invalid_model");
     assert.equal(sent.length, 1);
     assert.ok(sent[0].includes(`the model ${s.model}*`), sent[0]);
     assert.ok(sent[0].includes(`voice:callStart (${s.api})`), sent[0]);
-    assert.match(sent[0], /OpenAI says: 404 The model/);
+    assert.match(sent[0], /OpenAI says: 400 Model "gpt-made-up-317" is not supported in realtime mode\./);
     // What the refusal did before is still done.
     if (s.page) {
       assert.equal(page.status, 502);
-      assert.match(page.why, s.api === "live" ? /^OpenAI said 404: \{"error"/ : /^OpenAI said 404$/);
+      assert.match(page.why, s.api === "live" ? /^OpenAI said 400: \{"error"/ : /^OpenAI said 400$/);
     } else {
       const rec = calls.byId(id);
-      assert.match(rec.acceptFailed, /^404 .*does not exist/);
+      assert.match(rec.acceptFailed, /^400 .*is not supported in realtime mode/);
       assert.ok(rec.timeline.some(e => e.event === "accept failed" && e.detail === rec.acceptFailed));
     }
     for (const line of [CHAT, OWNER]) assert.equal(v.liveCall(line), "", "the line is free");
     if (s.redials) await until("the redial", () => placed.some(u => /twilio\.com/.test(u)));
     // Refused again: another row, no second message.
-    await refuse(name, gone(s.model));
+    await refuse(name, REFUSED[s.api]);
     assert.equal(sent.length, 1);
   });
 
-  test(`${name}: model_not_found on a 400 alerts; a call that is gone, a 429, a 5xx and a network error don't`, { skip }, async () => {
+  test(`${name}: model_not_found alerts too, on a 404 or a 400; another 400, a call that is gone, a 429, a 5xx and a network error don't`, { skip }, async () => {
     for (const [openai, error] of [
+      [answer(400, "Invalid SDP offer.", "invalid_offer"), /^400 invalid_offer/],
       [answer(404, "No session or call found with that id.", "not_found"), /^404 not_found/],
       [answer(429, `Rate limit reached for model ${s.model}`, "rate_limit_exceeded"), /^429 rate_limit_exceeded/],
       [answer(503, "The model is overloaded"), /^503/],
@@ -155,8 +162,12 @@ for (const [name, s] of Object.entries(STARTS)) {
       } else assert.match((await refuse(name, openai)).row.error, error);
     }
     assert.deepEqual(sent, []);
-    await refuse(name, gone(s.model, 400));
-    assert.equal(sent.length, 1);
+    for (const status of [404, 400]) {
+      sent = [];
+      await alert.ModelAlert.deleteMany({});
+      assert.equal((await refuse(name, notFound(s.model, status))).row.error, `${status} model_not_found`);
+      assert.equal(sent.length, 1);
+    }
   });
 }
 
