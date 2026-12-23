@@ -1,0 +1,243 @@
+// GEP-317: every model call of a phone call is a row in llmcalls, and so is a
+// call OpenAI refused to start; a missing model reaches the owner either way.
+// Telegram, OpenAI and Twilio are mocked; Mongo is the throwaway one
+// (npm run test:db).
+import { test, before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import https from "node:https";
+import OpenAI from "openai";
+import { WebSocketServer } from "ws";
+import { testDbUrl } from "./helpers/testDb.mjs";
+const TEST_DB = testDbUrl(); // throws on a URL that is not a throwaway
+const skip = TEST_DB ? false : "set TEST_DATABASE_URL (a throwaway DB) to run";
+
+let v, outbound, usage, alert, calls, tg, mongoose, origNotify, sent = [];
+const real = { fetch: globalThis.fetch, request: https.request };
+const SECRET = "test-callback-secret";
+const CHAT = "40722123456@s.whatsapp.net", OWNER = "40799000000@s.whatsapp.net";
+const SITE = "voice:callStart";
+const BASE = { VOICE_ENABLED: "1", VOICE_OUTBOUND: "1", OPENAI_API_KEY: "sk-test", VOICE_CALLBACK_SECRET: SECRET, TWILIO_ACCOUNT_SID: "AC1", TWILIO_API_KEY_SID: "SK1", TWILIO_API_KEY_SECRET: "s3", VOICE_CALLER_ID: "+40700000000", OPENAI_PROJECT_ID: "proj_1" };
+const LIVE = { ...BASE, VOICE_MODEL: "gpt-live-1" }, REALTIME = { ...BASE, VOICE_MODEL: "gpt-realtime-2.1" };
+
+const { log, error, warn } = console;
+before(async () => {
+  if (skip) return;
+  mongoose = (await import("mongoose")).default;
+  await mongoose.connect(TEST_DB);
+  tg = (await import("../dist/telegram.js")).default;
+  usage = (await import("../dist/llmUsage.js")).default;
+  alert = (await import("../dist/modelAlert.js")).default;
+  calls = await import("../dist/callLog.js");
+  outbound = (await import("../dist/voiceOutbound.js")).default;
+  v = await import("../dist/voice.js");
+  origNotify = tg.notify;
+  tg.notify = async text => { sent.push(text); return true; };
+  console.log = console.error = console.warn = () => {};
+});
+const wipe = async () => { await alert.ModelAlert.deleteMany({}); await usage.LlmCall.deleteMany({}); await calls.CallLog.deleteMany({}); };
+beforeEach(async () => { if (skip) return; sent = []; await wipe(); });
+after(async () => {
+  Object.assign(console, { log, error, warn });
+  globalThis.fetch = real.fetch; https.request = real.request;
+  if (skip) return;
+  await usage.flush();
+  tg.notify = origNotify; await wipe(); await mongoose.disconnect();
+});
+
+const until = async (what, ok) => { for (let i = 0; i < 400; i++) { if (await ok()) return; await new Promise(r => setTimeout(r, 10)); } assert.fail(`never happened: ${what}`); };
+const rows = async () => { await usage.flush(); return usage.LlmCall.find({}).lean(); };
+
+// --- Refused starts -----------------------------------------------------------
+
+// OpenAI's error body: { error: { message, type, param, code } }.
+const answer = (status, message, code = null) => async () => new Response(JSON.stringify({ error: { message, type: "invalid_request_error", param: null, code } }), { status, headers: { "content-type": "application/json" } });
+const gone = (model, status = 404) => answer(status, `The model \`${model}\` does not exist or you do not have access to it.`, "model_not_found");
+
+let n = 0;
+const mission = () => outbound.saveMission(outbound.missionFrom({ business_name: "Restaurant Bun", phone: "021 312 45 67", goal: "o masă pentru 4" }, { chatId: CHAT, author: "Ana", timezone: "Europe/Bucharest" }));
+const signed = m => { const ts = Math.floor(Date.now() / 1000); return Object.entries({ "x-gepetel-mission": m.id, "x-gepetel-ts": String(ts), "x-gepetel-sig": outbound.missionSig(m.id, ts, SECRET) }).map(([name, value]) => ({ name, value })); };
+const from = digits => [{ name: "From", value: `<sip:+${digits}@carrier.example>` }];
+
+/** What voice.ts needs from the app; the client is the real SDK over a mocked fetch. */
+function deps(fetchImpl) {
+  const client = usage.meter(new OpenAI({ apiKey: "sk-test", fetch: fetchImpl, maxRetries: 0 }));
+  client.webhooks.verifySignature = async () => {};
+  return {
+    client, claimQuota: async () => true, ask: async () => "", remember: async () => {},
+    lookup: async () => ({ known: true, author: "Ana", language: "Romanian", timezone: "Europe/Bucharest", aboutThem: "" }),
+    minutes: { remaining: async () => 300, direct: async () => true, allowance: async () => 10, used: async () => 300, limitNote: async () => {} },
+  };
+}
+const hook = (type, data, d, env) => v.handleWebhook(JSON.stringify({ type, data }), { "webhook-id": `wh_${++n}` }, d, env);
+
+/** The six places a call starts. Each is refused by `openai` and answers { id, status? }. */
+const STARTS = {
+  "Live, a caller": { api: "live", model: "gpt-live-1", chatId: CHAT, start: async openai => {
+    const id = `live_${++n}`;
+    globalThis.fetch = openai;   // takeLiveCall's own default, as in the relay
+    await hook("live.call.incoming", { type: "sip", session_id: id, sip_headers: from("40722123456") }, deps(openai), LIVE);
+    return { id };
+  } },
+  "Live, a call to a business": { api: "live", model: "gpt-live-1", chatId: CHAT, start: async openai => {
+    const id = `live_${++n}`;
+    await v.takeLiveCall(id, signed(mission()), deps(openai), LIVE, openai);
+    return { id };
+  } },
+  "Live, the test page": { api: "live", model: "gpt-live-1", chatId: OWNER, page: true, start: async openai => ({ id: "", ...await v.startBrowserCall("v=0", OWNER, deps(openai), LIVE, openai) }) },
+  "Realtime, a caller": { api: "realtime", model: "gpt-realtime-2.1", chatId: CHAT, start: async openai => {
+    const id = `rtc_${++n}`;
+    await hook("realtime.call.incoming", { type: "sip", call_id: id, sip_headers: from("40722123456") }, deps(openai), REALTIME);
+    return { id };
+  } },
+  "Realtime, a call to a business": { api: "realtime", model: "gpt-realtime-2.1", chatId: CHAT, redials: true, start: async openai => {
+    const id = `rtc_${++n}`;
+    await hook("realtime.call.incoming", { type: "sip", call_id: id, sip_headers: signed(mission()) }, deps(openai), REALTIME);
+    return { id };
+  } },
+  "Realtime, the test page": { api: "realtime", model: "gpt-realtime-2.1", chatId: OWNER, page: true, start: async openai => ({ id: "", ...await v.startBrowserCall("v=0", OWNER, deps(openai), REALTIME, openai) }) },
+};
+
+/** Refuse one start; the row it left, once everything it set off is done. */
+async function refuse(name, openai) {
+  const placed = [];
+  globalThis.fetch = async (url, init) => { placed.push(String(url)); return new Response("{}", { status: 201 }); };   // Twilio
+  await usage.LlmCall.deleteMany({});
+  const r = await STARTS[name].start(openai);
+  await until(`${name}: a row`, async () => (await rows()).length > 0);
+  const all = await rows();
+  assert.equal(all.length, 1, `${name}: one row`);
+  return { ...r, row: all[0], placed };
+}
+
+for (const [name, s] of Object.entries(STARTS)) {
+  test(`${name}: a refused start is one failed row, and a missing model sends one message`, { skip }, async () => {
+    const { id, row, placed, ...page } = await refuse(name, gone(s.model));
+    assert.deepEqual({ api: row.api, model: row.model, site: row.site, chatId: row.chatId, ref: row.ref, ok: row.ok, usd: row.usd, source: row.source },
+      { api: s.api, model: s.model, site: SITE, chatId: s.chatId, ref: id, ok: false, usd: 0, source: "relay" });
+    assert.equal(row.error, "404 model_not_found");
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0].includes(`the model ${s.model}*`), sent[0]);
+    assert.ok(sent[0].includes(`voice:callStart (${s.api})`), sent[0]);
+    assert.match(sent[0], /OpenAI says: 404 The model/);
+    // What the refusal did before is still done.
+    if (s.page) {
+      assert.equal(page.status, 502);
+      assert.match(page.why, s.api === "live" ? /^OpenAI said 404: \{"error"/ : /^OpenAI said 404$/);
+    } else {
+      const rec = calls.byId(id);
+      assert.match(rec.acceptFailed, /^404 .*does not exist/);
+      assert.ok(rec.timeline.some(e => e.event === "accept failed" && e.detail === rec.acceptFailed));
+    }
+    for (const line of [CHAT, OWNER]) assert.equal(v.liveCall(line), "", "the line is free");
+    if (s.redials) await until("the redial", () => placed.some(u => /twilio\.com/.test(u)));
+    // Refused again: another row, no second message.
+    await refuse(name, gone(s.model));
+    assert.equal(sent.length, 1);
+  });
+
+  test(`${name}: model_not_found on a 400 alerts; a call that is gone, a 429, a 5xx and a network error don't`, { skip }, async () => {
+    for (const [openai, error] of [
+      [answer(404, "No session or call found with that id.", "not_found"), /^404 not_found/],
+      [answer(429, `Rate limit reached for model ${s.model}`, "rate_limit_exceeded"), /^429 rate_limit_exceeded/],
+      [answer(503, "The model is overloaded"), /^503/],
+      [async () => new Response("<html>Bad gateway</html>", { status: 502 }), /^502/],
+      [async () => { throw new TypeError("fetch failed"); }, /fetch failed|Connection error/],
+    ]) {
+      // The test page's route answers a network error with its own 500: it still has to be thrown to it.
+      const thrown = s.page && /fetch/.test(String(error));
+      if (thrown) {
+        await usage.LlmCall.deleteMany({});
+        await assert.rejects(s.start(openai), /fetch failed/);
+        const all = await rows();
+        assert.equal(all.length, 1);
+        assert.match(all[0].error, error);
+      } else assert.match((await refuse(name, openai)).row.error, error);
+    }
+    assert.deepEqual(sent, []);
+    await refuse(name, gone(s.model, 400));
+    assert.equal(sent.length, 1);
+  });
+}
+
+test("a call we turn down ourselves writes nothing", { skip }, async () => {
+  let rejected = 0;
+  const openai = async url => { assert.match(String(url), /\/reject$/); rejected++; return new Response("{}", { status: 200 }); };
+  globalThis.fetch = openai;
+  for (const [type, data, env] of [["live.call.incoming", { session_id: `live_${++n}` }, LIVE], ["realtime.call.incoming", { call_id: `rtc_${++n}` }, REALTIME]]) {
+    await hook(type, { type: "sip", sip_headers: from("40722123456"), ...data }, { ...deps(openai), lookup: async () => ({ known: false, author: "", language: "Romanian", timezone: "UTC", aboutThem: "" }) }, env);
+  }
+  await until("both turned down", () => rejected === 2);
+  assert.deepEqual(await rows(), []);
+});
+
+// --- The two calls made with voiceDeps.client -----------------------------------
+
+const luna = output_text => async () => ({ id: "resp_1", output_text, usage: { input_tokens: 100, output_tokens: 10 } });
+
+/**
+ * A Live call to a business over a real socket: they reach a phone menu, then
+ * hang up. missionDone reads the outcome, as app.ts does. Nothing here runs
+ * inside a chat of its own: the rows' chat is what voice.ts gives them.
+ */
+async function businessCall(create) {
+  const client = usage.meter({ responses: { create } });
+  const server = http.createServer(), wss = new WebSocketServer({ server });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  // ws dials wss://api.openai.com through https.request: send it here instead.
+  https.request = o => http.request({ ...o, host: "127.0.0.1", port: server.address().port, createConnection: undefined });
+  const heard = new Promise(r => wss.on("connection", ws => {
+    ws.on("message", buf => { const ev = JSON.parse(buf); if (ev.type === "session.commentary.append" && ev.delegation_id === "d1") { r(ev); ws.close(); } });
+    ws.send(JSON.stringify({ type: "session.input_transcript.delta", event_id: "e1", delta: "Pentru rezervări apăsați tasta 2." }));
+    ws.send(JSON.stringify({ type: "session.delegation.created", event_id: "e2", delegation: { id: "d1" } }));
+  }));
+  try {
+    const m = outbound.testMission({ business_name: "Restaurant Bun", goal: "o masă pentru 4" }, { chatId: CHAT, author: "Ana", timezone: "Europe/Bucharest" });
+    let outcome;
+    const d = { ...deps(async () => { throw new Error("not here"); }), client, missionDone: async (mm, text) => { outcome = await outbound.extractOutcome(client, mm, text); } };
+    const created = async () => new Response(JSON.stringify({ session: { id: `live_${++n}` }, transport: { sdp: "v=0" } }), { status: 201 });
+    assert.equal((await v.startBrowserCall("v=0", CHAT, d, LIVE, created, m)).status, 200);
+    const said = await heard;
+    await until("the outcome", () => outcome);
+    return { said, outcome, rows: (await rows()).filter(r => r.api === "responses").sort((a, b) => a.site.localeCompare(b.site)) };
+  } finally {
+    https.request = real.request;
+    wss.close(); server.close();
+  }
+}
+
+test("the phone menu and the outcome: a priced row each, on the chat the call was made for", { skip }, async () => {
+  const { said, outcome, rows: got } = await businessCall(req => luna(req.text.format.name === "menu" ? '{"press":"2","why":"reservations"}' : '{"reached":true,"done":true,"summary":"Booked."}')());
+  assert.match(said.content, /pressed 2/i);
+  assert.equal(outcome.done, true);
+  assert.deepEqual(got.map(r => [r.site, r.chatId, r.model, r.ok]), [
+    ["voiceOutbound:extractOutcome", CHAT, "gpt-5.6-luna", true], ["voiceOutbound:resolveHandOff", CHAT, "gpt-5.6-luna", true]]);
+  for (const r of got) assert.ok(r.usd > 0 && !r.unpriced);
+  assert.deepEqual(sent, []);
+});
+
+test("both failing on a missing model: a failed row each, one message, and the call carries on", { skip }, async () => {
+  const { said, outcome, rows: got } = await businessCall(async () => { throw Object.assign(new Error("404 The model `gpt-5.6-luna` does not exist"), { status: 404, code: "model_not_found" }); });
+  assert.match(said.content, /No lookups on this call/);
+  assert.match(outcome.summary, /Couldn't read how the call went/);
+  assert.deepEqual(got.map(r => [r.site, r.chatId, r.ok, r.error, r.usd]), [
+    ["voiceOutbound:extractOutcome", CHAT, false, "404 model_not_found", 0], ["voiceOutbound:resolveHandOff", CHAT, false, "404 model_not_found", 0]]);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /gpt-5\.6-luna\*/);
+});
+
+for (const [site, reply, run] of [
+  ["resolveHandOff", '{"press":"","why":""}', (c, m) => outbound.resolveHandOff(c, m, "press 1")],
+  ["extractOutcome", '{"summary":"ok"}', (c, m) => outbound.extractOutcome(c, m, "a call")],
+]) {
+  test(`${site} on its own: a missing model sends the alert, named for it`, { skip }, async () => {
+    const m = mission();
+    await usage.inChat(m.chatId, () => run(usage.meter({ responses: { create: luna(reply) } }), m));
+    assert.deepEqual((await rows()).map(r => [r.site, r.ok]), [[`voiceOutbound:${site}`, true]]);
+    assert.deepEqual(sent, []);
+    await usage.inChat(m.chatId, () => run(usage.meter({ responses: { create: async () => { throw Object.assign(new Error("404 The model gpt-5.6-luna has been deprecated"), { status: 404 }); } } }), m));
+    await usage.flush();
+    assert.equal(sent.length, 1);
+    assert.match(sent[0], new RegExp(`for voiceOutbound:${site}\\.`));
+  });
+}

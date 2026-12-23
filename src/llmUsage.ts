@@ -250,7 +250,7 @@ export type Call = {
     at: Date; api: string; model: string; site: string; chatId: string; source: string; ok: boolean; error: string;
     items: Items; input: number; output: number; reasoning: number; usd: number; unpriced: boolean; tier: string; ms: number; ref: string;
 };
-type Facts = { api?: string; site?: string; chatId?: string; source?: string; ms?: number; ref?: string; tier?: string; reasoning?: number; error?: string; at?: Date };
+type Facts = { api?: string; site?: string; chatId?: string; source?: string; ms?: number; ref?: string; tier?: string; reasoning?: number; error?: string; at?: Date; callStart?: boolean };
 
 const INPUTS: Item[] = ["text_in", "text_cached", "write_30m", "write_12h", "audio_in", "audio_cached", "image_in", "image_cached"];
 const OUTPUTS: Item[] = ["text_out", "audio_out", "image_out"];

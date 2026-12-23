@@ -29,7 +29,8 @@ const alertSchema = new mongoose.Schema({
 }, { versionKey: false });
 export const ModelAlert = mongoose.models.ModelAlert || mongoose.model("ModelAlert", alertSchema);
 
-export type Failure = { api?: string; site?: string; source?: string };
+/** `callStart`: OpenAI refused to start a phone call (GEP-317). */
+export type Failure = { api?: string; site?: string; source?: string; callStart?: boolean };
 
 const textOf = (e: any) => String(e?.message || e?.error?.message || "");
 
@@ -39,10 +40,13 @@ const textOf = (e: any) => String(e?.message || e?.error?.message || "");
 const GONE = /\bmodel:?\s.{0,200}?\b(deprecated|retired|discontinued|decommissioned|shut ?down|removed|no longer (available|supported|exists)|does(n['’]t| not) exist|not found)\b/is;
 
 /** Did this call fail because its model doesn't exist (any more)? Pure.
- *  Any other 404 (an expired response id, a file) is not that. */
-export function isModelGone(e: any): boolean {
-    if (Number(e?.status) !== 404) return false;
-    return e?.code === "model_not_found" || e?.error?.code === "model_not_found" || GONE.test(textOf(e));
+ *  Any other 404 (an expired response id, a file) is not that. When a phone
+ *  call is refused, the code `model_not_found` is enough on any 4xx but a 429:
+ *  which status those endpoints use isn't known. */
+export function isModelGone(e: any, callStart = false): boolean {
+    const status = Number(e?.status), code = e?.code === "model_not_found" || e?.error?.code === "model_not_found";
+    if (status === 404) return code || GONE.test(textOf(e));
+    return callStart && code && status >= 400 && status < 500 && status !== 429;
 }
 
 export function goneMessage(model: string, f: Failure, at: Date, error: string): string {
@@ -59,7 +63,7 @@ const seen = new WeakSet<object>();
 /** A model call failed. Never throws; resolves when any message is out. */
 export async function failure(model: string, e: any, f: Failure = {}): Promise<void> {
     try {
-        if (f.source === "replay" || !isModelGone(e)) return;
+        if (f.source === "replay" || !isModelGone(e, f.callStart)) return;
         if (mongoose.connection.readyState !== 1) return;
         if (seen.has(e)) return;
         seen.add(e);
