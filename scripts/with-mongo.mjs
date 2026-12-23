@@ -51,6 +51,7 @@ export const DB_SUITES = [
     "tests/groupFilesDb.test.mjs",
     "tests/creditsOutageDb.test.mjs",
     "tests/creditsBacklogDb.test.mjs",
+    "tests/modelAlertDb.test.mjs",
 ];
 
 async function main() {

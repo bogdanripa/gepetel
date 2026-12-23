@@ -58,6 +58,10 @@ alert. Every client wrapped by `meter()` (`src/llmUsage.ts`) and the main client
 `src/oai.ts` feed it, so background jobs count too. The in-chat "I'm out of credits" line
 (once a day per chat) is separate and unchanged.
 
+Another is the **retired-model alert** (GEP-309, `src/modelAlert.ts`): the first call that
+fails because OpenAI no longer has its model sends one message, once per model
+(ARCHITECTURE.md, *Operator Notifications*).
+
 **Catch-up once credits are back** (GEP-272, `src/creditsBacklog.ts`): a message that
 fails out of credits and was addressed to him (every 1:1 message; in a group, called by
 name or a reply to him — not the follow-up window, not a plain 429) is written to the

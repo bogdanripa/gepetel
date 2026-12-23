@@ -12,6 +12,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import mongoose from "mongoose";
 import outage from "./creditsOutage.js";
+import modelAlert from "./modelAlert.js";
 import { currentGroup } from "./wall.js";
 
 // ---------------------------------------------------------------------------
@@ -297,6 +298,9 @@ export function write(call: Call): void {
 
 const errorOf = (e: any) => [e?.status, e?.code || e?.type, e?.status ? "" : e?.message].filter(Boolean).join(" ") || "error";
 
+/** A failed call also feeds the retired-model alert (GEP-309), which needs the error itself, not errorOf(). */
+const noteFailure = (model: string, e: any, f: Facts) => keep(modelAlert.failure(model, e, f));
+
 /** Count one finished Responses call (a streamed one is counted by whoever read the stream). */
 export function record(model: string, res: any, f: Facts = {}): void {
     try {
@@ -308,7 +312,11 @@ export function record(model: string, res: any, f: Facts = {}): void {
 }
 /** Count a call that came back as an error: free, and worth seeing. */
 export function failed(model: string, e: any, f: Facts = {}): void {
-    try { write(callOf(model, {}, { ...here(), ...f, error: errorOf(e) })); } catch { /* counting only */ }
+    try {
+        const facts = { ...here(), ...f };
+        write(callOf(model, {}, { ...facts, error: errorOf(e) }));
+        noteFailure(model, e, facts);
+    } catch { /* counting only */ }
 }
 /** Count one response of a phone call, or one stretch of it heard and written down. */
 export function recordRealtime(model: string, usage: any, f: Facts = {}): void {
@@ -327,7 +335,12 @@ export function recordMinutes(model: string, seconds: number, f: Facts = {}): vo
 function counted(api: string, modelOf: (req: any) => string, items: (res: any, model: string) => Items, raw: (...a: any[]) => any) {
     return (req: any, ...rest: any[]) => {
         const where = here(), started = Date.now(), model = modelOf(req);
-        if (req?.stream) return raw(req, ...rest);
+        if (req?.stream) {
+            // Not counted here, but one refused before it starts still names its model.
+            const stream = raw(req, ...rest);
+            void Promise.resolve(stream).catch((e: any) => noteFailure(model, e, { ...where, api }));
+            return stream;
+        }
         return Promise.resolve().then(() => raw(req, ...rest)).then(
             (res: any) => {
                 try {
@@ -338,7 +351,13 @@ function counted(api: string, modelOf: (req: any) => string, items: (res: any, m
                 } catch { /* counting only */ }
                 return res;
             },
-            (e: any) => { try { write(callOf(model, {}, { ...where, api, ms: Date.now() - started, error: errorOf(e) })); } catch { /* counting only */ } throw e; });
+            (e: any) => {
+                try {
+                    write(callOf(model, {}, { ...where, api, ms: Date.now() - started, error: errorOf(e) }));
+                    noteFailure(model, e, { ...where, api });
+                } catch { /* counting only */ }
+                throw e;
+            });
     };
 }
 
