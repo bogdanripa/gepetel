@@ -2,7 +2,7 @@ import crypto from "crypto";
 import mongoose from "mongoose";
 import wall from "./wall.js";
 import u from "./util.js";
-import type { NamedMember, TaggedText, GroupZone, PendingGroupReminder } from "./util.js";
+import type { NamedMember, TaggedText, GroupZone, PendingGroupReminder, ReplyFor } from "./util.js";
 import type { GroupFilePointer } from "./groupFiles.js";
 import fx from "./fx.js";
 import dedup from "./db/dedup.js";
@@ -314,7 +314,8 @@ const messageArchiveSchema = new mongoose.Schema({
     messageId: { type: String, required: true, unique: true },
     chatId: { type: String, required: true, index: true },
     from: { type: String, default: "" },      // display name, or "Gepetel" for his own
-    text: { type: String, default: "" },
+    text: { type: String, default: "" },      // up to util.ARCHIVE_TEXT_MAX
+    dropped: { type: Number },                // characters beyond that; absent on rows from before GEP-308
     createdAt: { type: Date, default: Date.now, expires: 60 * 60 * 24 * 30 },
 });
 
@@ -1177,7 +1178,7 @@ async function pendingVoiceNotes(chatId: string, limit = 4): Promise<{ messageId
  *  than only this reply's context is what makes it stay said: every later turn
  *  reads the same history, and the next one would otherwise pay again. */
 async function resolveVoiceNote(messageId: string, transcript: string): Promise<void> {
-    await MessageArchive.updateOne({ messageId }, { $set: { text: String(transcript || "") } });
+    await MessageArchive.updateOne({ messageId }, { $set: u.archivedText(transcript) });
     await VoiceNote.deleteOne({ message_id: messageId });
 }
 
@@ -1552,6 +1553,9 @@ async function recentSharedGroupName(phoneNumber: string): Promise<string> {
 // primary's ObjectId counter increases in the order the writes arrived.
 const ARCHIVE_NEWEST_FIRST = { createdAt: -1, _id: -1 } as const;
 const ARCHIVE_OLDEST_FIRST = { createdAt: 1, _id: 1 } as const;
+// The most any read outside a reply's own window uses of one message: what the
+// archive held when they were written. It holds more now (GEP-308), for replies.
+const ARCHIVE_READ_CHARS = 4000;
 
 // What has actually been said lately in the group they both sit in — so a chat
 // he opened can refer to something real ("mi-a plăcut ce-ai zis despre X")
@@ -1697,7 +1701,7 @@ async function claimDueOutreachFollowUps(): Promise<{ phone: string; name: strin
             name: person?.name || "",
             groupName: String(row.outreachGroup || ""),
             attempt: sent + 1,
-            lastLine: String(last?.text || ""),
+            lastLine: String(last?.text || "").slice(0, ARCHIVE_READ_CHARS),
         });
     }
     return due;
@@ -2181,7 +2185,7 @@ async function archiveMessage(chatId: string, messageId: string, from: string, t
     try {
         await MessageArchive.updateOne(
             { messageId },
-            { $set: { chatId, from: from || "", text: String(text).slice(0, 4000) } },
+            { $set: { chatId, from: from || "", ...u.archivedText(text) } },
             { upsert: true }
         );
     } catch (e) {
@@ -2236,18 +2240,26 @@ async function resolveMentionNames(text: string): Promise<string> {
 // read as one continuous conversation even when they span a week, and the model
 // then treats last Tuesday's plans as today's. windowAsInput turns these into
 // gaps.
-async function getRecentMessages(chatId: string, limit = 50): Promise<{ from: string; text: string; at?: Date }[]> {
+//
+// `reply` is for the turns that write a reply to a person, and nobody else: they
+// get the long messages it is about in full (util.windowTexts). Everyone else —
+// the gate, check-ins, name days — keeps the ordinary limits. `current` marks
+// the row being answered, which the model is also sent as the message itself
+// (oai.withoutCurrent).
+async function getRecentMessages(chatId: string, limit = 50, reply?: ReplyFor): Promise<{ from: string; text: string; at?: Date; current?: boolean }[]> {
     const docs: any[] = await MessageArchive.find({ chatId })
         .sort(ARCHIVE_NEWEST_FIRST).limit(Math.max(1, limit)).lean();
-    const n = docs.length;
-    return docs.reverse().map((d, i) => ({
-        from: d.from || "",
-        // One long image description or transcription must not crowd out the
-        // other 49 messages — but the latest few are what's being talked
-        // about: a pasted invitation was cut at 500 characters, and the model
-        // said it "breaks off at 'Cina din…'" (2026-10-15).
-        text: String(d.text || "").slice(0, i >= n - 10 ? 3000 : 500),
-        at: d.createdAt ? new Date(d.createdAt) : undefined,
+    const rows = docs.reverse().map(d => ({ id: String(d.messageId || ""), from: d.from || "", text: String(d.text || ""), dropped: d.dropped as number | undefined, at: d.createdAt ? new Date(d.createdAt) : undefined }));
+    // One long image description or transcription must not crowd out the
+    // other 49 messages — but the latest few are what's being talked
+    // about: a pasted invitation was cut at 500 characters, and the model
+    // said it "breaks off at 'Cina din…'" (2026-10-15).
+    // In a 1:1 every line that isn't his is theirs, also from before they
+    // changed their profile name.
+    const texts = u.windowTexts(rows, reply && !u.isGroupChatId(chatId) ? { ...reply, answering: rows.map(r => r.from).filter(f => f !== "Gepetel") } : reply);
+    return rows.map((r, i) => ({
+        from: r.from, text: texts[i], at: r.at,
+        ...(reply?.currentId && r.id === reply.currentId ? { current: true } : {}),
     }));
 }
 
@@ -3764,7 +3776,7 @@ async function claimDueFollowUps(now = new Date()): Promise<DueFollowUp[]> {
         // The language they actually write in, not the one their phone's country
         // code implies. A Dutch number writing English got answered in Dutch.
         const theirs: any[] = await MessageArchive.find({ chatId, from: { $ne: "Gepetel" } }).sort(ARCHIVE_NEWEST_FIRST).limit(6).lean();
-        const language = u.conversationLanguage(theirs.map(x => String(x.text || "")), chatId);
+        const language = u.conversationLanguage(theirs.map(x => String(x.text || "").slice(0, ARCHIVE_READ_CHARS)), chatId);
         // What happened between deciding to come back and coming back. Without
         // it the question is written from the moment it was thought of: "did you
         // manage to add me to the group?", sent the morning after he had spent
@@ -3785,7 +3797,7 @@ async function claimDueFollowUps(now = new Date()): Promise<DueFollowUp[]> {
                     + (u.isAskedOnly(g.askedOnlyUntil) ? " That group has since asked you to keep quiet unless called." : ""));
             }
         }
-        due.push({ chatId, about: String(row.about || ""), name: person?.name || "", lastLine: String(last?.text || ""), language, since, facts });
+        due.push({ chatId, about: String(row.about || ""), name: person?.name || "", lastLine: String(last?.text || "").slice(0, ARCHIVE_READ_CHARS), language, since, facts });
     }
     return due;
 }
@@ -3899,7 +3911,7 @@ async function claimDueCapabilityNudges(
             if (already.some(r => r.capability === capability)) continue;
             if (CAPABILITY_CONNECTED[capability].test(connected)) continue;
             for (const msg of theirs) {
-                const text = String(msg.text || "");
+                const text = String(msg.text || "").slice(0, ARCHIVE_READ_CHARS);
                 // A screenshot description is Gepetel's words about their
                 // picture, not something they asked for.
                 if (/^(Screenshot|Photo|Image|Document):/i.test(text)) continue;

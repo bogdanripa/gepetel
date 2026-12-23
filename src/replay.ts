@@ -44,7 +44,7 @@ import usage from "./llmUsage.js";
 
 /** [from, text], and for kind "gossip" how many minutes ago it was said. */
 type Line = [string, string, number?];
-type Expect = { silent?: boolean; quiet?: boolean; reaction?: boolean; yes?: string[]; no?: string[]; calls?: string[]; callsAny?: string[]; notCalls?: string[]; args?: Record<string, Record<string, any>>; argsSay?: Record<string, string[]>; itemsAtLeast?: Record<string, number>; order?: string[]; maxChars?: number; is?: string; nothingNew?: boolean };
+type Expect = { silent?: boolean; quiet?: boolean; reaction?: boolean; yes?: string[]; no?: string[]; calls?: string[]; callsAny?: string[]; notCalls?: string[]; args?: Record<string, Record<string, any>>; argsSay?: Record<string, string[]>; itemsAtLeast?: Record<string, number>; oneEach?: Record<string, string[]>; order?: string[]; maxChars?: number; is?: string; nothingNew?: boolean };
 type Case = {
     name: string; from?: string; kind: "group" | "dm" | "gate" | "work-claim" | "follow-up" | "gossip";
     /** noFilter: a member switched swearing and trolling on for this group.
@@ -76,6 +76,10 @@ type Case = {
      *  creditsBacklog.catchUpNote renders from prompts/catch-up-credits.txt —
      *  never a hand copy. Each item: who asked, what, how many minutes ago. */
     catchUp?: { author: string; text: string; minutesAgo: number }[];
+    /** Who wrote the message being answered. The history then goes through what
+     *  production does to it (util.archivedText, util.windowTexts), so long
+     *  messages arrive whole or cut and marked exactly as they would there. */
+    answering?: string;
     history?: Line[]; message?: string; note?: string; last?: string; asked?: string; answer?: string;
     toolResults?: Record<string, any>; expect: Expect;
     /** Kind "gossip": what the cron fills in besides the conversation. `links`
@@ -89,6 +93,16 @@ const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "repla
 const asInput = (history: Line[] = [], named: boolean) => history.map(([from, text]) => from === "Gepetel"
     ? { role: "assistant" as const, content: text }
     : { role: "user" as const, content: named && from ? `${from}: ${text}` : text });
+
+/** The history as the model gets it: through the archive and the window when the
+ *  case says whom he is answering, with the message itself as the newest row. */
+export function historyOf(c: Pick<Case, "history" | "message" | "answering">): Line[] {
+    const lines = c.history || [];
+    if (!c.answering) return lines;
+    const rows = [...lines, [c.answering, String(c.message || "")] as Line].map(([from, text], i) => ({ id: String(i), from, ...u.archivedText(text) }));
+    const texts = u.windowTexts(rows, { answering: [c.answering], currentId: String(lines.length) });
+    return lines.map(([from, , ago], i) => [from, texts[i], ago]);
+}
 
 function groupInstructions(c: Case): string {
     const g = c.group || {};
@@ -178,7 +192,7 @@ async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Prom
     // Laid out as production lays it out, and with the prompt on every round.
     const first = shaped({
         model, instructions: group ? groupInstructions(c) : dmInstructions(c), tools, tool_choice: "auto",
-        input: [...asInput(c.history, group), { role: "user", content: asked(c) }],
+        input: [...asInput(historyOf(c), group), { role: "user", content: asked(c) }],
     });
     let out: any = await client.responses.create(first as any);
     // What a tool or search returned, as the live loop collects it (toolLoop.ts):
@@ -207,6 +221,21 @@ async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Prom
 
 const one = async (client: OpenAI, instructions: string, content: string, effort: "low" | "medium" = "low") =>
     String((await client.responses.create({ model: MODELS.small(), reasoning: { effort }, instructions, input: [{ role: "user", content }] } as any)).output_text || "").trim();
+
+/** Which of `wants` has no call (or item of a call's `items`) of its own: one
+ *  reminder naming the whole list counts for one item, not for all of them. */
+function withoutTheirOwn(wants: string[], made: Record<string, any>[]): string[] {
+    const units = made.flatMap(({ items, ...one }) => Array.isArray(items) && items.length ? [...items, ...(one.what && one.at ? [one] : [])] : [one]).map(x => JSON.stringify(x));
+    const takenBy = new Map<number, number>();
+    const place = (w: number, tried: Set<number>): boolean => units.some((text, i) => {
+        if (tried.has(i) || !new RegExp(wants[w], "iu").test(text)) return false;
+        tried.add(i);
+        if (takenBy.has(i) && !place(takenBy.get(i)!, tried)) return false;
+        takenBy.set(i, w);
+        return true;
+    });
+    return wants.filter((_, w) => !place(w, new Set()));
+}
 
 /** Why a run fails, or [] when it passes. */
 export function judge(e: Expect, text: string, calls: string[], args: Record<string, any>[] = []): string[] {
@@ -249,6 +278,11 @@ export function judge(e: Expect, text: string, calls: string[], args: Record<str
         if (!made.length) { why.push(`did not call ${tool}`); continue; }
         const most = Math.max(...made.map(a => Array.isArray(a.items) && a.items.length ? a.items.length + (a.what && a.at ? 1 : 0) : 1));
         if (most < least) why.push(`${tool} carried at most ${most} item(s) in one call, not ${least}`);
+    }
+    // A call for each of these, none shared: { create_reminder: ["Boiler", "Roof"] }.
+    for (const [tool, wants] of Object.entries(e.oneEach || {})) {
+        const missing = withoutTheirOwn(wants, args.filter(a => a.tool === tool));
+        if (missing.length) why.push(`no ${tool} of its own for ${missing.map(w => `/${w}/`).join(", ")}`);
     }
     if (e.maxChars && text.length > e.maxChars) why.push(`${text.length} characters, over ${e.maxChars}`);
     // A call's "nothing to add", judged by production's own predicate
