@@ -175,6 +175,19 @@ check("once the agent says it can fetch, the tool appears",
 check("and its schema asks for the query that makes it cheap",
   !!listWithFetch.result?.tools?.find(t => t.name === "fetch_url")?.inputSchema?.properties?.query);
 
+// 3c. The unattended check-ins (pulse.ts) are handed only what reads: never the
+// browser, the shell, a file sent, a job answered or cancelled, or the memory.
+ws.send(JSON.stringify({ t: "hello", agent_version: "0.2.0", capabilities: ["status", "fetch", "send", "memory", "jobs", "browse", "shell"] }));
+await new Promise(r => setTimeout(r, 150));
+const listFull = (await rpc("con_test", secret, "tools/list", {})).result?.tools || [];
+const { default: util } = await import("../dist/util.js");
+const annotated = listFull.some(t => typeof t.annotations?.readOnlyHint === "boolean");
+const forCheckIns = listFull.filter(t => util.looksReadOnlyTool(t, annotated)).map(t => t.name);
+check("a full install lists its seven tools", listFull.length === 7, JSON.stringify(listFull.map(t => t.name)));
+check("the check-ins get only the tools that read", JSON.stringify(forCheckIns) === JSON.stringify(["computer_status", "fetch_url"]), JSON.stringify(forCheckIns));
+ws.send(JSON.stringify({ t: "hello", agent_version: "0.2.0", capabilities: ["status", "fetch"] }));
+await new Promise(r => setTimeout(r, 150));
+
 const page = await rpc("con_test", secret, "tools/call",
   { name: "fetch_url", arguments: { url: "https://example.com/snagov", query: "kayak price" } });
 check("a page read on the Mac comes back", /40 lei/.test(page.result?.content?.[0]?.text || ""), JSON.stringify(page));

@@ -20,6 +20,13 @@ import wa from "../wa.js";
 /** What luna sees. Every word here is re-billed on every 1:1 reply. */
 type ToolDef = { name: string; description: string; capability?: string; inputSchema: any };
 
+/** The tools that only read. Listed as such (readOnlyHint), and every other one
+ *  as not: the unattended check-ins (pulse.ts) are handed what reads and
+ *  nothing else. With no hints they went by the name, "browse" passed for
+ *  looking, and for weeks they sent the person's own Chrome round their mail —
+ *  mail already connected — with each answer posted to the chat (2026-12-23). */
+const READS_ONLY = new Set(["computer_status", "fetch_url"]);
+
 const TOOLS: ToolDef[] = [
     {
         name: "computer_status",
@@ -359,6 +366,7 @@ export async function handleDeviceMcp(req: Request, res: Response): Promise<void
         res.json(rpcResult(id, {
             tools: toolsFor(device.capabilities).map(t => ({
                 name: t.name, description: t.description, inputSchema: t.inputSchema,
+                annotations: { readOnlyHint: READS_ONLY.has(t.name) },
             })),
         }));
         return;

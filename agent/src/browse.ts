@@ -3390,7 +3390,7 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
         try {
             switch (fc.name) {
                 case "finish": {
-                    const answer = String(a.answer ?? "").trim().slice(0, 1500);
+                    let answer = String(a.answer ?? "").trim().slice(0, 1500);
                     // A sign-in link for the person is no answer: they're
                     // away, and it would sign them in on their phone, not
                     // here (the owner got "Please sign in here: https://
@@ -3456,6 +3456,17 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
                             d.log?.(`browse: goal check — not finished yet (${goalRefusals}/${MAX_GOAL_REFUSALS}): ${missing.slice(0, 120)}`);
                             break;
                         }
+                    }
+                    // Refused to the limit, and the page is still another
+                    // account's than the goal's: the answer goes, but says
+                    // whose it is, and not as done. Two mail checks answered
+                    // "no messages" for an account that wasn't signed in
+                    // (2026-12-23).
+                    const other = answer && goalRefusals >= MAX_GOAL_REFUSALS ? otherAccount(goal, (page as Page | null) ?? here) : null;
+                    if (other && !answer.toLowerCase().includes(other.shown)) {
+                        answer = `${ro ? `${other.asked} nu e conectat aici: am citit în ${other.shown}.` : `${other.asked} isn't signed in here: this was read in ${other.shown}.`}\n\n${answer}`;
+                        a.done = false;
+                        d.log?.("browse: the answer is from another account than the goal's; it says so, and isn't given as done");
                     }
                     let outcome: BrowseResult["recipe"] = recipeOutcome;
                     // Remember it, if it can be done again blind: no person's

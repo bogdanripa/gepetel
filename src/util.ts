@@ -1119,14 +1119,15 @@ export function replyGateDecision(params: {
 
 // Whether an MCP tool only reads. The server's own readOnlyHint wins; a server
 // that annotates none of its tools gets judged by name — a verb that only
-// looks, and nothing in it that writes. Unsure means no.
+// looks, and nothing in it that writes. Unsure means no. "browse…" isn't such
+// a verb: browser_click acts, and so does a browser agent called "browse".
 export function looksReadOnlyTool(tool: any, serverAnnotates: boolean): boolean {
     const hint = tool?.annotations?.readOnlyHint;
     if (typeof hint === "boolean") return hint && tool?.annotations?.destructiveHint !== true;
     if (serverAnnotates) return false;
     const name = String(tool?.name || "").toLowerCase();
     if (/(create|update|delete|remove|send|write|modify|move|archive|trash|post|put|patch|add|set|cancel|reply|forward|draft|label|mark|accept|decline|respond|share|invite|pay|transfer|book|upload|insert|edit|rename|copy|execute|run)/.test(name)) return false;
-    return /^(list|get|search|read|find|query|fetch|lookup|look_up|describe|view|show|check|count|browse)/.test(name.replace(/^[a-z0-9]+[._-](?=(list|get|search|read|find|query|fetch))/, ""));
+    return /^(list|get|search|read|find|query|fetch|lookup|look_up|describe|view|show|check|count)/.test(name.replace(/^[a-z0-9]+[._-](?=(list|get|search|read|find|query|fetch))/, ""));
 }
 
 // An answer that is nothing but one emoji ("👍", "❤️", "😂") is an

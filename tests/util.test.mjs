@@ -2676,6 +2676,9 @@ describe("looksReadOnlyTool", () => {
     for (const n of ["search_threads", "list_events", "get_thread", "read_file_content", "gmail_search", "find_records"]) assert.equal(u.looksReadOnlyTool(T(n), false), true, n);
     for (const n of ["send_message", "create_event", "delete_event", "update_draft", "get_and_delete", "label_thread", "list_and_archive", "respond_to_event", "do_stuff"]) assert.equal(u.looksReadOnlyTool(T(n), false), false, n);
   });
+  test("driving a browser isn't reading, whatever its name says", () => {
+    for (const n of ["browse", "browser_click", "browser_type", "browser_navigate"]) assert.equal(u.looksReadOnlyTool(T(n), false), false, n);
+  });
 });
 
 describe("rosterHasBot / groupMembership (GEP-92)", () => {

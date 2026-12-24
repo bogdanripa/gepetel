@@ -1864,6 +1864,24 @@ describe("the loop acting in a real browser", chrome ? {} : { skip: "needs Googl
     assert.match(checks[0], /signed in as a different account from the one the goal is for/);
   });
 
+  // 2026-12-23: two mail checks for an account that wasn't signed in were
+  // refused twice each, then the same answer went out as done.
+  test("another account's page, refused to the limit: the answer says whose it is, and isn't given as done", async () => {
+    const run = async (goal, answer, verdict, lang) => browse({ goal, start_url: `http://127.0.0.1:${port}/mailbox`, chat_lang: lang }, { call, allowLoopback: true, sleep: fast, human: false,
+      llm: async req => req.tool_choice?.name === "goal_check" ? checked(verdict, "that account's mail")
+        : { output: [{ type: "function_call", name: "finish", arguments: JSON.stringify({ answer, done: true }) }] } });
+    const r = await run("Check the inbox for other@example.org for messages since 08:15", "No new messages.", false, "English");
+    assert.equal(r.achieved, false);
+    assert.match(r.content, /^other@example\.org isn't signed in here: this was read in owner@example\.com\.\n\nNo new messages\.$/);
+    const ro = await run("Check the inbox for other@example.org for messages since 08:15", "Niciun mesaj nou.", false, "Romanian");
+    assert.match(ro.content, /^other@example\.org nu e conectat aici: am citit în owner@example\.com\.\n\n/);
+    // The right account, or an answer the check accepts: left as it is.
+    const own = await run("Check the inbox for owner@example.com for messages since 08:15", "No new messages.", false, "English");
+    assert.equal(own.content, "No new messages."); assert.equal(own.achieved, undefined);
+    const ok = await run("Check the inbox for other@example.org for messages since 08:15", "No new messages.", true, "English");
+    assert.equal(ok.content, "No new messages."); assert.equal(ok.achieved, undefined);
+  });
+
   test(`the goal check says "not yet" at most ${MAX_GOAL_REFUSALS} times; then the answer goes through`, async () => {
     let checks = 0, finishes = 0;
     const llm = async req => {
