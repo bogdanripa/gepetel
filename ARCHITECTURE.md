@@ -642,6 +642,19 @@ date (deduped by `missed_alerted_for`; metadata only, logged at error if Telegra
 isn't configured). A task created after today's slot gets neither catch-up nor an
 alert for that day.
 
+**Skipped dates** (GEP-325). A recurring task can carry `skip_dates`, local dates
+(`"YYYY-MM-DD"`, in the task's timezone) on which it is neither due, catch-up hours
+included, nor missed. Nothing else moves: a fortnight keeps its phase and a skipped
+run isn't made up. Running it by hand still posts. On an update `skip_dates` **adds**
+and `unskip_dates` removes; no other edit touches the list. `util.editSkipDates`
+holds the checks (real dates, not past, recurring only, at most 60 upcoming) and
+drops past dates whenever the list is saved. `describeSchedule` ends with the
+upcoming ones it would have posted on ("…, except 2027-01-01"), so every listing
+shows them; a date it wouldn't post on anyway is kept and named in the tool result
+only. There is no holiday calendar in the code: the model works out the public
+holidays for the next 12 months, and after setting up an every-workday post it
+offers once to leave them out (`prompts/dm.txt`, section 7).
+
 This is deliberately **not** cron. Standard cron cannot express a fortnight: the
 day-of-week field repeats every week with no interval or phase. The usual
 workaround (`Friday within days 1-7 or 15-21`) drifts at month boundaries, because

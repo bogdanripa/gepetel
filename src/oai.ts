@@ -727,6 +727,10 @@ const SCHEDULE_TOOLS: any[] = [
           type: "string",
           description: "ONE-OFF only: the single date it should run, as YYYY-MM-DD in the GROUP's local time (today is allowed). Use this INSTEAD of days_of_week when they want it just once — 'vineri', 'pe 12', 'mâine'. Work the actual date out from the current date given to you."
         },
+        skip_dates: {
+          type: "array", items: { type: "string" },
+          description: "RECURRING only: dates it should NOT post on, as YYYY-MM-DD in the GROUP's local time (public holidays, a day off). It carries on by itself afterwards. Only dates they asked to leave out."
+        },
         question: { type: "string", description: "poll only: the poll question." },
         options: { type: "array", items: { type: "string" }, description: "poll only: 2-12 distinct answers." },
         allow_multiple: { type: "boolean", description: "poll only: true if people may pick several answers, false if only one. Ask them which they want — never assume." },
@@ -803,7 +807,7 @@ const SCHEDULE_TOOLS: any[] = [
   {
     type: "function",
     name: "update_scheduled_task",
-    description: "Change an existing scheduled task: its time, days, content, or pause/resume it (active).",
+    description: "Change an existing scheduled task: its time, days, content, the dates it skips, or pause/resume it (active). To leave out particular dates use skip_dates — never pause it or recreate it for that.",
     parameters: {
       type: "object",
       properties: {
@@ -814,6 +818,8 @@ const SCHEDULE_TOOLS: any[] = [
         interval_weeks: { type: "number", description: "Weeks between runs: 2 = fortnightly." },
         timezone: { type: "string", description: "IANA timezone, e.g. Europe/Bucharest." },
         active: { type: "boolean", description: "false pauses it, true resumes it." },
+        skip_dates: { type: "array", items: { type: "string" }, description: "RECURRING only: dates to ADD to the ones it doesn't post on, as YYYY-MM-DD. Dates already skipped stay skipped." },
+        unskip_dates: { type: "array", items: { type: "string" }, description: "Skipped dates it should post on again, as YYYY-MM-DD." },
         question: { type: "string" },
         options: { type: "array", items: { type: "string" } },
         allow_multiple: { type: "boolean" },
@@ -1591,6 +1597,15 @@ function taskForModel(t: any, groupName?: string): any {
     };
 }
 
+/** GEP-325: the result of setting skipped dates, naming those it wouldn't have
+ *  posted on anyway (a Saturday, for a workday post). They are kept, in case the
+ *  days change, but `when` leaves them out, so he has to be told. */
+function withIdleSkips(result: any, task: any, asked: unknown): any {
+    const idle = [...new Set((Array.isArray(asked) ? asked : [asked]).map(d => String(d ?? "").trim()))]
+        .filter(d => (task.skip_dates || []).includes(d) && !u.postsOnDate(task, d)).sort();
+    return idle.length ? { ...result, nothing_to_skip_on: idle, note: "It doesn't post on the nothing_to_skip_on dates anyway: say so if they asked for one of them." } : result;
+}
+
 // Fold the flat tool arguments into the payload shape mongo stores. Kept flat in
 // the schema because models handle flat arguments far more reliably than nested
 // objects; validation of what's required per kind happens in util.validateTaskPayload.
@@ -2253,6 +2268,7 @@ async function generateReply(
               anchor_date: args.anchor_date,
               days_of_month: args.days_of_month,
               run_on_date: args.run_on_date,
+              skip_dates: args.skip_dates,
               timezone: args.timezone,
               created_by_name: author,
             }, ctx);
@@ -2262,14 +2278,14 @@ async function generateReply(
             console.log(`[post] …${u.phoneDigits(userId).slice(-4)} ${name} held: duplicate`);
             task = null;
           }
-          result = task ? taskForModel(task, groups.find(g => g.chatId === args.group_chat_id)?.name) : ALREADY_POSTED;
+          result = task ? withIdleSkips(taskForModel(task, groups.find(g => g.chatId === args.group_chat_id)?.name), task, args.skip_dates) : ALREADY_POSTED;
         } else if (name === "list_scheduled_tasks") {
           const list = await m.listScheduledTasks(args.group_chat_id || undefined, ctx);
           result = list.map((t: any) => taskForModel(t));
         } else if (name === "update_scheduled_task") {
           const existing = await m.getScheduledTask(args.task_id, ctx);
           const patch: any = {};
-          for (const k of ["hour_local", "days_of_week", "days_of_month", "interval_weeks", "timezone", "active"]) {
+          for (const k of ["hour_local", "days_of_week", "days_of_month", "interval_weeks", "timezone", "active", "skip_dates", "unskip_dates"]) {
             if (args[k] !== undefined) patch[k] = args[k];
           }
           // Only rebuild the payload if a content field actually changed —
@@ -2278,7 +2294,7 @@ async function generateReply(
             patch.payload = taskPayloadFromArgs(existing.kind, args);
           }
           const task = await m.updateScheduledTask(args.task_id, patch, ctx);
-          result = taskForModel(task, groups.find(g => g.chatId === task.chat_id)?.name);
+          result = withIdleSkips(taskForModel(task, groups.find(g => g.chatId === task.chat_id)?.name), task, args.skip_dates);
         } else if (name === "run_scheduled_task_now") {
           const r = await m.runScheduledTaskNow(args.task_id, scheduledDeps(), ctx);
           // Report the real outcome — the model must never claim a send

@@ -651,6 +651,58 @@ describe("describeSchedule", () => {
   });
 });
 
+describe("skipped dates (GEP-325)", () => {
+  const tz = "Europe/Bucharest";
+  const wd = { hour_local: 9, days_of_week: [1, 2, 3, 4, 5], timezone: tz };
+  const at = (ymd, utcHour) => new Date(`${ymd}T${String(utcHour).padStart(2, "0")}:00:00Z`);   // winter: local is +2
+  const neverOn = (t, ymd) => {
+    for (let h = 0; h < 22; h++) {
+      assert.equal(u.isTaskDue(t, at(ymd, h)), false, `due at ${h}Z`);
+      assert.equal(u.isTaskMissed(t, at(ymd, h)), false, `missed at ${h}Z`);
+    }
+  };
+  test("weekly: not due at its hour or in the catch-up hours, never missed, back the next workday", () => {
+    const t = { ...wd, skip_dates: ["2027-01-01"] };   // a Friday
+    assert.equal(u.isTaskDue(wd, at("2027-01-01", 7)), true, "without the skip it would post");
+    neverOn(t, "2027-01-01");
+    for (const h of [7, 8, 9]) assert.equal(u.isTaskDue(t, at("2027-01-04", h)), true);
+    assert.equal(u.isTaskMissed(t, at("2027-01-04", 10)), true);
+  });
+  test("every other week: the skip doesn't move the rhythm", () => {
+    const t = { ...wd, days_of_week: [5], interval_weeks: 2, anchor_date: "2026-12-18", skip_dates: ["2027-01-01"] };
+    neverOn(t, "2027-01-01");
+    neverOn(t, "2027-01-08");
+    assert.equal(u.isTaskDue(t, at("2027-01-15", 7)), true);
+  });
+  test("monthly, the 31st moved to a short month's last day", () => {
+    const t = { hour_local: 9, days_of_month: [31], days_of_week: [], timezone: tz, skip_dates: ["2027-02-28"] };
+    neverOn(t, "2027-02-28");
+    assert.equal(u.isTaskDue({ ...t, skip_dates: [] }, at("2027-02-28", 7)), true);
+    assert.equal(u.isTaskDue(t, at("2027-01-31", 7)), true);
+  });
+  test("the date is the task's own, not UTC's", () => {
+    // 00:00 on 1 January in Bucharest is still 31 December in UTC.
+    const t = { ...wd, hour_local: 0, days_of_week: [0, 1, 2, 3, 4, 5, 6], skip_dates: ["2027-01-01"] };
+    assert.equal(u.isTaskDue(t, new Date("2026-12-31T22:00:00Z")), false);
+    assert.equal(u.isTaskDue({ ...t, skip_dates: ["2026-12-31"] }, new Date("2026-12-31T22:00:00Z")), true);
+  });
+  test("the description lists upcoming dates it would have posted on, and nothing else", () => {
+    const now = at("2026-12-25", 7), base = "every workday at 09:00 (Europe/Bucharest)";
+    const say = (skip_dates, o = {}) => u.describeSchedule({ ...wd, ...o, skip_dates }, now);
+    assert.equal(say(["2027-01-01"]), `${base}, except 2027-01-01`);
+    assert.equal(say(["2027-01-06", "2026-12-25", "2026-12-24", "2027-01-02"]), `${base}, except 2026-12-25, 2027-01-06`, "not a past one, not a Saturday");
+    for (const none of [undefined, null, [], ["2026-12-24"], ["2027-01-02"]]) assert.equal(say(none), base);
+    assert.equal(say(["2027-01-01", "2027-01-08"], { days_of_week: [5], interval_weeks: 2, anchor_date: "2026-12-18" }), "every other Fri at 09:00 (Europe/Bucharest), except 2027-01-01");
+    assert.equal(say(["2027-02-28"], { days_of_month: [31], days_of_week: [] }), "the 31 of every month at 09:00 (Europe/Bucharest), except 2027-02-28");
+  });
+  test("today can be skipped, by the task's own calendar", () => {
+    const now = new Date("2026-12-31T22:30:00Z");   // already 1 January in Bucharest
+    assert.deepEqual(u.editSkipDates([], { add: ["2027-01-01"] }, { timezone: tz }, now), ["2027-01-01"]);
+    assert.throws(() => u.editSkipDates([], { add: ["2026-12-31"] }, { timezone: tz }, now), /in the past/);
+    assert.deepEqual(u.editSkipDates([], { add: ["2026-12-31"] }, { timezone: "UTC" }, now), ["2026-12-31"]);
+  });
+});
+
 describe("validateTaskPayload", () => {
   test("text: trims and requires content", () => {
     assert.deepEqual(u.validateTaskPayload("text", { text: "  standup time  " }), { text: "standup time" });

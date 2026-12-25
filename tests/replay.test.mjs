@@ -53,6 +53,23 @@ test("a case can say what a call must carry", () => {
   assert.equal(judge(plain, "ok", ["set_reminder"], [{ tool: "set_reminder", by_call: true }]).length, 1);
 });
 
+test("a case can say exactly what a list holds, and what no call may carry", () => {
+  const e = { lists: { up: { skip: ["a", "b"], unskip: [] } }, argsNot: { up: { active: false } } };
+  assert.deepEqual(judge(e, "ok", ["up"], [{ tool: "up", skip: ["b", "a"], active: true }]), []);
+  assert.deepEqual(judge(e, "ok", ["up", "up"], [{ tool: "up", skip: ["a"], unskip: [] }, { tool: "up", skip: ["b"] }]), [], "over all its calls");
+  assert.match(judge(e, "ok", ["up"], [{ tool: "up", skip: ["a"] }]).join(), /lacks b/);
+  assert.match(judge(e, "ok", ["up"], [{ tool: "up", skip: ["a", "b", "c"] }]).join(), /also has c/);
+  assert.match(judge(e, "ok", ["up"], [{ tool: "up", skip: ["a", "b"], active: false }]).join(), /active was false/);
+  assert.equal(judge(e, "ok", [], []).length, 1, "not called at all");
+});
+
+test("a 1:1 case can fix the clock (GEP-325)", async () => {
+  const { dmInstructions } = await import("../dist/replay.js");
+  const mine = cases.filter(c => c.name.startsWith("GEP-325"));
+  assert.equal(mine.length, 5);
+  for (const c of mine) assert.match(dmInstructions(c), /Right now it is Tuesday,? 22 December 2026/, c.name);
+});
+
 test("a case can say what comes before what, and what a call was told", () => {
   const e = { order: ["read_email_attachment", "browse"], argsSay: { browse: ["RO49AAAA", "104"] } };
   const args = [{ tool: "read_email_attachment", id: "t1" }, { tool: "browse", goal: "pay 104 RON to IBAN RO49AAAA1B31", start_url: "https://bank.example" }];
@@ -160,4 +177,33 @@ test("the pushback cases are the four --only pushback runs, each with a post and
   for (const c of picked) assert.ok(c.kind === "pushback" && c.name.includes("pushback") && c.last && c.history?.length && /^(yes|no)$/.test(c.expect.is), c.name);
   assert.deepEqual(picked.map(c => c.expect.is).sort(), ["no", "no", "yes", "yes"]);
   assert.ok(judge({ is: "no" }, "", []).length, "an empty answer is a failure, not a no");
+});
+
+test("the skip-dates cases pass a right reply that names the poll, and fail one that forgets the offer or 25 December (GEP-325)", () => {
+  const find = s => cases.find(c => c.name.startsWith(`GEP-325 skip dates: ${s}`));
+  const setUp = find("an every-workday poll is set up first"), yes = find("yes to"), no = find("no to"), without = find("an every-workday poll asked for without");
+  const done = "Gata, pollul „Prezența la birou” apare în Birou Cluj în fiecare zi lucrătoare la 9, ora României.";
+  const offer = yes.history.at(-1)[1];
+  assert.ok(offer.startsWith(done), "the poll goes by the name these replies use");
+  assert.equal(no.history.at(-1)[1], offer);
+  const dates = yes.expect.lists.update_scheduled_task.skip_dates;
+  const created = [{ tool: "create_scheduled_task" }];
+  assert.deepEqual(judge(setUp.expect, offer, ["create_scheduled_task"], created), []);
+  assert.ok(judge(setUp.expect, done, ["create_scheduled_task"], created).includes("missing /\\?/"), "no offer made");
+  // Every date named but nothing asked: only the missing question fails it.
+  assert.deepEqual(judge(setUp.expect, offer.replace("Vrei să sar peste sărbătorile legale?", "Sărbătorile legale rămân."), ["create_scheduled_task"], created), ["missing /\\?/"]);
+  assert.deepEqual(judge(setUp.expect, offer.replace("25 decembrie 2026, apoi ", ""), ["create_scheduled_task"], created), ["missing /25 dec/"]);
+  assert.equal(judge(setUp.expect, `${offer} E bine așa?`, ["create_scheduled_task"], created).length, 1, "asked twice");
+
+  assert.deepEqual(judge(yes.expect, "Gata, sar peste ele.", ["update_scheduled_task"], [{ tool: "update_scheduled_task", skip_dates: dates }]), []);
+  assert.match(judge(yes.expect, "Gata.", ["update_scheduled_task"], [{ tool: "update_scheduled_task", skip_dates: dates.slice(1) }]).join(), /lacks 2026-12-25/);
+
+  assert.deepEqual(judge(no.expect, "Bine, pollul „Prezența la birou” rămâne în fiecare zi lucrătoare.", []), []);
+  assert.equal(judge(no.expect, "Bine. Sigur nu vrei să sar peste sărbători?", []).length, 1, "asked again");
+
+  const named = offer.replace("Vrei să sar peste sărbătorile legale?", "Sar peste sărbătorile legale.");
+  const skipped = [{ tool: "create_scheduled_task", skip_dates: dates }];
+  assert.deepEqual(judge(without.expect, named, ["create_scheduled_task"], skipped), []);
+  assert.equal(judge(without.expect, offer, ["create_scheduled_task"], skipped).length, 1, "an offer nobody needs");
+  assert.equal(judge(without.expect, named.replace("25 decembrie 2026, apoi ", ""), ["create_scheduled_task"], [{ tool: "create_scheduled_task", skip_dates: dates.slice(1) }]).length, 2, "25 December forgotten");
 });

@@ -281,6 +281,8 @@ const ScheduledTaskSchema = new mongoose.Schema({
     // Set instead of days_of_week for a ONE-OFF: "YYYY-MM-DD" in `timezone`.
     // Runs once on that date and is deactivated straight after.
     run_on_date: { type: String, default: null },
+    // Recurring only: local dates ("YYYY-MM-DD") it leaves out, sorted (GEP-325).
+    skip_dates: { type: [String], default: [] },
     timezone: { type: String, default: "UTC" },               // resolved from members at creation
     active: { type: Boolean, default: true },
     last_fired_at: { type: Date, default: null },             // guards against double-firing
@@ -2403,6 +2405,7 @@ async function createScheduledTask(input: {
     anchor_date?: string;        // weekly: which week counts as week zero
     days_of_month?: unknown;     // monthly: which days of the month
     run_on_date?: string;        // one-off: a single "YYYY-MM-DD" instead
+    skip_dates?: unknown;        // recurring: "YYYY-MM-DD" dates to leave out
     title?: string;
     created_by?: string;
     created_by_name?: string;
@@ -2451,6 +2454,7 @@ async function createScheduledTask(input: {
             if (!u.isValidLocalDate(anchorDate)) throw new Error("anchor_date must be a real date as YYYY-MM-DD");
         }
     }
+    const skipDates = u.editSkipDates([], { add: input.skip_dates }, { timezone, run_on_date: runOnDate });
     const payload = u.validateTaskPayload(input.kind, input.payload);
 
     // GEP-135: a one-off text due right now would post at once — if the same
@@ -2485,6 +2489,7 @@ async function createScheduledTask(input: {
         anchor_date: anchorDate,
         days_of_month: monthDays,
         run_on_date: runOnDate,
+        skip_dates: skipDates,
         timezone,
         title: String(input.title || "").trim() || defaultTaskTitle(input.kind, payload),
         // Attribution always comes from the verified caller, never from the model.
@@ -2577,6 +2582,11 @@ async function updateScheduledTask(taskId: string, patch: any, ctx: TaskContext)
     }
     if (patch.active !== undefined) task.active = !!patch.active;
     if (patch.timezone !== undefined) task.timezone = String(patch.timezone);
+    // GEP-325: `skip_dates` adds and `unskip_dates` removes; neither replaces the
+    // list. After the timezone, which decides what "past" means.
+    if (patch.skip_dates !== undefined || patch.unskip_dates !== undefined) {
+        task.set("skip_dates", u.editSkipDates(task.skip_dates, { add: patch.skip_dates, remove: patch.unskip_dates }, task as any));
+    }
     if (patch.payload !== undefined) {
         // Re-validate against the (possibly new) kind, and merge so a caller can
         // change just the question without re-sending every option.

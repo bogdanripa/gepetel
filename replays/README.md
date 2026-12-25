@@ -17,6 +17,10 @@ remembered `topics` and the `links` as the link reader returns them. It runs on
 
     node dist/replay.js --only gossip --runs 3
 
+A case that expects particular dates needs a fixed clock, or it goes stale:
+`group.now` for a group, `person.now` for a 1:1 (ISO, UTC). `expect.lists` is
+the exact content of a list argument, `expect.argsNot` what no call may carry.
+
 Nothing is sent and nothing is stored. Run them before changing a prompt or a
 model. When something goes wrong in a chat, the fix comes with a case here.
 
