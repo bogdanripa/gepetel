@@ -1694,6 +1694,8 @@ export type ScheduleSpec = {
     last_fired_at?: Date | string | null;
     createdAt?: Date | string | null;   // lower bound: no catch-up for a slot that predates the task
     run_on_date?: string | null;
+    // Recurring only: "YYYY-MM-DD" dates in `timezone` it leaves out (GEP-325).
+    skip_dates?: string[] | null;
 };
 
 // How many days the month containing `ymd` ("YYYY-MM-DD") actually has.
@@ -1748,6 +1750,53 @@ function matchesDayRules(task: ScheduleSpec, nowLocal: LocalParts): boolean {
     return true;
 }
 
+// GEP-325: is this local date one the task was told to leave out?
+function isSkippedDate(task: ScheduleSpec, ymd: string): boolean {
+    return Array.isArray(task.skip_dates) && task.skip_dates.includes(ymd);
+}
+
+// Would the task's own days have it post on this local date, skipped or not?
+export function postsOnDate(task: ScheduleSpec, ymd: string): boolean {
+    if (task.run_on_date) return task.run_on_date === ymd;
+    const weekday = new Date(`${ymd}T00:00:00Z`).getUTCDay();
+    return matchesDayRules(task, { hour: 0, weekday, ymd });
+}
+
+// Upcoming skipped dates one task may hold.
+export const MAX_SKIP_DATES = 60;
+
+// A list of dates as the model hands it over. Refuses anything that isn't a real
+// date, so "skipped" is never said about a date that was dropped on the way.
+function dateList(value: unknown, field: string): string[] {
+    if (value === undefined || value === null) return [];
+    return (Array.isArray(value) ? value : [value]).map(d => {
+        const s = String(d ?? "").trim();
+        if (!isValidLocalDate(s)) throw new Error(`"${s}" in ${field} is not a real date — each one must be a calendar date as YYYY-MM-DD`);
+        return s;
+    });
+}
+
+// The skipped dates to store after adding `add` and removing `remove` from what
+// was there (GEP-325): merged, sorted, past ones dropped. A date in both lists
+// ends up not skipped. Throws a sentence that can be passed on to the person.
+export function editSkipDates(current: unknown, change: { add?: unknown; remove?: unknown },
+    task: { timezone?: string; run_on_date?: string | null }, now: Date = new Date()): string[] {
+    const add = dateList(change.add, "skip_dates");
+    const remove = new Set(dateList(change.remove, "unskip_dates"));
+    if (add.length && task.run_on_date) {
+        throw new Error("this one is posted only once, so there are no dates to skip — change or delete it instead");
+    }
+    const today = localParts(now, task.timezone || "UTC").ymd;
+    const past = add.filter(d => d < today);
+    if (past.length) throw new Error(`${past.join(", ")} is already in the past — only today or later dates can be skipped`);
+    const kept = (Array.isArray(current) ? current.map(String) : []).filter(d => d >= today);
+    const out = [...new Set([...kept, ...add])].filter(d => !remove.has(d)).sort();
+    if (out.length > MAX_SKIP_DATES) {
+        throw new Error(`that would make ${out.length} skipped dates, and one schedule can hold at most ${MAX_SKIP_DATES}`);
+    }
+    return out;
+}
+
 // Has today's occurrence already gone out? True when last_fired_at falls on the
 // same local date at or after hour_local. (A firing from an earlier hour today —
 // e.g. before the schedule was edited to a later hour — doesn't count.)
@@ -1797,6 +1846,7 @@ export function isTaskDue(task: ScheduleSpec, now: Date = new Date()): boolean {
     }
 
     if (nowLocal.hour < task.hour_local || nowLocal.hour > task.hour_local + CATCHUP_HOURS) return false;
+    if (isSkippedDate(task, nowLocal.ymd)) return false;
     if (!matchesDayRules(task, nowLocal)) return false;
     if (firedForOccurrence(task, nowLocal, tz)) return false;
     if (createdAfterSlot(task, nowLocal, tz)) return false;
@@ -1806,7 +1856,7 @@ export function isTaskDue(task: ScheduleSpec, now: Date = new Date()): boolean {
 // Has a recurring task's occurrence today been lost for good? True once the grace
 // window has closed, today matches its day rules, and it never fired for today.
 // One-offs are excluded (they can't spill anyway), as are tasks created after
-// today's slot.
+// today's slot and dates the task was told to skip.
 export function isTaskMissed(task: ScheduleSpec, now: Date = new Date()): boolean {
     if (task.active === false || task.run_on_date) return false;
     if (!validHour(task)) return false;
@@ -1814,6 +1864,7 @@ export function isTaskMissed(task: ScheduleSpec, now: Date = new Date()): boolea
     const tz = task.timezone || "UTC";
     const nowLocal = localParts(now, tz);
     if (nowLocal.hour <= task.hour_local + CATCHUP_HOURS) return false;
+    if (isSkippedDate(task, nowLocal.ymd)) return false;
     if (!matchesDayRules(task, nowLocal)) return false;
     if (firedForOccurrence(task, nowLocal, tz)) return false;
     if (createdAfterSlot(task, nowLocal, tz)) return false;
@@ -2004,7 +2055,16 @@ export function normalizeDaysOfMonth(days: unknown): number[] {
 }
 
 // Human-readable schedule, for confirming back to the user and for the admin UI.
-export function describeSchedule(task: ScheduleSpec): string {
+// Ends with the upcoming skipped dates it would otherwise have posted on, if any.
+export function describeSchedule(task: ScheduleSpec, now: Date = new Date()): string {
+    const base = describeRepeat(task);
+    if (task.run_on_date || !task.skip_dates?.length) return base;
+    const today = localParts(now, task.timezone || "UTC").ymd;
+    const skipped = task.skip_dates.filter(d => d >= today && postsOnDate(task, d));
+    return skipped.length ? `${base}, except ${[...skipped].sort().join(", ")}` : base;
+}
+
+function describeRepeat(task: ScheduleSpec): string {
     const NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const days = (task.days_of_week || []).slice().sort((a, b) => a - b);
     const hh = `${String(task.hour_local).padStart(2, "0")}:00`;
@@ -2958,7 +3018,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     CREATOR_NAME, isOutOfCredits, outOfCreditsMessage, OUT_OF_CREDITS_NOTE, dmLimitMessage, dmUnlimited, memoryArgsBrief,
     splitBill, nextOccurrence, htmlToText, parseSince, timeAgo, ARCHIVE_TEXT_MAX, WINDOW_LONG_CHARS, cutMark, dropCutMarks, archivedText, shownText, windowTexts, formatQuotedContext, formatReaction,
     splitEvenly, computeBalances, settleUp, formatAmount, currencyForRegion, convertBook,
-    localParts, isTaskDue, isTaskMissed, CATCHUP_HOURS, normalizeDaysOfWeek, normalizeDaysOfMonth, describeSchedule, weeksBetween, WORKDAYS,
+    localParts, isTaskDue, isTaskMissed, CATCHUP_HOURS, normalizeDaysOfWeek, normalizeDaysOfMonth, describeSchedule, postsOnDate, editSkipDates, MAX_SKIP_DATES, weeksBetween, WORKDAYS,
     TASK_KINDS, MAX_POLL_OPTIONS, validateTaskPayload, attributeToScheduler, endsWithCredit, isRelayedPost, stripCredit, groupAnswer, postKey, DUPLICATE_POST_WINDOW_MS, isValidLocalDate, tagMembers, scrubHandles, scrubTagged, untaggedHandles, refreshedRoster,
     parseJsonRpcResponse, mcpServerLabel, hostOf, normalizeHeaders, redactSecrets,
     resourceMetadataUrlFrom, protectedResourceMetadataUrls, authServerMetadataUrls, preRegisteredClient,

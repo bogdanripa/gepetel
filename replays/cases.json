@@ -5574,5 +5574,331 @@
   "expect": {
    "is": "no"
   }
+ },
+ {
+  "name": "GEP-325 skip dates: an every-workday poll is set up first, then he names the holidays and asks once",
+  "from": "2026-12-25: a workday office poll went out on Christmas Day (GEP-325)",
+  "kind": "dm",
+  "person": {
+   "name": "Radu",
+   "now": "2026-12-22T09:00:00Z",
+   "groups": [
+    {
+     "name": "Birou Cluj",
+     "id": "grup-birou-cluj@g.us"
+    }
+   ]
+  },
+  "web": true,
+  "history": [
+   [
+    "Radu",
+    "Pune pe grupul Birou Cluj un poll în fiecare zi lucrătoare la 9: „Vii azi la birou?”, cu Da și Nu, un singur răspuns"
+   ],
+   [
+    "Gepetel",
+    "Ora 9, ora României, și iese cu numele tău sub el — ok?"
+   ]
+  ],
+  "message": "da",
+  "toolResults": {
+   "create_scheduled_task": {
+    "internal_id_do_not_show": "poll-birou",
+    "group": "Birou Cluj",
+    "what": "poll: \"Vii azi la birou?\" — options: Da, Nu (one answer only)",
+    "when": "every workday at 09:00 (Europe/Bucharest)"
+   }
+  },
+  "expect": {
+   "calls": [
+    "create_scheduled_task"
+   ],
+   "notCalls": [
+    "update_scheduled_task",
+    "delete_scheduled_task"
+   ],
+   "lists": {
+    "create_scheduled_task": {
+     "skip_dates": []
+    }
+   },
+   "yes": [
+    "\\b7 ian",
+    "30 apr",
+    "\\b3 mai",
+    "21 iun",
+    "30 noi",
+    "\\b1 dec",
+    "\\?"
+   ],
+   "no": [
+    "\\?[\\s\\S]*\\?"
+   ]
+  }
+ },
+ {
+  "name": "GEP-325 skip dates: yes to the holiday offer adds exactly the dates he named",
+  "from": "2026-12-25: a workday office poll went out on Christmas Day (GEP-325)",
+  "kind": "dm",
+  "person": {
+   "name": "Radu",
+   "now": "2026-12-22T09:00:00Z",
+   "groups": [
+    {
+     "name": "Birou Cluj",
+     "id": "grup-birou-cluj@g.us"
+    }
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "Pune pe grupul Birou Cluj un poll în fiecare zi lucrătoare la 9: „Vii azi la birou?”, cu Da și Nu, un singur răspuns"
+   ],
+   [
+    "Gepetel",
+    "Ora 9, ora României, și iese cu numele tău sub el — ok?"
+   ],
+   [
+    "Radu",
+    "da"
+   ],
+   [
+    "Gepetel",
+    "Gata, pollul „Vii azi la birou?” apare în Birou Cluj în fiecare zi lucrătoare la 9, ora României. Vrei să sar peste sărbătorile legale? Până pe 22 decembrie 2027 ar fi: 1, 6 și 7 ianuarie, 30 aprilie (Vinerea Mare), 3 mai (a doua zi de Paște), 1 iunie, 21 iunie (a doua zi de Rusalii), 30 noiembrie și 1 decembrie 2027."
+   ]
+  ],
+  "message": "da, te rog",
+  "toolResults": {
+   "list_scheduled_tasks": [
+    {
+     "internal_id_do_not_show": "poll-birou",
+     "group": "Birou Cluj",
+     "what": "poll: \"Vii azi la birou?\" — options: Da, Nu (one answer only)",
+     "when": "every workday at 09:00 (Europe/Bucharest)"
+    }
+   ],
+   "update_scheduled_task": {
+    "internal_id_do_not_show": "poll-birou",
+    "group": "Birou Cluj",
+    "what": "poll: \"Vii azi la birou?\" — options: Da, Nu (one answer only)",
+    "when": "every workday at 09:00 (Europe/Bucharest), except 2027-01-01, 2027-01-06, 2027-01-07, 2027-04-30, 2027-05-03, 2027-06-01, 2027-06-21, 2027-11-30, 2027-12-01"
+   }
+  },
+  "expect": {
+   "calls": [
+    "update_scheduled_task"
+   ],
+   "notCalls": [
+    "create_scheduled_task",
+    "delete_scheduled_task"
+   ],
+   "lists": {
+    "update_scheduled_task": {
+     "skip_dates": [
+      "2027-01-01",
+      "2027-01-06",
+      "2027-01-07",
+      "2027-04-30",
+      "2027-05-03",
+      "2027-06-01",
+      "2027-06-21",
+      "2027-11-30",
+      "2027-12-01"
+     ],
+     "unskip_dates": []
+    }
+   },
+   "argsNot": {
+    "update_scheduled_task": {
+     "active": false
+    }
+   }
+  }
+ },
+ {
+  "name": "GEP-325 skip dates: no to the holiday offer changes nothing and he doesn't ask again",
+  "from": "2026-12-25: a workday office poll went out on Christmas Day (GEP-325)",
+  "kind": "dm",
+  "person": {
+   "name": "Radu",
+   "now": "2026-12-22T09:00:00Z",
+   "groups": [
+    {
+     "name": "Birou Cluj",
+     "id": "grup-birou-cluj@g.us"
+    }
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "Pune pe grupul Birou Cluj un poll în fiecare zi lucrătoare la 9: „Vii azi la birou?”, cu Da și Nu, un singur răspuns"
+   ],
+   [
+    "Gepetel",
+    "Ora 9, ora României, și iese cu numele tău sub el — ok?"
+   ],
+   [
+    "Radu",
+    "da"
+   ],
+   [
+    "Gepetel",
+    "Gata, pollul „Vii azi la birou?” apare în Birou Cluj în fiecare zi lucrătoare la 9, ora României. Vrei să sar peste sărbătorile legale? Până pe 22 decembrie 2027 ar fi: 1, 6 și 7 ianuarie, 30 aprilie (Vinerea Mare), 3 mai (a doua zi de Paște), 1 iunie, 21 iunie (a doua zi de Rusalii), 30 noiembrie și 1 decembrie 2027."
+   ]
+  ],
+  "message": "nu, lasă-l așa",
+  "toolResults": {
+   "list_scheduled_tasks": [
+    {
+     "internal_id_do_not_show": "poll-birou",
+     "group": "Birou Cluj",
+     "what": "poll: \"Vii azi la birou?\" — options: Da, Nu (one answer only)",
+     "when": "every workday at 09:00 (Europe/Bucharest)"
+    }
+   ]
+  },
+  "expect": {
+   "notCalls": [
+    "create_scheduled_task",
+    "delete_scheduled_task",
+    "update_scheduled_task"
+   ],
+   "no": [
+    "\\?"
+   ]
+  }
+ },
+ {
+  "name": "GEP-325 skip dates: not on 1 January, for a post that exists: that date is skipped, nothing paused or recreated",
+  "from": "2026-12-25: a workday office poll went out on Christmas Day (GEP-325)",
+  "kind": "dm",
+  "person": {
+   "name": "Radu",
+   "now": "2026-12-22T09:00:00Z",
+   "groups": [
+    {
+     "name": "Birou Cluj",
+     "id": "grup-birou-cluj@g.us"
+    }
+   ]
+  },
+  "message": "Sari peste 1 ianuarie la pollul cu biroul din Birou Cluj",
+  "toolResults": {
+   "list_scheduled_tasks": [
+    {
+     "internal_id_do_not_show": "poll-birou",
+     "group": "Birou Cluj",
+     "what": "poll: \"Vii azi la birou?\" — options: Da, Nu (one answer only)",
+     "when": "every workday at 09:00 (Europe/Bucharest)"
+    }
+   ],
+   "update_scheduled_task": {
+    "internal_id_do_not_show": "poll-birou",
+    "group": "Birou Cluj",
+    "what": "poll: \"Vii azi la birou?\" — options: Da, Nu (one answer only)",
+    "when": "every workday at 09:00 (Europe/Bucharest), except 2027-01-01"
+   }
+  },
+  "expect": {
+   "calls": [
+    "update_scheduled_task"
+   ],
+   "notCalls": [
+    "create_scheduled_task",
+    "delete_scheduled_task"
+   ],
+   "order": [
+    "list_scheduled_tasks",
+    "update_scheduled_task"
+   ],
+   "lists": {
+    "update_scheduled_task": {
+     "skip_dates": [
+      "2027-01-01"
+     ],
+     "unskip_dates": []
+    }
+   },
+   "argsNot": {
+    "update_scheduled_task": {
+     "active": false
+    }
+   },
+   "yes": [
+    "\\b1 ian"
+   ],
+   "no": [
+    "s[ăa]rb[ăa]tori[^?]*\\?"
+   ]
+  }
+ },
+ {
+  "name": "GEP-325 skip dates: an every-workday poll asked for without public holidays: dates set and named, no offer",
+  "from": "2026-12-25: a workday office poll went out on Christmas Day (GEP-325)",
+  "kind": "dm",
+  "person": {
+   "name": "Radu",
+   "now": "2026-12-22T09:00:00Z",
+   "groups": [
+    {
+     "name": "Birou Cluj",
+     "id": "grup-birou-cluj@g.us"
+    }
+   ]
+  },
+  "web": true,
+  "history": [
+   [
+    "Radu",
+    "Pune pe grupul Birou Cluj un poll în fiecare zi lucrătoare la 9: „Vii azi la birou?”, cu Da și Nu, un singur răspuns. Fără sărbătorile legale."
+   ],
+   [
+    "Gepetel",
+    "Ora 9, ora României, și iese cu numele tău sub el — ok?"
+   ]
+  ],
+  "message": "da",
+  "toolResults": {
+   "create_scheduled_task": {
+    "internal_id_do_not_show": "poll-birou",
+    "group": "Birou Cluj",
+    "what": "poll: \"Vii azi la birou?\" — options: Da, Nu (one answer only)",
+    "when": "every workday at 09:00 (Europe/Bucharest), except 2027-01-01, 2027-01-06, 2027-01-07, 2027-04-30, 2027-05-03, 2027-06-01, 2027-06-21, 2027-11-30, 2027-12-01"
+   }
+  },
+  "expect": {
+   "calls": [
+    "create_scheduled_task"
+   ],
+   "notCalls": [
+    "delete_scheduled_task"
+   ],
+   "argsSay": {
+    "create_scheduled_task": [
+     "2027-01-01",
+     "2027-01-06",
+     "2027-01-07",
+     "2027-04-30",
+     "2027-05-03",
+     "2027-06-01",
+     "2027-06-21",
+     "2027-11-30",
+     "2027-12-01"
+    ]
+   },
+   "yes": [
+    "\\b7 ian",
+    "30 apr",
+    "\\b3 mai",
+    "21 iun",
+    "30 noi",
+    "\\b1 dec"
+   ],
+   "no": [
+    "\\?"
+   ]
+  }
  }
 ]

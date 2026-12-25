@@ -53,6 +53,23 @@ test("a case can say what a call must carry", () => {
   assert.equal(judge(plain, "ok", ["set_reminder"], [{ tool: "set_reminder", by_call: true }]).length, 1);
 });
 
+test("a case can say exactly what a list holds, and what no call may carry", () => {
+  const e = { lists: { up: { skip: ["a", "b"], unskip: [] } }, argsNot: { up: { active: false } } };
+  assert.deepEqual(judge(e, "ok", ["up"], [{ tool: "up", skip: ["b", "a"], active: true }]), []);
+  assert.deepEqual(judge(e, "ok", ["up", "up"], [{ tool: "up", skip: ["a"], unskip: [] }, { tool: "up", skip: ["b"] }]), [], "over all its calls");
+  assert.match(judge(e, "ok", ["up"], [{ tool: "up", skip: ["a"] }]).join(), /lacks b/);
+  assert.match(judge(e, "ok", ["up"], [{ tool: "up", skip: ["a", "b", "c"] }]).join(), /also has c/);
+  assert.match(judge(e, "ok", ["up"], [{ tool: "up", skip: ["a", "b"], active: false }]).join(), /active was false/);
+  assert.equal(judge(e, "ok", [], []).length, 1, "not called at all");
+});
+
+test("a 1:1 case can fix the clock (GEP-325)", async () => {
+  const { dmInstructions } = await import("../dist/replay.js");
+  const mine = cases.filter(c => c.name.startsWith("GEP-325"));
+  assert.equal(mine.length, 5);
+  for (const c of mine) assert.match(dmInstructions(c), /Right now it is Tuesday,? 22 December 2026/, c.name);
+});
+
 test("a case can say what comes before what, and what a call was told", () => {
   const e = { order: ["read_email_attachment", "browse"], argsSay: { browse: ["RO49AAAA", "104"] } };
   const args = [{ tool: "read_email_attachment", id: "t1" }, { tool: "browse", goal: "pay 104 RON to IBAN RO49AAAA1B31", start_url: "https://bank.example" }];

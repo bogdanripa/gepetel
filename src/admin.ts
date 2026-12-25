@@ -197,7 +197,7 @@ router.get('/scheduled-tasks/', async (req, res) => {
     const rows = tasks.map((t: any) => `<tr style="border-top:1px solid #eee;vertical-align:top">
         <td style="padding:.4rem .6rem .4rem 0"><b>${escapeHtml(t.title)}</b><br>
             <span style="color:#888;font-size:.85em">${escapeHtml(t.kind)} · ${escapeHtml(t.chat_id)}</span></td>
-        <td style="padding:.4rem .6rem .4rem 0;white-space:nowrap">${escapeHtml(t.schedule)}</td>
+        <td style="padding:.4rem .6rem .4rem 0${t.skip_dates?.length ? "" : ";white-space:nowrap"}">${escapeHtml(t.schedule)}</td>
         <td style="padding:.4rem .6rem .4rem 0;color:${t.active ? "#0a7d28" : "#888"}">${t.active ? "active" : "paused"}<br>
             <span style="color:#888;font-size:.85em">${t.last_fired_at ? "last: " + new Date(t.last_fired_at).toISOString().replace("T", " ").slice(0, 16) : "never fired"}</span></td>
         <td style="padding:.4rem 0;white-space:nowrap"><button onclick="run('${escapeHtml(t.task_id)}')">run now</button> ${t.active ? "" : `<button onclick="reactivate('${escapeHtml(t.task_id)}')">reactivate</button> `}<button onclick="del('${escapeHtml(t.task_id)}')">delete</button></td>

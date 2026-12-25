@@ -48,7 +48,7 @@ import usage from "./llmUsage.js";
 
 /** [from, text], and for kind "gossip" how many minutes ago it was said. */
 type Line = [string, string, number?];
-type Expect = { silent?: boolean; quiet?: boolean; reaction?: boolean; yes?: string[]; no?: string[]; calls?: string[]; callsAny?: string[]; notCalls?: string[]; args?: Record<string, Record<string, any>>; argsSay?: Record<string, string[]>; itemsAtLeast?: Record<string, number>; oneEach?: Record<string, string[]>; order?: string[]; maxChars?: number; is?: string; nothingNew?: boolean };
+type Expect = { silent?: boolean; quiet?: boolean; reaction?: boolean; yes?: string[]; no?: string[]; calls?: string[]; callsAny?: string[]; notCalls?: string[]; args?: Record<string, Record<string, any>>; argsSay?: Record<string, string[]>; itemsAtLeast?: Record<string, number>; oneEach?: Record<string, string[]>; lists?: Record<string, Record<string, string[]>>; argsNot?: Record<string, Record<string, any>>; order?: string[]; maxChars?: number; is?: string; nothingNew?: boolean };
 type Case = {
     name: string; from?: string; kind: "group" | "dm" | "gate" | "work-claim" | "follow-up" | "gossip" | "pushback";
     /** noFilter: a member switched swearing and trolling on for this group.
@@ -60,8 +60,9 @@ type Case = {
      *  `now`, last day `until` as YYYY-MM-DD). now: a fixed clock, ISO UTC, so
      *  "17:10 in Ischgl" is a fact the case can check rather than today's time. */
     group?: { name?: string; people?: string[]; joinedHoursAgo?: number; repliesUsed?: number; rules?: string[]; timezone?: string; noFilter?: boolean; connected?: string; lapsed?: string[]; businessCalls?: "on" | "off"; location?: { place: string; timezone: string; setDaysAgo?: number; until?: string }; now?: string };
-    /** connected: the line under [Connected services]; computer: their Mac is paired (dm-computer.txt). */
-    person?: { name?: string; number?: string; timezone?: string; language?: string; connected?: string; computer?: boolean; groups?: { name: string; id: string; noFilter?: boolean }[] };
+    /** connected: the line under [Connected services]; computer: their Mac is paired (dm-computer.txt).
+     *  now: a fixed clock, ISO UTC, as in `group` — for a case that expects particular dates. */
+    person?: { now?: string; name?: string; number?: string; timezone?: string; language?: string; connected?: string; computer?: boolean; groups?: { name: string; id: string; noFilter?: boolean }[] };
     /** Asked on a phone call (voiceAsk.ts). `after`: it was said while another
      *  request was still being answered — that request, and its answer. */
     onCall?: boolean | { after: { request: string; answer: string } };
@@ -143,7 +144,8 @@ function groupZoneOf(g: NonNullable<Case["group"]>, now: Date): GroupZone {
 /** The message as it reaches the model: a call's request carries its note. */
 function asked(c: Case): string {
     if (c.catchUp?.length) {
-        const now = c.group?.now ? new Date(c.group.now) : new Date();
+        const fixed = c.kind === "group" ? c.group?.now : c.person?.now;
+        const now = fixed ? new Date(fixed) : new Date();
         const tz = c.kind === "group" ? (c.group?.timezone || "Europe/Bucharest") : (c.person?.timezone || "Europe/Bucharest");
         return backlog.catchUpNote(c.catchUp.map(i => ({ author: i.author, authorPhone: "", messageId: "", text: i.text, at: new Date(now.getTime() - i.minutesAgo * 60_000) })), tz, { now });
     }
@@ -155,7 +157,7 @@ function asked(c: Case): string {
     return voiceNote.askNote(message, [], after ? voiceAsk.overlapNote(after.request, after.answer) : "");
 }
 
-function dmInstructions(c: Case): string {
+export function dmInstructions(c: Case): string {
     const who = c.person || {};
     const number = who.number || "40700000001";
     const theirs = [...(c.history || [])].reverse().filter(([f]) => f !== "Gepetel").map(([, t]) => t);
@@ -164,7 +166,7 @@ function dmInstructions(c: Case): string {
         ? who.groups.map(g => `- "${g.name}" [internal id: ${g.id}] current limit: 20 msgs/day | no filter there: ${g.noFilter ? "ON (you may swear and troll in that group)" : "off"} | timezone: Europe/Bucharest`).join("\n")
         : "(none — you do not share any group with this person yet)";
     return p.loadPrompt("dm", { author: who.name || "Ana", groups, userId: `${number}@s.whatsapp.net`, botPhone: u.BOT_PHONE_DISPLAY })
-        + `\n\n[Context] Right now it is ${u.currentTimeString(who.timezone || "Europe/Bucharest")}. Use this for any date/time reasoning.`
+        + `\n\n[Context] Right now it is ${u.currentTimeString(who.timezone || "Europe/Bucharest", who.now ? new Date(who.now) : new Date())}. Use this for any date/time reasoning.`
         + `\n\n[Language] They are writing in ${language}: write your whole reply in that language — whatever the language of earlier messages, pasted text, pages or tool results.`
         + `\n\n[Connected services in THIS private chat] ${who.connected || "none."}`
         + (who.computer ? "\n\n" + p.loadPrompt("dm-computer") : "")
@@ -273,6 +275,25 @@ export function judge(e: Expect, text: string, calls: string[], args: Record<str
         if (!made.length) { why.push(`did not call ${tool}`); continue; }
         for (const [k, v] of Object.entries(want)) {
             if (!made.some(a => v === false ? !a[k] : a[k] === v)) why.push(`${tool}.${k} was not ${JSON.stringify(v)}`);
+        }
+    }
+    // Exactly what a list argument must hold, over all the calls to that tool, in
+    // any order: { update_scheduled_task: { skip_dates: ["2027-01-01"] } }. []
+    // means empty or left out.
+    for (const [tool, want] of Object.entries(e.lists || {})) {
+        const made = args.filter(a => a.tool === tool);
+        if (!made.length) { why.push(`did not call ${tool}`); continue; }
+        for (const [k, v] of Object.entries(want)) {
+            const got = new Set(made.flatMap(a => a[k] ?? []).map(String));
+            const missing = v.filter(x => !got.has(x)), extra = [...got].filter(x => !v.includes(x));
+            if (missing.length) why.push(`${tool}.${k} lacks ${missing.join(", ")}`);
+            if (extra.length) why.push(`${tool}.${k} also has ${extra.join(", ")}`);
+        }
+    }
+    // What no call may carry: { update_scheduled_task: { active: false } }.
+    for (const [tool, bad] of Object.entries(e.argsNot || {})) {
+        for (const [k, v] of Object.entries(bad)) {
+            if (args.some(a => a.tool === tool && a[k] === v)) why.push(`${tool}.${k} was ${JSON.stringify(v)}`);
         }
     }
     // How many items ONE call must carry: { set_reminder: 20 } — a whole
