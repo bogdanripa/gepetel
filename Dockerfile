@@ -21,9 +21,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl \
 WORKDIR /srv
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+# date-holidays and what it brings weigh 48 MB, most of it files Node never
+# loads: browser bundles, source maps, a second (CommonJS) copy, typings. In
+# the same RUN, or the layer keeps them. The check after dist/ is copied fails
+# the build if a new version needs one of these.
+RUN npm ci --omit=dev && npm cache clean --force \
+    && cd node_modules \
+    && rm -rf date-holidays/data date-holidays/dist date-holidays/lib date-holidays/types \
+        astronomia/lib astronomia/types \
+        moment/dist moment/min moment/src moment/locale moment-timezone/builds
 
 COPY --from=build /srv/dist ./dist
+# RO: Orthodox Easter; KR: the lunar calendar; JP: equinoxes; SA: the Islamic one.
+RUN node -e 'import("./dist/holidays.js").then(async h => { for (const country of ["RO", "GB", "KR", "JP", "SA"]) { const r = await h.publicHolidays({ country }); if (!r.holidays?.length) throw new Error(country + ": " + JSON.stringify(r)); } })'
 # src/prompts.ts resolves prompts/ as a sibling of dist/, so the layout has to match
 # the repo's: /srv/dist and /srv/prompts.
 COPY prompts ./prompts

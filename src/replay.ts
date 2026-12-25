@@ -45,6 +45,7 @@ import { lapsedNotice } from "./mcpHealth.js";
 import outbound from "./voiceOutbound.js";
 import backlog from "./creditsBacklog.js";
 import usage from "./llmUsage.js";
+import holidays from "./holidays.js";
 
 /** [from, text], and for kind "gossip" how many minutes ago it was said. */
 type Line = [string, string, number?];
@@ -180,6 +181,40 @@ export const callOfferNote = (o: NonNullable<Case["callOffer"]>) => p.loadPrompt
     lines: String(o.lines), spoken: o.spoken >= 2 ? `, ${o.spoken} of them spoken` : "", number: u.BOT_PHONE_DISPLAY, minutes: String(o.minutes),
 });
 
+/** A toolResults value: answer create_scheduled_task from the call itself, as production does. */
+export const FROM_THE_CALL = "from the call";
+
+/** What create_scheduled_task would have answered to these arguments, without a
+ *  database: a canned "except …" listed dates he had never passed, and he
+ *  confirmed them (GEP-331). */
+export async function createdFromCall(c: Case, a: Record<string, any>): Promise<any> {
+    const { createdTaskForModel, taskPayloadFromArgs } = await import("./oai.js");
+    const now = c.person?.now ? new Date(c.person.now) : new Date();
+    try {
+        const once = a.run_on_date ? String(a.run_on_date) : null, monthly = !once && !!a.days_of_month?.length;
+        const timezone = a.timezone || "Europe/Bucharest";
+        const task = {
+            task_id: "new-task", kind: a.kind, payload: u.validateTaskPayload(a.kind, taskPayloadFromArgs(a.kind, a)),
+            hour_local: Number(a.hour_local), timezone, active: true, run_on_date: once,
+            days_of_week: once || monthly ? [] : u.normalizeDaysOfWeek(a.days_of_week),
+            days_of_month: monthly ? u.normalizeDaysOfMonth(a.days_of_month) : [],
+            interval_weeks: Number(a.interval_weeks) || 1, anchor_date: a.anchor_date || u.localParts(now, timezone).ymd,
+            skip_dates: u.editSkipDates([], { add: a.skip_dates }, { timezone, run_on_date: once }, now),
+        };
+        const group = c.person?.groups?.find(g => g.id === a.group_chat_id)?.name;
+        return createdTaskForModel({ ...task, schedule: u.describeSchedule(task, now) }, group, a.skip_dates);
+    } catch (e: any) { return { error: String(e?.message || e) }; }
+}
+
+/** What a tool answers in a replay: the holiday lookup is the real one, on the
+ *  case's clock; the rest is canned. */
+export async function toolResult(c: Case, name: string, a: Record<string, any>): Promise<any> {
+    const given = c.toolResults?.[name];
+    if (given === undefined && name === "public_holidays") return holidays.publicHolidays(a, c.person?.now ? new Date(c.person.now) : new Date());
+    if (given === FROM_THE_CALL && name === "create_scheduled_task") return createdFromCall(c, a);
+    return given ?? CANNED[name] ?? { ok: true };
+}
+
 const CANNED: Record<string, any> = {
     set_group_no_filter: { ok: true, tell_them: "one short line: done, it holds in that group from your next message there. Here, in this private chat, you still don't swear." },
     set_house_rule: { ok: true, tell_the_group: "at most one short line that you've got it — or just a 👍. Then follow it, starting with that very line." },
@@ -213,11 +248,11 @@ async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Prom
         args.push(...asked.map((i: any) => ({ tool: String(i.name), ...u.parseToolArgs(i.arguments) })));
         out = await client.responses.create({
             model, previous_response_id: out.id, instructions: first.instructions, tools,
-            input: asked.map((i: any) => {
-                const result = c.toolResults?.[i.name] ?? CANNED[i.name] ?? { ok: true };
+            input: await Promise.all(asked.map(async (i: any) => {
+                const result = await toolResult(c, String(i.name), u.parseToolArgs(i.arguments));
                 fromTools.push(...u.urlsIn(result));
                 return { type: "function_call_output" as const, call_id: i.call_id, output: JSON.stringify(result) };
-            }),
+            })),
         } as any);
         fromTools.push(...u.toolUrlsOf(out));
     }
@@ -243,6 +278,11 @@ function withoutTheirOwn(wants: string[], made: Record<string, any>[]): string[]
     return wants.filter((_, w) => !place(w, new Set()));
 }
 
+/** The text without its links, for a check about question marks: the "?" in
+ *  "https://a.ro/x?y=1" asks nothing (GEP-331). One that ends the link's
+ *  sentence stays. */
+export const withoutLinks = (text: string) => text.replace(/(?:https?:\/\/|www\.|\b[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.[a-z]{2,}\/)[^\s<>]*/giu, link => /[?!.,;:)\]*_]*$/.exec(link)![0]);
+
 /** Why a run fails, or [] when it passes. */
 export function judge(e: Expect, text: string, calls: string[], args: Record<string, any>[] = []): string[] {
     const why: string[] = [];
@@ -252,8 +292,10 @@ export function judge(e: Expect, text: string, calls: string[], args: Record<str
     if (e.silent && !silent) why.push("should have said nothing");
     if (e.reaction && !reaction) why.push("should have been a lone emoji");
     if (e.quiet && !(silent || reaction)) why.push("should have said nothing, or only reacted");
-    for (const y of e.yes || []) if (!rx(y).test(text)) why.push(`missing /${y}/`);
-    for (const n of e.no || []) if (rx(n).test(text)) why.push(`said /${n}/`);
+    // A pattern with a literal "?" in it is about questions, not links.
+    const read = (pattern: string) => pattern.includes("\\?") ? withoutLinks(text) : text;
+    for (const y of e.yes || []) if (!rx(y).test(read(y))) why.push(`missing /${y}/`);
+    for (const n of e.no || []) if (rx(n).test(read(n))) why.push(`said /${n}/`);
     for (const t of e.calls || []) if (!calls.includes(t)) why.push(`did not call ${t}`);
     if (e.callsAny?.length && !e.callsAny.some(t => calls.includes(t))) why.push(`called none of ${e.callsAny.join(", ")}`);
     for (const t of e.notCalls || []) if (calls.includes(t)) why.push(`called ${t}`);

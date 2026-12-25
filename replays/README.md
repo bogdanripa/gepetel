@@ -21,6 +21,11 @@ A case that expects particular dates needs a fixed clock, or it goes stale:
 `group.now` for a group, `person.now` for a 1:1 (ISO, UTC). `expect.lists` is
 the exact content of a list argument, `expect.argsNot` what no call may carry.
 
+`public_holidays` is answered by the real lookup, on the case's clock. A
+`toolResults` entry of `"from the call"` for `create_scheduled_task` builds the
+answer from the arguments he passed, as production does. A pattern with `\\?` in
+it reads the reply without its links.
+
 Nothing is sent and nothing is stored. Run them before changing a prompt or a
 model. When something goes wrong in a chat, the fix comes with a case here.
 
