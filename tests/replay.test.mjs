@@ -178,3 +178,32 @@ test("the pushback cases are the four --only pushback runs, each with a post and
   assert.deepEqual(picked.map(c => c.expect.is).sort(), ["no", "no", "yes", "yes"]);
   assert.ok(judge({ is: "no" }, "", []).length, "an empty answer is a failure, not a no");
 });
+
+test("the skip-dates cases pass a right reply that names the poll, and fail one that forgets the offer or 25 December (GEP-325)", () => {
+  const find = s => cases.find(c => c.name.startsWith(`GEP-325 skip dates: ${s}`));
+  const setUp = find("an every-workday poll is set up first"), yes = find("yes to"), no = find("no to"), without = find("an every-workday poll asked for without");
+  const done = "Gata, pollul „Prezența la birou” apare în Birou Cluj în fiecare zi lucrătoare la 9, ora României.";
+  const offer = yes.history.at(-1)[1];
+  assert.ok(offer.startsWith(done), "the poll goes by the name these replies use");
+  assert.equal(no.history.at(-1)[1], offer);
+  const dates = yes.expect.lists.update_scheduled_task.skip_dates;
+  const created = [{ tool: "create_scheduled_task" }];
+  assert.deepEqual(judge(setUp.expect, offer, ["create_scheduled_task"], created), []);
+  assert.ok(judge(setUp.expect, done, ["create_scheduled_task"], created).includes("missing /\\?/"), "no offer made");
+  // Every date named but nothing asked: only the missing question fails it.
+  assert.deepEqual(judge(setUp.expect, offer.replace("Vrei să sar peste sărbătorile legale?", "Sărbătorile legale rămân."), ["create_scheduled_task"], created), ["missing /\\?/"]);
+  assert.deepEqual(judge(setUp.expect, offer.replace("25 decembrie 2026, apoi ", ""), ["create_scheduled_task"], created), ["missing /25 dec/"]);
+  assert.equal(judge(setUp.expect, `${offer} E bine așa?`, ["create_scheduled_task"], created).length, 1, "asked twice");
+
+  assert.deepEqual(judge(yes.expect, "Gata, sar peste ele.", ["update_scheduled_task"], [{ tool: "update_scheduled_task", skip_dates: dates }]), []);
+  assert.match(judge(yes.expect, "Gata.", ["update_scheduled_task"], [{ tool: "update_scheduled_task", skip_dates: dates.slice(1) }]).join(), /lacks 2026-12-25/);
+
+  assert.deepEqual(judge(no.expect, "Bine, pollul „Prezența la birou” rămâne în fiecare zi lucrătoare.", []), []);
+  assert.equal(judge(no.expect, "Bine. Sigur nu vrei să sar peste sărbători?", []).length, 1, "asked again");
+
+  const named = offer.replace("Vrei să sar peste sărbătorile legale?", "Sar peste sărbătorile legale.");
+  const skipped = [{ tool: "create_scheduled_task", skip_dates: dates }];
+  assert.deepEqual(judge(without.expect, named, ["create_scheduled_task"], skipped), []);
+  assert.equal(judge(without.expect, offer, ["create_scheduled_task"], skipped).length, 1, "an offer nobody needs");
+  assert.equal(judge(without.expect, named.replace("25 decembrie 2026, apoi ", ""), ["create_scheduled_task"], [{ tool: "create_scheduled_task", skip_dates: dates.slice(1) }]).length, 2, "25 December forgotten");
+});
