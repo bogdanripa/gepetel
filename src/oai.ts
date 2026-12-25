@@ -40,6 +40,7 @@ import vm from "./voiceMinutes.js";
 import { PLACE_ANSWER_RULE, cleanQuestion, withAnswerLine } from "./placeAnswer.js";
 import { leaveOnRequest } from "./leaveGroup.js";
 import groupFiles from "./groupFiles.js";
+import holidays from "./holidays.js";
 import { joinOnRequest, JOIN_ACTIONS } from "./joinGroup.js";
 import tg from "./telegram.js";
 import privateHello from "./privateHello.js";
@@ -692,6 +693,25 @@ const DM_HELPER_TOOLS: any[] = [
 const SCHEDULE_TOOLS: any[] = [
   {
     type: "function",
+    name: "public_holidays",
+    description: "The public holidays of a country in the 12 months from today, with their exact dates. Call it whenever you need the holidays a recurring post would skip, whether to offer it or because they asked: never work them out from memory or from web pages. It only looks them up: it changes no schedule. If it returns an error for the country, look the dates up on the web.",
+    parameters: {
+      type: "object",
+      properties: {
+        country: { type: "string", description: "Two-letter country code (RO, GB, DE): the country the group's timezone is in, unless they name another." },
+        start_date: { type: "string", description: "First day of the 12 months, as YYYY-MM-DD. Leave it out for today." },
+        days_of_week: {
+          type: "array", items: { type: "number" },
+          description: "The days the post runs on, 0=Sunday .. 6=Saturday: only holidays on those days come back. Leave it out for Monday to Friday. For a post on days of the month, pass all seven and use the dates it would fall on."
+        }
+      },
+      required: ["country"],
+      additionalProperties: false
+    },
+    strict: false
+  },
+  {
+    type: "function",
     name: "create_scheduled_task",
     description: "Set up something to be posted into one of this person's groups on a repeating schedule. Only use when they ask for it. Their name is added as `— via <name>` and can't be removed; tell them before posting. A message already posted can't be changed — never re-post it.",
     parameters: {
@@ -729,7 +749,7 @@ const SCHEDULE_TOOLS: any[] = [
         },
         skip_dates: {
           type: "array", items: { type: "string" },
-          description: "RECURRING only: dates it should NOT post on, as YYYY-MM-DD in the GROUP's local time (public holidays, a day off). It carries on by itself afterwards. Only dates they asked to leave out. For public holidays, your confirmation names every date AND the day the 12 months end (day, month, year)."
+          description: "RECURRING only: dates it should NOT post on, as YYYY-MM-DD in the GROUP's local time (public holidays, a day off). It carries on by itself afterwards. LEAVE IT EMPTY unless they have ALREADY asked to leave dates out: if they said nothing about it, set the post up without it, even when you are about to offer to skip the public holidays. When they did ask for no public holidays, call public_holidays first and pass every date it returns that the post would fall on; your confirmation names every date AND the day the list ends (covers_until: day, month, year)."
         },
         question: { type: "string", description: "poll only: the poll question." },
         options: { type: "array", items: { type: "string" }, description: "poll only: 2-12 distinct answers." },
@@ -818,7 +838,7 @@ const SCHEDULE_TOOLS: any[] = [
         interval_weeks: { type: "number", description: "Weeks between runs: 2 = fortnightly." },
         timezone: { type: "string", description: "IANA timezone, e.g. Europe/Bucharest." },
         active: { type: "boolean", description: "false pauses it, true resumes it." },
-        skip_dates: { type: "array", items: { type: "string" }, description: "RECURRING only: dates to ADD to the ones it doesn't post on, as YYYY-MM-DD. Dates already skipped stay skipped." },
+        skip_dates: { type: "array", items: { type: "string" }, description: "RECURRING only: dates to ADD to the ones it doesn't post on, as YYYY-MM-DD. Dates already skipped stay skipped. For public holidays, the dates come from public_holidays." },
         unskip_dates: { type: "array", items: { type: "string" }, description: "Skipped dates it should post on again, as YYYY-MM-DD." },
         question: { type: "string" },
         options: { type: "array", items: { type: "string" } },
@@ -1609,7 +1629,7 @@ function withIdleSkips(result: any, task: any, asked: unknown): any {
 /** GEP-329: what a just-created every-workday post adds to its result, so the
  *  holiday offer (prompts/dm.txt) isn't lost behind "confirm briefly". Only for
  *  Monday to Friday, every week, with no dates left out. */
-const HOLIDAY_OFFER_NOTE = "If they already said what to do about public holidays, do that and don't ask. If they said nothing about them, you're not done: before you confirm, look up on the web the ones that move, then end the confirmation with ONE question: should it leave out the public holidays? Name every date it would skip in the next 12 months. Skip nothing until they answer.";
+const HOLIDAY_OFFER_NOTE = "If they already said what to do about public holidays, do that and don't ask. If they said nothing about them, you're not done: before you confirm, call public_holidays for the group's country, then end the confirmation with ONE question: should it leave out the public holidays? Name every date it returned, and up to when the list goes (covers_until). Skip nothing until they answer.";
 function withHolidayOffer(result: any, task: any): any {
     const days = [...new Set<number>(task.days_of_week || [])].sort().join();
     const everyWorkday = days === "1,2,3,4,5" && (task.interval_weeks || 1) === 1 && !task.days_of_month?.length && !task.run_on_date;
@@ -1629,7 +1649,7 @@ export function updatedTaskForModel(task: any, groupName: string | undefined, as
 // Fold the flat tool arguments into the payload shape mongo stores. Kept flat in
 // the schema because models handle flat arguments far more reliably than nested
 // objects; validation of what's required per kind happens in util.validateTaskPayload.
-function taskPayloadFromArgs(kind: string, a: any): any {
+export function taskPayloadFromArgs(kind: string, a: any): any {
   const fields = kind === "poll" ? ["question", "options", "allow_multiple"]
     : kind === "text" ? ["text"]
     : ["instruction", "web_search"];
@@ -2214,6 +2234,8 @@ async function generateReply(
           },
           botPhone: u.BOT_PHONE_DISPLAY,
         });
+      } else if (name === "public_holidays") {
+        result = await holidays.publicHolidays(args);
       } else if (name === "list_group_members") {
         // The membership check lives in mongo, against the database — the
         // model cannot reach a group this person isn't in, whatever it passes.

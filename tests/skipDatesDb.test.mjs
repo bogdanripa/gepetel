@@ -186,6 +186,18 @@ test("creating an every-workday post reminds him of the holiday offer; listing a
   assert.equal("note" in outputs.at(-1), false);
 });
 
+test("the holiday lookup answers in the private chat, and stores nothing (GEP-331)", { skip }, async () => {
+  const before = await db.collection("scheduledtasks").countDocuments();
+  script = [["public_holidays", { country: "RO", days_of_week: [0, 1, 2, 3, 4, 5, 6] }]];
+  await inPrivate();
+  assert.equal(outputs.at(-1).from, TODAY);
+  assert.ok(outputs.at(-1).holidays.some(h => h.date.endsWith("-12-01")));
+  script = [["public_holidays", { country: "XX" }]];
+  await inPrivate();
+  assert.match(outputs.at(-1).error, /on the web/);
+  assert.equal(await db.collection("scheduledtasks").countDocuments(), before);
+});
+
 test("list_scheduled_posts in the group shows them", { skip }, async () => {
   await m.createScheduledTask(poll({ skip_dates: [WED, SAT] }), ctx);
   script = [["list_scheduled_posts", {}]];

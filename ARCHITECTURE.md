@@ -651,10 +651,22 @@ holds the checks (real dates, not past, recurring only, at most 60 upcoming) and
 drops past dates whenever the list is saved. `describeSchedule` ends with the
 upcoming ones it would have posted on ("…, except 2027-01-01"), so every listing
 shows them; a date it wouldn't post on anyway is kept and named in the tool result
-only. There is no holiday calendar in the code: the model works out the public
-holidays for the next 12 months, and after setting up an every-workday post it
-offers once to leave them out (`prompts/dm.txt`, section 7). The result of
+only. After setting up an every-workday post the model offers once to leave the
+public holidays out (`prompts/dm.txt`, section 7); the result of
 `create_scheduled_task` reminds it to, for that schedule only (`createdTaskForModel`).
+
+**Holiday lookup** (GEP-331, `src/holidays.ts`). The dates come from the
+`public_holidays` tool, in private chats only: a country code, optionally a start
+date (up to five years ahead) and the days the post runs (Monday to Friday by
+default). It returns the national holidays (`date-holidays`, type `public`,
+substitute days included) of the 12 months from that date, and the last day
+covered. An entry of several days gives each day; one that covers only part of a
+day (from noon on Christmas Eve) is left out. When a state or region has a day off
+the national list lacks, the result says so. An unknown country is an error, and
+the model then looks on the web. Nothing is stored, applied by itself or renewed.
+No network: the dates are the installed version's, so when a country changes its
+holidays the package needs an update. It loads on first use, and the Dockerfile
+drops the parts of it Node never loads.
 
 This is deliberately **not** cron. Standard cron cannot express a fortnight: the
 day-of-week field repeats every week with no interval or phase. The usual
