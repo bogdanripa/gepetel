@@ -171,6 +171,21 @@ test("his tools carry the dates into storage and back, and name one it wouldn't 
   assert.deepEqual((await stored(id)).skip_dates, [THU, SAT]);
 });
 
+test("creating an every-workday post reminds him of the holiday offer; listing and changing it don't (GEP-329)", { skip }, async () => {
+  const args = { group_chat_id: G, kind: "poll", question: "Office?", options: ["Yes", "No"], allow_multiple: false, hour_local: 9, days_of_week: [1, 2, 3, 4, 5], timezone: TZ };
+  script = [["create_scheduled_task", args]];
+  await inPrivate();
+  assert.match(outputs.at(-1).note, /public holidays/);
+  const id = outputs.at(-1).internal_id_do_not_show;
+  script = [["list_scheduled_tasks", {}]];
+  await inPrivate();
+  assert.equal("note" in outputs.at(-1)[0], false);
+  script = [["update_scheduled_task", { task_id: id, hour_local: 10 }]];
+  await inPrivate();
+  assert.equal(outputs.at(-1).when, "every workday at 10:00 (Europe/Bucharest)");
+  assert.equal("note" in outputs.at(-1), false);
+});
+
 test("list_scheduled_posts in the group shows them", { skip }, async () => {
   await m.createScheduledTask(poll({ skip_dates: [WED, SAT] }), ctx);
   script = [["list_scheduled_posts", {}]];

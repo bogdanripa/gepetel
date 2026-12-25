@@ -653,7 +653,8 @@ upcoming ones it would have posted on ("…, except 2027-01-01"), so every listi
 shows them; a date it wouldn't post on anyway is kept and named in the tool result
 only. There is no holiday calendar in the code: the model works out the public
 holidays for the next 12 months, and after setting up an every-workday post it
-offers once to leave them out (`prompts/dm.txt`, section 7).
+offers once to leave them out (`prompts/dm.txt`, section 7). The result of
+`create_scheduled_task` reminds it to, for that schedule only (`createdTaskForModel`).
 
 This is deliberately **not** cron. Standard cron cannot express a fortnight: the
 day-of-week field repeats every week with no interval or phase. The usual

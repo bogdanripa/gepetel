@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+process.env.OPENAI_API_KEY ||= "test-key-unused";   // oai.js builds its client on import
 const { judge } = await import("../dist/replay.js");
 const cases = JSON.parse(fs.readFileSync(new URL("../replays/cases.json", import.meta.url), "utf8"));
 
@@ -206,4 +207,31 @@ test("the skip-dates cases pass a right reply that names the poll, and fail one 
   assert.deepEqual(judge(without.expect, named, ["create_scheduled_task"], skipped), []);
   assert.equal(judge(without.expect, offer, ["create_scheduled_task"], skipped).length, 1, "an offer nobody needs");
   assert.equal(judge(without.expect, named.replace("25 decembrie 2026, apoi ", ""), ["create_scheduled_task"], [{ tool: "create_scheduled_task", skip_dates: dates.slice(1) }]).length, 2, "25 December forgotten");
+  // Up to when it covers (GEP-329): 1 December, the last holiday, doesn't say it.
+  assert.equal(judge(without.expect, named.replace("Până pe 22 decembrie 2027 ar fi", "Adică"), ["create_scheduled_task"], skipped).length, 1, "no word on up to when");
+});
+
+test("the every-workday case is answered by its tool exactly as production answers (GEP-329)", async () => {
+  const { createdTaskForModel } = await import("../dist/oai.js");
+  const c = cases.find(c => c.name.startsWith("GEP-325 skip dates: an every-workday poll is set up first"));
+  const task = {
+    task_id: "poll-birou", kind: "poll", payload: { question: "Prezența la birou", options: ["Da", "Nu"], allow_multiple: false },
+    hour_local: 9, days_of_week: [1, 2, 3, 4, 5], interval_weeks: 1, days_of_month: [], run_on_date: null, skip_dates: [], timezone: "Europe/Bucharest", active: true,
+  };
+  assert.deepEqual(c.toolResults.create_scheduled_task, JSON.parse(JSON.stringify(createdTaskForModel(task, "Birou Cluj"))));
+});
+
+test("only a new every-workday post with no skipped dates carries the holiday note (GEP-329)", async () => {
+  const { createdTaskForModel, updatedTaskForModel } = await import("../dist/oai.js");
+  const wd = { task_id: "t", kind: "text", payload: { text: "hi" }, hour_local: 9, days_of_week: [1, 2, 3, 4, 5], interval_weeks: 1, days_of_month: [], run_on_date: null, skip_dates: [], timezone: "Europe/Bucharest" };
+  const note = (o, asked) => createdTaskForModel({ ...wd, ...o }, "G", asked).note;
+  assert.match(note({}), /public holidays/);
+  assert.match(note({ days_of_week: [5, 4, 3, 2, 1] }), /public holidays/);
+  for (const o of [
+    { days_of_week: [1, 2, 3, 4] }, { days_of_week: [1, 2, 3, 4, 5, 6] }, { days_of_week: [0, 1, 2, 3, 4, 5, 6] },
+    { interval_weeks: 2, anchor_date: "2027-01-04" }, { days_of_week: [], days_of_month: [1] }, { days_of_week: [], run_on_date: "2027-01-04" },
+  ]) assert.equal(note(o), undefined, JSON.stringify(o));
+  assert.equal(note({ skip_dates: ["2027-01-01"] }, ["2027-01-01"]), undefined, "a Friday to skip");
+  assert.match(note({ skip_dates: ["2027-01-02"] }, ["2027-01-02"]), /nothing_to_skip_on/, "a Saturday keeps its own note");
+  assert.equal(updatedTaskForModel(wd, "G").note, undefined, "an update makes no offer");
 });
