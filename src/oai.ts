@@ -729,7 +729,7 @@ const SCHEDULE_TOOLS: any[] = [
         },
         skip_dates: {
           type: "array", items: { type: "string" },
-          description: "RECURRING only: dates it should NOT post on, as YYYY-MM-DD in the GROUP's local time (public holidays, a day off). It carries on by itself afterwards. Only dates they asked to leave out."
+          description: "RECURRING only: dates it should NOT post on, as YYYY-MM-DD in the GROUP's local time (public holidays, a day off). It carries on by itself afterwards. Only dates they asked to leave out. For public holidays, your confirmation names every date AND the day the 12 months end (day, month, year)."
         },
         question: { type: "string", description: "poll only: the poll question." },
         options: { type: "array", items: { type: "string" }, description: "poll only: 2-12 distinct answers." },
@@ -1606,6 +1606,26 @@ function withIdleSkips(result: any, task: any, asked: unknown): any {
     return idle.length ? { ...result, nothing_to_skip_on: idle, note: "It doesn't post on the nothing_to_skip_on dates anyway: say so if they asked for one of them." } : result;
 }
 
+/** GEP-329: what a just-created every-workday post adds to its result, so the
+ *  holiday offer (prompts/dm.txt) isn't lost behind "confirm briefly". Only for
+ *  Monday to Friday, every week, with no dates left out. */
+const HOLIDAY_OFFER_NOTE = "If they already said what to do about public holidays, do that and don't ask. If they said nothing about them, you're not done: before you confirm, look up on the web the ones that move, then end the confirmation with ONE question: should it leave out the public holidays? Name every date it would skip in the next 12 months. Skip nothing until they answer.";
+function withHolidayOffer(result: any, task: any): any {
+    const days = [...new Set<number>(task.days_of_week || [])].sort().join();
+    const everyWorkday = days === "1,2,3,4,5" && (task.interval_weeks || 1) === 1 && !task.days_of_month?.length && !task.run_on_date;
+    return everyWorkday && !task.skip_dates?.length ? { ...result, note: HOLIDAY_OFFER_NOTE } : result;
+}
+
+/** What create_scheduled_task and update_scheduled_task answer. `asked` is the
+ *  skip_dates of the call. Exported for the tests, which also check the
+ *  every-workday replay case's canned result against it. */
+export function createdTaskForModel(task: any, groupName: string | undefined, asked?: unknown): any {
+    return withHolidayOffer(updatedTaskForModel(task, groupName, asked), task);
+}
+export function updatedTaskForModel(task: any, groupName: string | undefined, asked?: unknown): any {
+    return withIdleSkips(taskForModel(task, groupName), task, asked);
+}
+
 // Fold the flat tool arguments into the payload shape mongo stores. Kept flat in
 // the schema because models handle flat arguments far more reliably than nested
 // objects; validation of what's required per kind happens in util.validateTaskPayload.
@@ -2278,7 +2298,7 @@ async function generateReply(
             console.log(`[post] …${u.phoneDigits(userId).slice(-4)} ${name} held: duplicate`);
             task = null;
           }
-          result = task ? withIdleSkips(taskForModel(task, groups.find(g => g.chatId === args.group_chat_id)?.name), task, args.skip_dates) : ALREADY_POSTED;
+          result = task ? createdTaskForModel(task, groups.find(g => g.chatId === args.group_chat_id)?.name, args.skip_dates) : ALREADY_POSTED;
         } else if (name === "list_scheduled_tasks") {
           const list = await m.listScheduledTasks(args.group_chat_id || undefined, ctx);
           result = list.map((t: any) => taskForModel(t));
@@ -2294,7 +2314,7 @@ async function generateReply(
             patch.payload = taskPayloadFromArgs(existing.kind, args);
           }
           const task = await m.updateScheduledTask(args.task_id, patch, ctx);
-          result = withIdleSkips(taskForModel(task, groups.find(g => g.chatId === task.chat_id)?.name), task, args.skip_dates);
+          result = updatedTaskForModel(task, groups.find(g => g.chatId === task.chat_id)?.name, args.skip_dates);
         } else if (name === "run_scheduled_task_now") {
           const r = await m.runScheduledTaskNow(args.task_id, scheduledDeps(), ctx);
           // Report the real outcome — the model must never claim a send

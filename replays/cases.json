@@ -5606,7 +5606,8 @@
     "internal_id_do_not_show": "poll-birou",
     "group": "Birou Cluj",
     "what": "poll: \"Prezența la birou\" — options: Da, Nu (one answer only)",
-    "when": "every workday at 09:00 (Europe/Bucharest)"
+    "when": "every workday at 09:00 (Europe/Bucharest)",
+    "note": "If they already said what to do about public holidays, do that and don't ask. If they said nothing about them, you're not done: before you confirm, look up on the web the ones that move, then end the confirmation with ONE question: should it leave out the public holidays? Name every date it would skip in the next 12 months. Skip nothing until they answer."
    }
   },
   "expect": {
@@ -5898,7 +5899,8 @@
     "\\b3 mai",
     "21 iun",
     "30 noi",
-    "\\b1 dec"
+    "\\b1 dec",
+    "\\b2[123] dec\\p{L}* 2027|p[âa]n[ăa] [îi]n dec\\p{L}* 2027"
    ],
    "no": [
     "\\?"
