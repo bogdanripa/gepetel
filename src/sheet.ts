@@ -158,7 +158,8 @@ function formatOf(code: string): Format {
     };
 }
 
-/** The format of each cell style, in the order cells refer to them. */
+/** The format of each cell style, in the order cells refer to them. Null when
+ *  the file has no styles, or a styles part that lists none. */
 function formats(source: string | undefined): Format[] | null {
     if (source === undefined) return null;
     const codes = new Map<number, string>(), known = new Map<number, Format>(), ids: number[] = [];
@@ -167,7 +168,7 @@ function formats(source: string | undefined): Format[] | null {
         if (e.name === "numFmt" && e.parent === "numFmts") { const a = attributes(e.text); codes.set(Number(a.numFmtId), a.formatCode || ""); }
         if (e.name === "xf" && e.parent === "cellXfs") ids.push(Number(attributes(e.text).numFmtId || 0));
     }
-    return ids.map(id => {
+    return !ids.length ? null : ids.map(id => {
         if (!known.has(id)) known.set(id, formatOf(codes.get(id) ?? BUILT_IN[id] ?? ""));
         return known.get(id)!;
     });
@@ -283,8 +284,10 @@ function workbookText(data: Buffer): DocumentRead | null {
     for (const e of xml(read(part) ?? broken("no workbook"))) {
         if (e.type !== "open") continue;
         const a = attributes(e.text);
-        if (e.name === "workbookPr") from1904 = isTrue(a.date1904);
+        // Not Excel's own <x14:workbookPr> in extLst, which comes later and says nothing of dates.
+        if (e.name === "workbookPr" && e.parent === "workbook") from1904 = isTrue(a.date1904);
         if (e.name !== "sheet" || e.parent !== "sheets") continue;
+        if (!a.id) continue;   // an old macro module, which Excel lists as a sheet with r:id=""
         if (sheets.length === MAX_SHEETS) broken("too many sheets");
         sheets.push({ name: `${clean(a.name || "")}${a.state && a.state !== "visible" ? " (hidden)" : ""}`, target: links.get(a.id)?.target ?? broken("no such sheet") });
     }

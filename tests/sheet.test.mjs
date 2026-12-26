@@ -86,6 +86,27 @@ test("sheets in the workbook's order, hidden ones marked, empty ones named", () 
     { text: 'Spreadsheet:\nTAB NAME: B & "co"\n1\nTAB NAME: Gol\nTAB NAME: A (hidden)\n2\nTAB NAME: Grafic', partial: false });
 });
 
+/** A workbook whose xl/workbook.xml is this. */
+const listing = (inside, sheets, options) => workbook(sheets, { ...options, parts: { "xl/workbook.xml": `<workbook xmlns:r="v" xmlns:x14="w">${inside}</workbook>` } });
+
+test("the 1904 date system, also when Excel's own x14:workbookPr follows (GEP-341)", () => {
+  const day = row('<c s="0"><v>41331</v></c>'), sheets = '<sheets><sheet name="S1" sheetId="1" r:id="s0"/></sheets>';
+  const later = '<extLst><ext uri="{7523E5D3}"><x14:workbookPr defaultImageDpi="32767"/></ext></extLst>';
+  for (const [before, expected] of [['<workbookPr date1904="1"/>', "2017-02-27"], ["<workbookPr/>", "2013-02-26"], ["", "2013-02-26"]])
+    assert.deepEqual(readWorkbook(listing(before + sheets + later, [day], { styles: [14] })), { text: HEAD + expected, partial: false }, before);
+});
+
+test("old macro modules, listed as sheets with no id, are left out; an id that leads nowhere is a broken file (GEP-341)", () => {
+  const read = extra => readWorkbook(listing(`<sheets>${extra}<sheet name="S1" sheetId="1" r:id="s0"/></sheets>`, [row("<c><v>1</v></c>")]));
+  for (const id of [' r:id=""', ""]) assert.deepEqual(read(`<sheet name="Module1" sheetId="2" state="veryHidden"${id}/>`), { text: `${HEAD}1`, partial: false });
+  assert.equal(read('<sheet name="Module1" sheetId="2" r:id="nowhere"/>'), null);
+});
+
+test("a styles part that lists no cell formats is read as if there were none (GEP-341)", () => {
+  for (const styles of ["<styleSheet/>", '<styleSheet><cellXfs count="0"/></styleSheet>'])
+    assert.deepEqual(rowsOf(row('<c s="0"><v>612.29999999999995</v></c>', "<c><v>2</v></c>"), { styles: [0], parts: { "xl/styles.xml": styles } }), ["612.3,2"]);
+});
+
 test("other writers: a prefix on every tag, other part names, nothing compressed", () => {
   const parts = {
     "_rels/.rels": '<x:Relationships xmlns:x="u"><x:Relationship Id="a" Type="http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument" Target="/xl/workbook2.xml"/></x:Relationships>',

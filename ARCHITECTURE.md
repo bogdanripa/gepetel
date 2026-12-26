@@ -434,7 +434,10 @@ up to 21 of 151 rows, and nothing marks a wrong cell. The text is `Spreadsheet:`
 `TAB NAME: <name>` (with `(hidden)`) and one CSV line per non-empty row: stored values
 and formula results, dates and times as ISO by the cell's format (`26:30:00` for a
 length of time), percentages as percentages, `(not calculated)` for a formula saved
-without a result. Whole rows only, up to the same 6,000 characters; `partial` when a
+without a result. The 1904 date system counts only from the `workbookPr` directly under
+`workbook` (Excel adds an `x14:workbookPr` of its own later), a sheet listed without an
+`r:id` (an old macro module) is left out, and a styles part with no `cellXfs` entries
+is read as none (GEP-341). Whole rows only, up to the same 6,000 characters; `partial` when a
 row with content is left. At most 64 MB is unpacked, checksums are checked, and a
 DOCTYPE or an unknown entity is refused. What can't be parsed, is over the cap, has no
 value or whose first row alone doesn't fit "couldn't be read": it never falls back to
