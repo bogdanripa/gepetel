@@ -27,7 +27,7 @@ const clean = async () => {
 // ── the world around the app ──
 let appProc, gateway, model, base, output = "";
 const posts = [], fetched = [], modelRequests = [];
-let toolCalls = [], toolName = "resend_group_file", seq = 0;
+let asking = null, modelBusy = 0, seq = 0;   // the question ask() has out: { mark, tool, args, callId }; model requests not answered yet
 const served = {};      // what the gateway has for a file, by name; null: it can't be fetched
 let modelFails = false; // it answers a file with an error
 let fileSays = null;    // what the model answers when it is handed a file
@@ -48,10 +48,10 @@ const until = async (what, fn, ms = 6_000) => {
     await new Promise(r => setTimeout(r, 50));
   }
 };
-/** The replies under way are finished: an archived message may still be being answered. */
+/** The replies under way are finished: an archived message may still be being answered. A model that is slow to answer is not quiet. */
 async function quiet(ms = 300) {
   for (let seen = -1, since = Date.now(); Date.now() - since < ms; await new Promise(r => setTimeout(r, 25))) {
-    if (seen !== modelRequests.length + posts.length) { seen = modelRequests.length + posts.length; since = Date.now(); }
+    if (modelBusy || seen !== modelRequests.length + posts.length) { seen = modelRequests.length + posts.length; since = Date.now(); }
   }
 }
 const roster = [PHONE, OTHER, BOT];
@@ -80,19 +80,19 @@ before(async () => {
     if (path.endsWith("/messages") && body?.type) posts.push(body);
     json(res, { messages: [{ id: `out-${++seq}` }] });
   });
-  // The model: asks for `toolCalls` once when the tool is on offer, then says "ok".
+  // The model: calls the tool once, for the message ask() sent and no other chat's, then says "ok".
   model = await listen((req, res, body) => {
     modelRequests.push(body);
+    modelBusy++; res.on("close", () => { modelBusy--; });
     const file = (body?.input || []).flatMap(i => Array.isArray(i.content) ? i.content : []).find(c => c.type === "input_file");
     if (file) filesSent.push(file);
     if (file && modelFails) return json(res, { error: { message: "no" } }, 400);
-    const answered = JSON.stringify(body?.input || "").includes("function_call_output");
-    const offered = (body?.tools || []).some(t => t.name === toolName);
-    const calls = offered && !answered ? toolCalls.splice(0) : [];
+    const call = asking && !asking.callId && (body?.tools || []).some(t => t.name === asking.tool) && JSON.stringify(body.input || "").includes(asking.mark);
+    if (call) asking.callId = `call-${++seq}`;
     json(res, {
       id: `resp-${++seq}`, object: "response", status: "completed", model: "stub", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
-      output: calls.length
-        ? calls.map((args, i) => ({ type: "function_call", id: `fc-${seq}-${i}`, call_id: `call-${seq}-${i}`, name: toolName, arguments: JSON.stringify(args) }))
+      output: call
+        ? [{ type: "function_call", id: `fc-${seq}`, call_id: asking.callId, name: asking.tool, arguments: JSON.stringify(asking.args) }]
         : [{ type: "message", id: `msg-${seq}`, role: "assistant", content: [{ type: "output_text", text: file && fileSays !== null ? fileSays : "ok, that is all", annotations: [] }] }],
     });
   });
@@ -260,15 +260,18 @@ test("the app: asleep, or a kind he can't open: nothing is fetched and no model 
   }
 });
 
-/** Someone asks; the model calls the tool with `args`; what the tool answered. */
+/** Someone asks; the model calls the tool with `args`; what the tool answered.
+ *  The message carries a mark, and the result is matched by call id: a reply
+ *  still being written in another chat must not take the call (GEP-343). */
 async function ask(chat, args, context, { tool = "resend_group_file", body = "@gepetel send that file again", who = {} } = {}) {
-  toolCalls = [args]; toolName = tool;
-  const from = modelRequests.length;
-  await arrives({ type: "text", text: { body }, ...(context ? { context: { id: context } } : {}) }, { chat, ...who });
-  const r = await until("the tool's result", () => modelRequests.slice(from).find(q => JSON.stringify(q.input || "").includes("function_call_output")));
-  await until("the reply", () => posts.some(p => p.type === "text" && p.to === chat));
+  const mark = `(ask ${++seq})`, from = modelRequests.length, said = posts.length;
+  const mine = asking = { mark, tool, args, callId: null };
+  await arrives({ type: "text", text: { body: `${body} ${mark}` }, ...(context ? { context: { id: context } } : {}) }, { chat, ...who });
+  const result = await until("the tool's result", () => mine.callId && modelRequests.slice(from)
+    .flatMap(q => Array.isArray(q.input) ? q.input : []).find(i => i.type === "function_call_output" && i.call_id === mine.callId));
+  await until("the reply", () => posts.slice(said).some(p => p.type === "text" && p.to === chat));
   await new Promise(done => setTimeout(done, 200));
-  return JSON.parse(r.input.find(i => i.type === "function_call_output").output);
+  return JSON.parse(result.output);
 }
 
 test("the app: asked for it, the file is posted in that group and remembered as sent", { skip }, async () => {
