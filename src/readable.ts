@@ -8,6 +8,7 @@
 // 2026-12-26. Stored, that sentence would become the file's content. So an
 // Office file is checked before it is sent, and the model has a fixed word for
 // "nothing there" (NOTHING_READ); its phrasing is never guessed at.
+// A workbook posted in a chat isn't sent at all: sheet.ts reads its cells.
 
 /** The kinds sent to the model as a file. */
 export type DocumentKind = "pdf" | "docx" | "pptx" | "xlsx";
@@ -87,20 +88,41 @@ function directoryOf(data: Buffer): { from: number; to: number } | null {
     return null;
 }
 
+/** One file in the zip, as its list says: nothing is unpacked. */
+export type ZipEntry = { name: string; flags: number; method: number; crc: number; packed: number; at: number };
+
+/** The files in the zip, in order; none when it isn't a whole zip. */
+export function* zipEntries(data: Buffer): Generator<ZipEntry> {
+    const dir = data.length < END || data.readUInt32LE(0) !== 0x04034b50 ? null : directoryOf(data);
+    if (!dir) return;
+    for (let at = dir.from; at + 46 <= dir.to && data.readUInt32LE(at) === 0x02014b50;) {
+        const extra = at + 46 + data.readUInt16LE(at + 28), next = extra + data.readUInt16LE(at + 30) + data.readUInt16LE(at + 32);
+        let packed = data.readUInt32LE(at + 20), start = data.readUInt32LE(at + 42);
+        // Zip64: whichever of the numbers is all ones is in the extra field instead, in this order.
+        for (let x = extra; x + 4 <= Math.min(extra + data.readUInt16LE(at + 30), dir.to); x += 4 + data.readUInt16LE(x + 2)) {
+            if (data.readUInt16LE(x) !== 1) continue;
+            let from = x + 4;
+            const long = () => { from += 8; return from <= dir.to ? Number(data.readBigUInt64LE(from - 8)) : NaN; };
+            if (data.readUInt32LE(at + 24) === 0xffffffff) long();
+            if (packed === 0xffffffff) packed = long();
+            if (start === 0xffffffff) start = long();
+            break;
+        }
+        yield {
+            name: data.toString("utf8", at + 46, Math.min(extra, dir.to)), flags: data.readUInt16LE(at + 8), method: data.readUInt16LE(at + 10),
+            crc: data.readUInt32LE(at + 16), packed, at: start,
+        };
+        at = next;
+    }
+}
+
 /** A complete zip that lists something under word/, ppt/ or xl/, to match the
  *  kind. False for a truncated file, a wrong extension, and one with a password
  *  (those aren't zips). Only the list of names is read, so a zip bomb costs
  *  nothing. The folder and not "word/document.xml": some apps write document2.xml. */
 export function officeLooksWhole(data: Buffer, kind: Exclude<DocumentKind, "pdf">): boolean {
-    if (data.length < END || data.readUInt32LE(0) !== 0x04034b50) return false;
-    const dir = directoryOf(data);
-    if (!dir) return false;
     const inFolder = new RegExp(`^${FOLDER[kind]}[\\\\/]`, "i");
-    for (let at = dir.from; at + 46 <= dir.to && data.readUInt32LE(at) === 0x02014b50;) {
-        const nameLength = data.readUInt16LE(at + 28);
-        if (inFolder.test(data.toString("latin1", at + 46, Math.min(at + 46 + nameLength, dir.to)))) return true;
-        at += 46 + nameLength + data.readUInt16LE(at + 30) + data.readUInt16LE(at + 32);
-    }
+    for (const { name } of zipEntries(data)) if (inFolder.test(name)) return true;
     return false;
 }
 
@@ -131,4 +153,4 @@ export function documentRead(answer: string, incomplete = false): DocumentRead |
     return { text: text.slice(0, MAX_TEXT), partial: incomplete || text.length > MAX_TEXT || text !== whole };
 }
 
-export default { readableAs, documentKind, inputFile, officeLooksWhole, hopeless, nothingRead, documentRead, MIME, READABLE_NAMES, NOTHING_READ_RULE, PARTIAL_RULE, MAX_TEXT };
+export default { readableAs, documentKind, inputFile, zipEntries, officeLooksWhole, hopeless, nothingRead, documentRead, MIME, READABLE_NAMES, NOTHING_READ_RULE, PARTIAL_RULE, MAX_TEXT };

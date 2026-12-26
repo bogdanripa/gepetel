@@ -6,6 +6,7 @@ import m from "./mongo.js";
 import wa from "./wa.js";
 import gmailFiles from "./gmailFiles.js";
 import readable, { type DocumentKind, type DocumentRead } from "./readable.js";
+import { readWorkbook } from "./sheet.js";
 import googleRest from "./googleRest.js";
 import appleCal from "./appleCal.js";
 import appleDav, { type AppleLogin } from "./appleDav.js";
@@ -3642,9 +3643,11 @@ async function generateDailyLimitMessage(language: string, timezone: string = "U
  *  every number exact — an invoice's IBAN, amount, reference (the owner sent a
  *  SmartBill invoice and was told "I can't read the SmartBill PDF yet",
  *  2026-10-19). null when it couldn't be read, which the API doesn't report
- *  as an error (readable.ts); a call that fails throws. */
+ *  as an error (readable.ts); a call that fails throws. A workbook is read by
+ *  code and never by the model, which mixes up similar rows (sheet.ts). */
 async function readDocument(data: Buffer, filename: string, kind: DocumentKind): Promise<DocumentRead | null> {
     if (readable.hopeless(data, kind)) return null;
+    if (kind === "xlsx") return readWorkbook(data);
     const response = await client.responses.create({
         model: "gpt-5.6-luna",
         input: [{

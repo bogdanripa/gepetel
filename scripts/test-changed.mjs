@@ -46,7 +46,7 @@ const MAP = [
     [/^src\/(voice|voiceOutbound)\.ts$/, ["server", "db"]],   // voiceUsageDb
     [/^src\/usermcp\/store\.ts$/, ["server", "db"]],
     [/^src\/appleStore\.ts$/, ["server", "db"]],
-    [/^src\/(groupFiles|readable|app|oai|turn|wagateway)\.ts$/, ["server", "db"]],   // groupFilesDb runs the whole app
+    [/^src\/(groupFiles|readable|sheet|app|oai|turn|wagateway)\.ts$/, ["server", "db"]],   // groupFilesDb runs the whole app
     [/^src\/(llmUsage|usageReport|wall)\.ts$/, ["server", "db"]],
     [/^src\/device\/signin\.ts$/, ["server", "devicejobs", "device", "db"]],
     [/^tests\/(testDb\.test|helpers\/testDb)\.mjs$/, ["server", "db"]],   // the guard: unit-tested, and in every DB suite

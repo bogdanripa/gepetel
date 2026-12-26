@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { spawn } from "node:child_process";
 import { testDbUrl } from "./helpers/testDb.mjs";
-import { DOCX, PPTX, XLSX, LOCKED } from "./helpers/zip.mjs";
+import { DOCX, PPTX, XLSX, XLSX_TEXT, workbook, LOCKED } from "./helpers/zip.mjs";
 const TEST_DB = testDbUrl(); // throws on a URL that is not a throwaway
 const skip = TEST_DB ? false : "set TEST_DATABASE_URL (a throwaway DB) to run";
 let m, mongoose, db;
@@ -206,11 +206,12 @@ async function posted(filename, bytes, says, { doc = {}, chat = READS, caption =
 
 test("the app: Word, PowerPoint, Excel and PDF files are read as they arrive, in a group and a 1:1 (GEP-333)", { skip }, async () => {
   const office = "data:application/vnd.openxmlformats-officedocument.";
-  for (const [name, bytes, type] of [["Plan.docx", DOCX, `${office}wordprocessingml.document;`], ["Deck.pptx", PPTX, `${office}presentationml.presentation;`], ["Orders.xlsx", XLSX, `${office}spreadsheetml.sheet;`], ["Bill.pdf", Buffer.from("%PDF-1.4"), "data:application/pdf;"]]) {
+  for (const [name, bytes, type] of [["Plan.docx", DOCX, `${office}wordprocessingml.document;`], ["Deck.pptx", PPTX, `${office}presentationml.presentation;`], ["Orders.xlsx", XLSX, null], ["Bill.pdf", Buffer.from("%PDF-1.4"), "data:application/pdf;"]]) {
     for (const [chat, caption] of [[READS, "@gepetel for later"], [DM, ""]]) {
       const r = await posted(name, bytes, "Title: Tidepool", { chat, caption });
-      assert.equal(r.text, `[the document "${name}" — its content, read:\nTitle: Tidepool]${caption && ` ${caption}`}`);
+      assert.equal(r.text, `[the document "${name}" — its content, read:\n${type ? "Title: Tidepool" : XLSX_TEXT}]${caption && ` ${caption}`}`);
       assert.deepEqual(r.fetched, [`gw-${name}`]);
+      if (!type) { assert.equal(r.sent.length, 0, "a workbook is read by code (GEP-340)"); continue; }
       assert.equal(r.sent.length, 1);
       assert.ok(r.sent[0].file_data.startsWith(type), r.sent[0].file_data.slice(0, 90));
       assert.equal(r.sent[0].filename, name);
@@ -219,9 +220,11 @@ test("the app: Word, PowerPoint, Excel and PDF files are read as they arrive, in
 });
 
 test("the app: a file read only in part says so (GEP-333)", { skip }, async () => {
-  const part = '[the document "Orders.xlsx" — PART of its content, read (there is more in the file):\n';
-  assert.equal((await posted("Orders.xlsx", XLSX, "Orders\nPARTIAL: rows after 40")).text, `${part}Orders] @gepetel for later`);
-  assert.equal((await posted("Orders.xlsx", XLSX, "a".repeat(6500))).text, `${part}${"a".repeat(6000)}] @gepetel for later`);
+  const part = '[the document "Orders.docx" — PART of its content, read (there is more in the file):\n';
+  assert.equal((await posted("Orders.docx", DOCX, "Orders\nPARTIAL: rows after 40")).text, `${part}Orders] @gepetel for later`);
+  assert.equal((await posted("Orders.docx", DOCX, "a".repeat(6500))).text, `${part}${"a".repeat(6000)}] @gepetel for later`);
+  const long = await posted("Orders.xlsx", workbook([`<row><c><v>1</v></c></row><row><c t="str"><v>${"a".repeat(6000)}</v></c></row>`]), "x");
+  assert.equal(long.text, '[the document "Orders.xlsx" — PART of its content, read (there is more in the file):\nSpreadsheet:\nTAB NAME: S1\n1] @gepetel for later');
 });
 
 test("the app: what couldn't be read is said to be so, and only paid for when it might have been (GEP-333)", { skip }, async () => {
