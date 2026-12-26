@@ -2731,7 +2731,33 @@ export function stripBot(participants: any[]): any[] {
  *  couldn't be read. "PART" comes first: a long message is cut at its end. */
 export function documentMark(name: string, read: { text: string; partial: boolean } | null): string {
     if (!read) return `[a document "${name}" that couldn't be read]`;
-    return `[the document "${name}" — ${read.partial ? "PART of its content, read (there is more in the file)" : "its content, read"}:\n${read.text}]`;
+    return `[the document "${name}" — ${read.partial ? READ_IN_PART : READ_WHOLE}:\n${read.text}]`;
+}
+const READ_WHOLE = "its content, read", READ_IN_PART = "PART of its content, read (there is more in the file)";
+/** How a file nobody opened stands in the conversation. */
+export function unreadMark(name: string): string {
+    return `[a document nobody has read: "${name}"]`;
+}
+// The marker leads its line, after a forwarded mark at most. Anywhere else it
+// is something a member typed, a caption included.
+const LEADING = /^(?:\[forwarded(?: many times)?\] )?/;
+const MARK_START = new RegExp(`^\\[the document "[^\\n]*?" — (${[READ_WHOLE, READ_IN_PART].map(w => w.replace(/[()]/g, "\\$&")).join("|")}):\\n`);
+
+/** The file's text out of its archived line, or null when the line has none.
+ *  Up to the last "]", since the text may hold some: a caption with one stays on. */
+export function readFromLine(line: string): { text: string; partial: boolean } | null {
+    const rest = String(line || "").replace(LEADING, "");
+    const start = MARK_START.exec(rest), end = rest.lastIndexOf("]");
+    if (!start || end <= start[0].length) return null;
+    return { text: rest.slice(start[0].length, end), partial: start[1] === READ_IN_PART };
+}
+
+/** An archived line with the file's own unread marker replaced by `mark`, and
+ *  the rest of it as it was; null when it doesn't start with one. */
+export function lineOnceRead(line: string, name: string, mark: string): string | null {
+    const all = String(line || ""), at = LEADING.exec(all)![0].length;
+    const was = [unreadMark(name), documentMark(name, null)].find(w => all.startsWith(w, at));
+    return was ? all.slice(0, at) + mark + all.slice(at + was.length) : null;
 }
 
 // How long a silence has to be before it changes what the conversation MEANS.
@@ -3013,7 +3039,7 @@ export function redactSecrets(value: any): any {
 
 export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, markForwarded, acceptFirstName, normalizePhone,
     publicBaseUrl, localTimeToDate, looksLikeExtractionAttempt,
-    documentMark, gapMarker, humanGap, CONVERSATION_GAP_MS, gossipConversation,
+    documentMark, unreadMark, readFromLine, lineOnceRead, gapMarker, humanGap, CONVERSATION_GAP_MS, gossipConversation,
     isGroupChatId, isPrivateChatId, normalizeMentions, isMentioned, anonymousHandle, isAnonymousHandle, isPlaceholderName,
     cleanWhatsAppText, productLink, urlsIn, toolUrlsOf, productKeys, guardProductLinks, logLinkFix, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, sameReminderSubject, refinesReminder, refinedTitle, REFINE_WINDOW_MS, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, quotesHim, addressing, overTalking, oneOnOne, BURST_WINDOW_MS, BURST_REPLIES, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
     CALLING_CODES, dominantBy, countryOf, inferRegion, inferLanguage, replyLanguage, secretEquals, basicAuthPassword, inferTimezone, currentTimeString,

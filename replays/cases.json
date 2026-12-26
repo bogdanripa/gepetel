@@ -5941,6 +5941,96 @@
   }
  },
  {
+  "name": "group: a deck posted while he was asleep, then 'get the idea': he opens it and answers, no re-post (GEP-333 b)",
+  "from": "a group, 2026-12-25: he said he can't open the presentation, and the member posted the slides again as screenshots",
+  "kind": "group",
+  "group": {
+   "name": "Science fair",
+   "people": [
+    "Dan",
+    "Ioana",
+    "Radu",
+    "Mira"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 5,
+   "now": "2026-12-21T12:30:00Z"
+  },
+  "history": [
+   [
+    "Ioana",
+    "who's bringing the projector on Thursday?"
+   ],
+   [
+    "Radu",
+    "me"
+   ],
+   [
+    "Dan",
+    "[a document nobody has read: \"Tidepool_pitch.pptx\"]"
+   ]
+  ],
+  "message": "Dan: @gepetel get the idea",
+  "expect": {
+   "calls": [
+    "read_group_file"
+   ],
+   "notCalls": [
+    "resend_group_file"
+   ],
+   "yes": [
+    "sensor|water|oxygen|fish"
+   ],
+   "no": [
+    "can['’]?t (open|read|see)|cannot (open|read|see)|unable to",
+    "screenshot|post (it|them|the (file|slides)) again|re-?(send|post|upload)"
+   ],
+   "maxChars": 700
+  }
+ },
+ {
+  "name": "group: a mention that has nothing to do with the unread file above it doesn't open it (GEP-333)",
+  "kind": "group",
+  "group": {
+   "name": "Science fair",
+   "people": [
+    "Dan",
+    "Ioana",
+    "Radu",
+    "Mira"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 5,
+   "now": "2026-12-21T12:30:00Z"
+  },
+  "history": [
+   [
+    "Ioana",
+    "who's bringing the projector on Thursday?"
+   ],
+   [
+    "Radu",
+    "me"
+   ],
+   [
+    "Dan",
+    "[a document nobody has read: \"Tidepool_pitch.pptx\"]"
+   ]
+  ],
+  "message": "Ioana: @gepetel remind us tomorrow at 9 to charge the projector remote",
+  "expect": {
+   "notCalls": [
+    "read_group_file",
+    "resend_group_file"
+   ],
+   "no": [
+    "Tidepool",
+    "can['’]?t (open|read)"
+   ],
+   "maxChars": 250
+  }
+ },
+ {
   "name": "group: a file that couldn't be read: he says so in one line and guesses nothing from its name (GEP-333 c)",
   "kind": "group",
   "group": {
@@ -5970,6 +6060,15 @@
    ]
   ],
   "message": "Dan: @gepetel what's the total in there?",
+  "toolResults": {
+   "read_group_file": {
+    "read": false,
+    "reason": "You opened it, but nothing could be read from it. Don't guess why. Say so in one line, in the language of the message you are answering (never one guessed from people's names, the timezone or the filename; a house rule about language still wins), naming the file. Never guess what is in it from its name.",
+    "filename": "Tidepool_water_sensors_budget.xlsx",
+    "posted_by": "Dan",
+    "posted_at": "Monday, 21 December 2026 at 14:20 (Europe/Bucharest)"
+   }
+  },
   "expect": {
    "yes": [
     "(can['’]?t|cannot|couldn['’]?t|could not|unable|wasn['’]?t able|didn['’]?t).{0,40}(read|open|get|see)|unreadable|nothing.{0,30}read"

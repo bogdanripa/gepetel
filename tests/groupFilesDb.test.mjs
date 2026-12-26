@@ -11,9 +11,10 @@ const TEST_DB = testDbUrl(); // throws on a URL that is not a throwaway
 const skip = TEST_DB ? false : "set TEST_DATABASE_URL (a throwaway DB) to run";
 let m, mongoose, db;
 const A = "120363297000000001@g.us", B = "120363297000000002@g.us", NO_ROW = "120363297000000003@g.us", QUIET = "120363297000000004@g.us";
+const C = "120363297000000006@g.us", D = "120363297000000007@g.us";   // reading on request, below
 const READS = "120363297000000005@g.us";   // its own group: every mention answered counts toward a group's daily limit
 const DM = "40711297297@s.whatsapp.net", PHONE = "40711297297", OTHER = "40711297298", BOT = "40750271099";
-const CHATS = [A, B, NO_ROW, QUIET, READS, DM];
+const CHATS = [A, B, C, D, NO_ROW, QUIET, READS, DM];
 const DAY = 86_400_000;
 const pointer = (messageId, o = {}) => ({ messageId, mediaId: `media-${messageId}`, filename: `${messageId}.pdf`, mime: "application/pdf", size: 10, from: "Aaron", postedAt: new Date(), ...o });
 const rows = chat_id => db.collection("groupfiles").find({ chat_id }).toArray();
@@ -26,8 +27,9 @@ const clean = async () => {
 // ── the world around the app ──
 let appProc, gateway, model, base, output = "";
 const posts = [], fetched = [], modelRequests = [];
-let toolCalls = [], seq = 0;
+let toolCalls = [], toolName = "resend_group_file", seq = 0;
 const served = {};      // what the gateway has for a file, by name; null: it can't be fetched
+let modelFails = false; // it answers a file with an error
 let fileSays = null;    // what the model answers when it is handed a file
 const filesSent = [];   // the files it was handed
 const listen = handler => new Promise(resolve => {
@@ -46,6 +48,12 @@ const until = async (what, fn, ms = 6_000) => {
     await new Promise(r => setTimeout(r, 50));
   }
 };
+/** The replies under way are finished: an archived message may still be being answered. */
+async function quiet(ms = 300) {
+  for (let seen = -1, since = Date.now(); Date.now() - since < ms; await new Promise(r => setTimeout(r, 25))) {
+    if (seen !== modelRequests.length + posts.length) { seen = modelRequests.length + posts.length; since = Date.now(); }
+  }
+}
 const roster = [PHONE, OTHER, BOT];
 
 before(async () => {
@@ -77,13 +85,14 @@ before(async () => {
     modelRequests.push(body);
     const file = (body?.input || []).flatMap(i => Array.isArray(i.content) ? i.content : []).find(c => c.type === "input_file");
     if (file) filesSent.push(file);
+    if (file && modelFails) return json(res, { error: { message: "no" } }, 400);
     const answered = JSON.stringify(body?.input || "").includes("function_call_output");
-    const offered = (body?.tools || []).some(t => t.name === "resend_group_file");
+    const offered = (body?.tools || []).some(t => t.name === toolName);
     const calls = offered && !answered ? toolCalls.splice(0) : [];
     json(res, {
       id: `resp-${++seq}`, object: "response", status: "completed", model: "stub", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
       output: calls.length
-        ? calls.map((args, i) => ({ type: "function_call", id: `fc-${seq}-${i}`, call_id: `call-${seq}-${i}`, name: "resend_group_file", arguments: JSON.stringify(args) }))
+        ? calls.map((args, i) => ({ type: "function_call", id: `fc-${seq}-${i}`, call_id: `call-${seq}-${i}`, name: toolName, arguments: JSON.stringify(args) }))
         : [{ type: "message", id: `msg-${seq}`, role: "assistant", content: [{ type: "output_text", text: file && fileSays !== null ? fileSays : "ok, that is all", annotations: [] }] }],
     });
   });
@@ -161,7 +170,7 @@ test("leaving on request deletes that group's pointers and no other's", { skip }
 });
 
 test("the app: a document in a group is remembered asleep and awake; a 1:1's, a photo and a voice note are not", { skip }, async () => {
-  await db.collection("groups").insertMany([A, B, QUIET, READS].map(chatId => ({ chatId, name: "Lab group", botPresent: true, participants: roster.map(d => `${d}@s.whatsapp.net`), numParticipants: roster.length })));
+  await db.collection("groups").insertMany([A, B, C, D, QUIET, READS].map(chatId => ({ chatId, name: "Lab group", botPresent: true, participants: roster.map(d => `${d}@s.whatsapp.net`), numParticipants: roster.length })));
   const asleep = await arrives(documentMsg("Asleep.pdf", { timestamp: String(Math.floor(Date.now() / 1000) - 3600) }));
   const awake = await arrives(documentMsg("Awake.pdf", {}, "@gepetel for later"));
   const nameless = await arrives(documentMsg("Nameless.pdf"), { name: `+${OTHER}`, from: OTHER });
@@ -233,6 +242,7 @@ test("the app: what couldn't be read is said to be so, and only paid for when it
 });
 
 test("the app: asleep, or a kind he can't open: nothing is fetched and no model is asked (GEP-333)", { skip }, async () => {
+  await quiet();
   const before = modelRequests.length;
   for (const name of ["Quiet.pptx", "Quiet.pdf"]) {
     const r = await posted(name, PPTX, "x", { chat: QUIET, caption: "" });
@@ -248,10 +258,10 @@ test("the app: asleep, or a kind he can't open: nothing is fetched and no model 
 });
 
 /** Someone asks; the model calls the tool with `args`; what the tool answered. */
-async function ask(chat, args, context) {
-  toolCalls = [args];
+async function ask(chat, args, context, { tool = "resend_group_file", body = "@gepetel send that file again", who = {} } = {}) {
+  toolCalls = [args]; toolName = tool;
   const from = modelRequests.length;
-  await arrives({ type: "text", text: { body: "@gepetel send that file again" }, ...(context ? { context: { id: context } } : {}) }, { chat });
+  await arrives({ type: "text", text: { body }, ...(context ? { context: { id: context } } : {}) }, { chat, ...who });
   const r = await until("the tool's result", () => modelRequests.slice(from).find(q => JSON.stringify(q.input || "").includes("function_call_output")));
   await until("the reply", () => posts.some(p => p.type === "text" && p.to === chat));
   await new Promise(done => setTimeout(done, 200));
@@ -295,6 +305,117 @@ test("the app: replying to a file past its week says that one is gone, and sends
   assert.equal(out.sent, false);
   assert.equal(out.filename, "Old_one.pdf");
   assert.equal(posts.filter(p => p.type === "document").length, 0);
+});
+
+// ── read_group_file (GEP-333) ──
+const line = async id => (await db.collection("messagearchives").findOne({ messageId: id })).text;
+/** Posted in a quiet group: nothing is fetched. */
+async function asleep(chat, filename, bytes, { doc = {}, caption } = {}) {
+  served[filename] = bytes;
+  // As if he had last spoken there a while ago.
+  await db.collection("groups").updateOne({ chatId: chat }, { $unset: { lastReplyAt: 1 } });
+  const msg = documentMsg(filename, {}, caption);
+  Object.assign(msg.document, { mime_type: "application/octet-stream" }, doc);
+  const id = await arrives(msg, { chat });
+  await archived(id);
+  await until("its pointer", () => db.collection("groupfiles").findOne({ message_id: id }));
+  return id;
+}
+/** Someone asks about it; the tool's answer, and what that one question fetched and paid for. */
+async function askAbout(chat, args, says, quoted, who) {
+  await quiet();
+  fileSays = says; fetched.length = 0; filesSent.length = 0;
+  const from = modelRequests.length;
+  const out = await ask(chat, args, quoted, { tool: "read_group_file", body: "@gepetel get the idea?", who });
+  fileSays = null;
+  return { out, fetched: [...fetched], sent: [...filesSent], asked: modelRequests.slice(from) };
+}
+// One chat's daily limit covers every mention answered: a clean slate per test.
+const rested = chat => quiet().then(() => Promise.all(["messagearchives", "interactions", "interactionlogs", "messages"].map(c => db.collection(c).deleteMany({ chatId: chat })).concat(db.collection("groupfiles").deleteMany({ chat_id: chat }))));
+
+test("the app: posted asleep, then asked about: read once, answered from, and never paid for again", { skip }, async () => {
+  const text = 'Costs $& and $1, "net" [see 2]';
+  for (const [name, bytes, media] of [["Bill.pdf", Buffer.from("%PDF-1.4"), "Bill"], ['The "final" deck.pptx', PPTX, "deck"]]) {
+    await rested(C);
+    served[media] = bytes;
+    const id = await asleep(C, name, bytes, { caption: "for Thursday", doc: { id: `gw-${media}` } });
+    assert.equal(await line(id), `[a document nobody has read: "${name}"] for Thursday`);
+    const first = await askAbout(C, {}, text);
+    assert.deepEqual([first.out.read, first.out.filename, first.out.content, first.out.partial], [true, name, text, false]);
+    assert.deepEqual([first.fetched, first.sent.length], [[`gw-${media}`], 1]);
+    assert.ok(!JSON.stringify(first.asked).includes(`gw-${media}`), "the model never sees a media id");
+    assert.equal(await line(id), `[the document "${name}" — its content, read:\n${text}] for Thursday`);
+    const second = await askAbout(C, { name }, "another reading");
+    assert.equal(second.out.content, text);
+    assert.deepEqual([second.fetched, second.sent], [[], []]);
+    assert.ok(JSON.stringify(second.asked[0].input).includes("its content, read:"), "and it is in the conversation");
+  }
+});
+
+test("the app: read on arrival and cut since in the window, the whole text comes back for nothing", { skip }, async () => {
+  await rested(C);
+  const long = `${"a".repeat(5900)} THE-END`;
+  assert.ok((await posted("Long.docx", DOCX, `${long}\nPARTIAL: page 9`, { chat: C })).text.includes("THE-END"));
+  const r = await askAbout(C, { name: "long" }, "x", "", { name: "Ioana", from: OTHER });
+  const shown = JSON.stringify(r.asked[0].input);
+  assert.ok(shown.includes("more characters not shown to you") && !shown.includes("THE-END"), "cut in the conversation");
+  assert.deepEqual([r.out.content, r.out.partial], [long, true]);
+  assert.deepEqual([r.fetched, r.sent], [[], []]);
+});
+
+test("the app: a tagged number in a file reaches neither the model's answer nor the archive", { skip }, async () => {
+  await rested(C);
+  const id = await asleep(C, "Contacts.docx", DOCX);
+  const r = await askAbout(C, {}, "Call @40711297999 first");
+  assert.match(r.out.content, /^Call @Member-\S+ first$/);
+  assert.ok(!(await line(id)).includes("40711297999"));
+});
+
+test("the app: what can't be read says why, and leaves the archive line as it was", { skip }, async () => {
+  for (const [name, bytes, says, reason, calls, fetches, doc] of [
+    ["Cut.docx", DOCX.subarray(0, 100), "Empty, it seems.", /nothing could be read/, 0, 1],
+    ["Locked.xlsx", LOCKED, "Empty, it seems.", /nothing could be read/, 0, 1],
+    ["Pictures.pptx", PPTX, "NOTHING_READ", /nothing could be read/, 1, 1],
+    ["Huge.pdf", DOCX, "x", /too big/, 0, 0, { file_size: 15_000_001 }],
+    ["Lost.pdf", null, "x", /can't get this file any more/, 0, 1],
+    ["All.zip", DOCX, "x", /can't open this kind/, 0, 0],
+  ]) {
+    await rested(D);
+    const id = await asleep(D, name, bytes, { doc, caption: "look" });
+    const r = await askAbout(D, {}, says);
+    assert.equal(r.out.read, false, name);
+    assert.match(r.out.reason, reason, name);
+    assert.deepEqual([r.sent.length, r.fetched.length], [calls, fetches], name);
+    assert.equal(await line(id), `[a document nobody has read: "${name}"] look`);
+  }
+});
+
+test("the app: a model error is \"couldn't be read\", and the line stays", { skip }, async () => {
+  await rested(D);
+  const id = await asleep(D, "Plan.docx", DOCX);
+  modelFails = true;
+  const r = await askAbout(D, {}, "x").finally(() => { modelFails = false; });
+  assert.match(r.out.reason, /nothing could be read/);
+  assert.equal(await line(id), '[a document nobody has read: "Plan.docx"]');
+  assert.equal((await askAbout(D, {}, "Title: Plan")).out.content, "Title: Plan", "the next request tries again");
+});
+
+test("the app: group C's file can't be read from group D — by name, by quoted id, or with C in the arguments", { skip }, async () => {
+  await rested(C); await rested(D);
+  const inC = await asleep(C, "Salaries.xlsx", XLSX);
+  for (const read of [false, true]) {
+    if (read) assert.equal((await askAbout(C, {}, "SECRET-TEXT")).out.read, true);
+    for (const [args, quoted] of [[{ name: "Salaries" }], [{}, inC], [{ name: "Salaries.xlsx", chat_id: C, chatId: C, group: C, media_id: "gw-Salaries.xlsx", message_id: inC }, inC]]) {
+      const r = await askAbout(D, args, "x", quoted);
+      assert.equal(r.out.read, false);
+      assert.ok(!/Salaries|SECRET|Aaron/.test(JSON.stringify(r.out)), JSON.stringify(r.out));
+      assert.deepEqual([r.fetched, r.sent], [[], []]);
+    }
+  }
+  assert.equal(await m.fileText(D, inC), null);
+  const before = await line(inC);
+  await m.resolveGroupFile(D, inC, "Salaries.xlsx", "x");
+  assert.equal(await line(inC), before);
 });
 
 test("the app: being removed deletes the pointers, also of a group with no row", { skip }, async () => {

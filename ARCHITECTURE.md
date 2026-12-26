@@ -400,7 +400,7 @@ an alert that cries wolf gets muted. `claimInjectionAlert` throttles it to one p
 per chat per hour, so a campaign is one notification, not fifteen. It runs before
 the reply gate, because an attempt matters whether or not Gepetel was awake for it.
 
-**Documents are known, and read only when he is awake.** wa-gateway follows Meta's two-step media flow
+**Documents are known, and read when he is awake or when someone asks about one.** wa-gateway follows Meta's two-step media flow
 for files: the webhook says a document exists and names it, and the bytes stay on
 WhatsApp until someone asks for them. Nothing is downloaded on receipt.
 
@@ -446,6 +446,21 @@ several fit. At most 5 files per request, each once. When a file can't go out, t
 him to say so in the language of the request, naming the file, who posted it and
 when; for a file he has no pointer to, it tells him not to guess those. What went out is archived as
 `[file posted again: "…"]` and logged as `resent-file`.
+
+**A file nobody has read is read when someone asks about it** (`read_group_file({ name?,
+posted_by? })`, GEP-333, groups only: in a 1:1 he is always awake). A tool and not a
+check before the reply, because "get the idea?" and "is Thursday in it?" share no words
+and the model answering already knows whether it needs the file. It finds the file with
+the same code and under the same rules as `resend_group_file` (`findFile`), except that
+with no name and nothing quoted it chooses among the readable kinds first, so a `.zip`
+beside the deck is no reason to ask. In order: what this turn already got for the file,
+the text already in its archive line, the kind, the size, the fetch, `oai.readDocument`.
+At most 2 files per request are fetched. The text is kept **in the file's own line of the
+message archive** (`m.resolveGroupFile` swaps the marker and leaves the caption), so later
+questions cost nothing, and a file whose text is cut in the conversation window comes
+back in full (`m.fileText`). A failure changes nothing in the archive and is tried again
+on the next request. The text lives as long as chat history (30 days), but after 7 days
+the pointer is gone and the tool says he no longer has the file.
 
 `lastImage` is still recorded when asleep — it costs nothing and keeps
 "edit that picture" working if the group tags him right afterwards.
