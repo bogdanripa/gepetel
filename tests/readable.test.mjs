@@ -68,6 +68,7 @@ test("what came back: nothing, all of it, or a part", () => {
   assert.deepEqual(r.documentRead("Report", true), { text: "Report", partial: true }, "the answer was cut short");
   assert.deepEqual(r.documentRead("a".repeat(6000)), { text: "a".repeat(6000), partial: false });
   assert.deepEqual(r.documentRead("a".repeat(6001)), { text: "a".repeat(6000), partial: true });
+  assert.deepEqual(r.documentRead("Sheet Tickets\n1 | T-20007 | B2\nPARTIAL: stopped after row 1 of Tickets; sheets not reached: Prices, Notes"), { text: "Sheet Tickets\n1 | T-20007 | B2", partial: true });
   assert.deepEqual(r.documentRead(`${"a".repeat(7000)}\nPARTIAL: the rest`), { text: "a".repeat(6000), partial: true });
 });
 
@@ -114,6 +115,18 @@ test("each type is sent with its own mimetype and extension, whatever the sender
     assert.match(words(), /How much\?/);
     assert.equal(/can't see those/.test(words()), kind !== "pdf", "pictures and charts are missing from Office files only");
   }
+});
+
+test("a long file is copied from the start and stopped, never skipped through or filled in (GEP-339)", async () => {
+  said("Sheet: Tickets\n1 | T-20007 | B2");
+  assert.deepEqual(await oai.readDocument(TYPES.xlsx[1], "a.xlsx", "xlsx"), { text: "Sheet: Tickets\n1 | T-20007 | B2", partial: false }, "a short file comes back whole");
+  assert.match(words(), /copy from the start, in order, and stop where the space runs out/);
+  assert.match(words(), /Never skip ahead/);
+  assert.match(words(), /never continue a pattern: every row is either copied from the file, cell by cell, or left out/);
+  assert.match(words(), /PARTIAL: <where you stopped[^>]*every sheet you didn't reach>\. Otherwise write no such line\./);
+  assert.match(words(), /rows of any long table or sheet here and not among the key details/);
+  said("Sheet: Tickets\n1 | T-20007 | B2\nPARTIAL: stopped after row 1; not reached: Prices");
+  assert.deepEqual(await oai.readDocument(TYPES.xlsx[1], "a.xlsx", "xlsx"), { text: "Sheet: Tickets\n1 | T-20007 | B2", partial: true });
 });
 
 test("a truncated file, one with a password and a wrong extension are not read, and cost no call", async () => {
