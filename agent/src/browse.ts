@@ -663,7 +663,7 @@ export function otherAccount(goal: string, page: { title: string; snapshot: stri
     return { asked: [...asked][0], shown: shown[0] };
 }
 
-export function goalCheckRequest(c: { model?: string; asked: string; goal: string; learned: string[]; answer: string; page: Page | null; text?: string }): any {
+export function goalCheckRequest(c: { model?: string; asked: string; goal: string; learned: string[]; answer: string; page: Page | null; text?: string; elsewhere?: string[] }): any {
     const acc = otherAccount(c.goal, c.page);
     const text = [
         c.asked ? `The person asked: "${c.asked}"` : "",
@@ -672,6 +672,7 @@ export function goalCheckRequest(c: { model?: string; asked: string; goal: strin
         `Proposed answer: ${c.answer}`,
         c.page ? `Page now: ${c.page.url} — ${c.page.title}` : "",
         acc ? `The goal is for the account ${acc.asked}; the page is signed in as ${acc.shown}.` : "",
+        c.elsewhere?.length ? `Addresses that couldn't be opened — the site sent the job somewhere else each time:\n${c.elsewhere.map(e => `- ${e}`).join("\n")}` : "",
         c.page ? `What it shows (start):\n${pageGist(c.page.snapshot)}` : "",
         c.page ? `Lines on the page with what the answer names:\n${evidence(c.page.snapshot, c.answer, c.text)}` : "",
     ].filter(Boolean).join("\n\n");
@@ -685,6 +686,7 @@ export function goalCheckRequest(c: { model?: string; asked: string; goal: strin
             "Don't ask for more proof than a page gives: when the page shows the results the answer reports, it is achieved. What you're shown of the page is only part of it: a listing missing from the start of the page isn't missing — check the lines with what the answer names.",
             "\"The cheapest\" (best rated, nearest…) read off a results page that isn't sorted that way isn't achieved: the page shows only some results. Then missing: sort the results by it.",
             ...(acc ? ["The page is signed in as a different account from the one the goal is for. An answer that gives what it found as that account's isn't achieved — then missing: switch to that account if the site offers it, or say plainly that it isn't the one signed in here and whose this was. An answer that says so is achieved."] : []),
+            ...(c.elsewhere?.length ? ["What is behind an address the site wouldn't open can't be done now: it isn't a missing step. An answer that gives the rest and says plainly that this part wasn't reached is achieved; one that leaves it out, or gives another page's content as its, isn't — then missing: say plainly that it couldn't be opened."] : []),
         ].join("\n"),
         input: [{ role: "user", content: [{ type: "input_text", text }] }],
         tools: [GOAL_CHECK_TOOL], tool_choice: { type: "function", name: "goal_check" }, parallel_tool_calls: false,
@@ -3442,7 +3444,7 @@ export async function browse(args: { goal?: unknown; start_url?: unknown; may_su
                             const shown = await d.call("browser_evaluate", { function: "() => document.body.innerText.slice(0, 300000)" }, 8000)
                                 .then(r => String(evalResult(r) ?? "")).catch(() => "");
                             j("goal check evidence", now ? evidence(now.snapshot, answer, shown) : "(no page)");
-                            const gc = goalCheckRequest({ model: d.model, asked, goal, learned, answer, page: now, text: shown });
+                            const gc = goalCheckRequest({ model: d.model, asked, goal, learned, answer, page: now, text: shown, elsewhere: [...sentElsewhere].filter(([, v]) => v.times >= 2).map(([from, v]) => `${from} → ${logUrl(v.to)} (${v.times} times)`) });
                             const out = await d.llm({ ...gc, input: scrubInput(gc.input, scrub), job_id: d.jobId });
                             calls++; inputTokens += Number(out?.usage?.input_tokens) || 0;
                             verdict = readGoalCheck(out);

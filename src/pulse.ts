@@ -48,6 +48,11 @@ const TALKING_MS = 15 * 60_000;                   // they're mid-conversation: w
 const IGNORED_AFTER_MS = 20 * 3600_000;           // no answer by then = ignored
 const LOOK_BACK_MS = 26 * 3600_000;               // first look, or after a gap
 const TOOLS_FRESH_MS = 24 * 3600_000;             // re-list a server's tools daily
+// A list kept from before this version started was judged by the old version's
+// rules (and by what the server said of its tools then): it isn't used at all.
+// The browser, taken from the check-ins on 2026-12-24, was still theirs from
+// such a list 16 hours later.
+const STARTED_AT = Date.now();
 const SEEN_KEEP = 400;
 // Outside waking hours it looks only for someone who was on WhatsApp in the
 // last ACTIVE_MS (the owner, 2026-11-09: up at 6, phone in hand — an update by
@@ -118,9 +123,9 @@ async function whoToWatch(): Promise<string[]> {
     return [...chats];
 }
 
-// The read-only tools of each connected server, re-listed once a day. A
-// server that can't be listed lends Pulse nothing — better blind than handed a
-// tool nobody checked.
+// The read-only tools of each connected server, re-listed once a day and
+// after every deploy. A server that can't be listed lends Pulse nothing —
+// better blind than handed a tool nobody checked.
 async function readOnlyMcp(chatId: string, state: any): Promise<{ tools: any[]; labels: string[] }> {
     const ctx = await oai.mcpContextForGroup(chatId);
     const rows = await m.getMcpConnectorsForGroup(chatId);
@@ -136,8 +141,9 @@ async function readOnlyMcp(chatId: string, state: any): Promise<{ tools: any[]; 
         const row = rows.find(r => r.server_label === entry.server_label);
         if (!row) continue;
         if (u.someoneElsesLogin(row.label, own, who)) { console.log(`pulse ${chatId}: ${row.label} is signed in as someone else — not looked at.`); continue; }
-        let read: string[] | undefined = cache[row.connector_id]?.read;
-        const fresh = cache[row.connector_id]?.at && Date.now() - new Date(cache[row.connector_id].at).getTime() < TOOLS_FRESH_MS;
+        const listedAt = cache[row.connector_id]?.at ? new Date(cache[row.connector_id].at).getTime() : 0;
+        let read: string[] | undefined = listedAt >= STARTED_AT ? cache[row.connector_id].read : undefined;
+        const fresh = Date.now() - listedAt < TOOLS_FRESH_MS;
         if (!read || !fresh) {
             try {
                 const headers: Record<string, string> = entry.authorization ? { Authorization: `Bearer ${entry.authorization}` } : (entry.headers || {});

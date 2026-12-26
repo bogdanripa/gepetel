@@ -797,6 +797,33 @@ describe("the loop acting in a real browser", chrome ? {} : { skip: "needs Googl
     assert.match(r.content, /parcel/);
   });
 
+  test("a part of the goal the site won't open: the goal check is told, and an answer that says so stands (a webmail's second account, 2026-12-25)", async () => {
+    // "Check the logged-in accounts": the second one's address led back to the
+    // first. The answer said it couldn't be reached; the goal check, never
+    // told why, sent the job after it again, to its reading budget.
+    PAGES["/mail/u/0"] = `<title>Inbox</title><main><h1>Inbox, first account</h1><p>A parcel is on its way</p></main>`;
+    const other = `http://127.0.0.1:${port}/mail/u/1`;
+    const start = `http://127.0.0.1:${port}/mail/u/0`;
+    PAGES["/mail/u/0"] += `<a href="/mail/u/1">Other account</a>`;
+    const checks = [];
+    let i = 0;
+    const llm = async req => {
+      const text = req.input[0].content[0].text;
+      if (req.tool_choice?.name === "goal_check") {
+        checks.push(text);
+        return /couldn't be opened[^\n]*\n- [^\n]*mail\/u\/1[^\n]*mail\/u\/0/.test(text) ? checked(true) : checked(false, "check the second account");
+      }
+      i++;
+      const go = !/Not opened: /.test(text) && i < 12;
+      return { output: [{ type: "function_call", name: go ? "navigate" : "finish", arguments: JSON.stringify(go ? { url: `${other}#search/try${i}` } : { answer: "A parcel is on its way in the first account. The second account was not reached, so its messages were not checked.", done: false }) }] };
+    };
+    const r = await browse({ goal: "mail in the signed-in accounts", start_url: start }, { call, llm, allowLoopback: true, sleep: async () => {} });
+    assert.equal(checks.length, 1, `asked ${checks.length} times: ${checks[0]?.slice(0, 600)}`);
+    assert.ok(i <= 4, `${i} model calls`);
+    assert.match(r.content, /second account was not reached/);
+    assert.equal(r.achieved, false, "and still not given as done");
+  });
+
   test("a list opened by its address, an item opened from it, and the list again: a hub, not a loop", async () => {
     PAGES["/hub"] = `<title>Trips</title><main><h1>Trips</h1><a href="/item1">Trip one</a> <a href="/item2">Trip two</a> <a href="/item3">Trip three</a></main>`;
     const told = [];

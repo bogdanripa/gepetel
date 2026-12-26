@@ -43,6 +43,7 @@ export const DB_SUITES = [
     "tests/noFilterDb.test.mjs",
     "tests/oauthLinkDb.test.mjs",
     "tests/pulseNightDb.test.mjs",
+    "tests/pulseToolsDb.test.mjs",
     "tests/reauthDb.test.mjs",
     "tests/remindersDb.test.mjs",
     "tests/signinDb.test.mjs",
