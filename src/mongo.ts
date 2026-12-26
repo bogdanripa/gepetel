@@ -1245,6 +1245,27 @@ async function archivedFile(chatId: string, messageIds: string[]): Promise<{ fil
     return null;
 }
 
+/** The text of a file this message of THIS chat posted, when its line has it:
+ *  read on arrival, or on request since (GEP-333). */
+async function fileText(chatId: string, messageId: string): Promise<{ text: string; partial: boolean } | null> {
+    const row: any = await MessageArchive.findOne({ chatId, messageId }).lean();
+    return row ? u.readFromLine(row.text) : null;
+}
+
+/** Put what was read in the file's own line, so the next question finds it
+ *  there. `mark` is util.documentMark's; the caption after it stays. */
+async function resolveGroupFile(chatId: string, messageId: string, filename: string, mark: string): Promise<void> {
+    const row: any = await MessageArchive.findOne({ chatId, messageId }).lean();
+    if (!row) return;
+    const was = String(row.text || "");
+    // The line went through resolveMentionNames when it arrived, its filename too.
+    const line = u.lineOnceRead(was, filename, mark) ?? u.lineOnceRead(was, await resolveMentionNames(u.normalizeMentions(filename)), mark);
+    if (!line) return;
+    const kept = u.archivedText(line);
+    // Only over the line just read: `dropped` counts from it.
+    await MessageArchive.updateOne({ chatId, messageId, text: row.text }, { $set: { text: kept.text, dropped: kept.dropped + (row.dropped || 0) } });
+}
+
 async function setLastImage(chatId: string, image: string) {
     await Group.updateOne({ chatId }, { $set: { lastImage: image } }, { upsert: true, setDefaultsOnInsert: true });
 }
@@ -4065,7 +4086,7 @@ export default {
     botLeftGroup,
     setLastImage,
     getLastImage,
-    rememberGroupFile, groupFiles, forgetGroupFiles, archivedFile,
+    rememberGroupFile, groupFiles, forgetGroupFiles, archivedFile, fileText, resolveGroupFile,
     rememberVoiceNote,
     pendingVoiceNotes,
     resolveVoiceNote,

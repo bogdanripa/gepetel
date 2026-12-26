@@ -1022,7 +1022,7 @@ async function handleIncoming(message: WaIncomingMessage) {
         // what stops the model inventing contents it has never seen.
         const { mediaId, size } = message.document;
         const name = message.document.filename || "un fișier";
-        text = `[a document nobody has read: "${name}"]`;
+        text = u.unreadMark(name);
         // In a chat Gepetel answers it is read (fetched from the gateway, read
         // by the model): the owner sent a SmartBill invoice and "pay this
         // invoice" and was told it couldn't read PDFs (2026-10-19). Word,
