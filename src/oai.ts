@@ -3654,7 +3654,7 @@ async function readDocument(data: Buffer, filename: string, kind: DocumentKind):
 - Start with one line saying what it is (e.g. "Invoice:", "Contract:", "Statement:").
 - Then every key detail verbatim: parties (names, addresses, VAT/CUI), numbers, dates, amounts with currency, IBANs, SWIFT/BIC, references, due dates, line items.
 - Copy numbers and codes character for character; never round or reformat.
-- Then the rest of the text in order. At most about 4000 characters.
+- Then the rest of the text in order, with the rows of any long table or sheet here and not among the key details. At most about 4000 characters.
 - ${readable.PARTIAL_RULE}
 - ${readable.NOTHING_READ_RULE}` },
                 readable.inputFile(data, filename, kind) as any,

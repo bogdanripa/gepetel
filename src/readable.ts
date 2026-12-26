@@ -113,7 +113,11 @@ export const hopeless = (data: Buffer, kind: DocumentKind) => kind !== "pdf" && 
 export type DocumentRead = { text: string; partial: boolean };
 export const MAX_TEXT = 6000;
 export const NOTHING_READ_RULE = "If you were given no content to read (the file is empty, can't be opened, or has nothing readable in it), answer exactly NOTHING_READ and nothing else.";
-export const PARTIAL_RULE = "If you left out or shortened any of its text or rows, or were given only part of the file, end with one last line: PARTIAL: <what is missing>. Otherwise write no such line.";
+/** From the start and in order: told only to fit the space, it skipped rows of a
+ *  long sheet and filled in the next ones by pattern, with wrong seats against
+ *  real ticket numbers (GEP-339, 2026-12-26). A row left out is safe; a made-up
+ *  one is not. */
+export const PARTIAL_RULE = "If it doesn't all fit, copy from the start, in order, and stop where the space runs out. Never skip ahead to a later part, and never continue a pattern: every row is either copied from the file, cell by cell, or left out. If you left out or shortened any of its text or rows, or were given only part of the file, end with one last line: PARTIAL: <where you stopped and what is missing; for a workbook, also the name of every sheet you didn't reach>. Otherwise write no such line.";
 
 /** Did it answer that there was nothing to read? */
 export const nothingRead = (answer: string) => !answer.trim() || /^[\s"'`*[(]*NOTHING_READ/.test(answer);
