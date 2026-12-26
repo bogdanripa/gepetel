@@ -414,8 +414,8 @@ works. Asleep, nothing is fetched and no model is called.
 Awake, a PDF, `.docx`, `.pptx` or `.xlsx` (`src/readable.ts`, GEP-333) of at most
 15 MB is fetched and read into text by `oai.readDocument`, and the text takes the
 marker's place (`util.documentMark`): `[the document "…" — its content, read: …]`,
-or `— PART of its content, read (there is more in the file): …` when the model left
-something out, was cut short, or wrote over 6,000 characters. The type comes from
+or `— PART of its content, read (there is more in the file): …` when something was left
+out, the model was cut short, or there were over 6,000 characters. The type comes from
 the mimetype, then from the extension, and the model is always sent our own
 mimetype. OpenAI gives text only for the three Office types (no pictures or charts,
 at most 1,000 rows a sheet) and **answers a file it can't read with a polite
@@ -426,6 +426,19 @@ answer `NOTHING_READ` when it was given nothing. Those, a failed download, a fil
 over 15 MB and a model error give `[a document "…" that couldn't be read]`. Any other
 type keeps the "nobody has read" marker. `read_email_attachment` uses the same type
 list and checks.
+
+**A workbook posted in a chat is read by code, not by the model** (`src/sheet.ts`,
+GEP-340; `readDocument` makes no OpenAI call for an `.xlsx`). Where rows repeat a
+pattern (a roster, a seat list) the model wrote some cells from a similar row nearby,
+up to 21 of 151 rows, and nothing marks a wrong cell. The text is `Spreadsheet:`, then
+`TAB NAME: <name>` (with `(hidden)`) and one CSV line per non-empty row: stored values
+and formula results, dates and times as ISO by the cell's format (`26:30:00` for a
+length of time), percentages as percentages, `(not calculated)` for a formula saved
+without a result. Whole rows only, up to the same 6,000 characters; `partial` when a
+row with content is left. At most 64 MB is unpacked, checksums are checked, and a
+DOCTYPE or an unknown entity is refused. What can't be parsed, is over the cap, has no
+value or whose first row alone doesn't fit "couldn't be read": it never falls back to
+the model. Email attachments still go to the model (`readAttachedFile`), workbooks too.
 
 **A group's files can be posted again** (`src/groupFiles.ts`, GEP-297). For every
 document posted in a group, awake or asleep, a pointer is stored in `groupfiles`:

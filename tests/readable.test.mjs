@@ -4,7 +4,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { zip, DOCX, PPTX, XLSX, LOCKED } from "./helpers/zip.mjs";
+import { zip, DOCX, PPTX, XLSX, XLSX_TEXT, LOCKED } from "./helpers/zip.mjs";
 
 const r = (await import("../dist/readable.js")).default;
 const u = (await import("../dist/util.js")).default;
@@ -103,11 +103,17 @@ const words = () => asked[0].input[0].content.find(c => c.type === "input_text")
 test("each type is sent with its own mimetype and extension, whatever the sender called it", async () => {
   for (const [kind, [mimetype, data]] of Object.entries(TYPES)) {
     said("Title: x");
-    assert.deepEqual(await oai.readDocument(data, "un fișier", kind), { text: "Title: x", partial: false });
-    assert.equal(fileSent().filename, `un fișier.${kind}`);
-    assert.equal(fileSent().file_data, `data:${mimetype};base64,${data.toString("base64")}`);
-    assert.match(words(), /NOTHING_READ/);
-    assert.match(words(), /PARTIAL:/);
+    if (kind === "xlsx") {   // read by code (sheet.test.mjs): no call
+      assert.deepEqual(await oai.readDocument(data, "un fișier", kind), { text: XLSX_TEXT, partial: false });
+      assert.equal(await oai.readDocument(zip(["xl/workbook.xml"]), "un fișier", kind), null, "and none when it can't be parsed");
+      assert.equal(asked.length, 0);
+    } else {
+      assert.deepEqual(await oai.readDocument(data, "un fișier", kind), { text: "Title: x", partial: false });
+      assert.equal(fileSent().filename, `un fișier.${kind}`);
+      assert.equal(fileSent().file_data, `data:${mimetype};base64,${data.toString("base64")}`);
+      assert.match(words(), /NOTHING_READ/);
+      assert.match(words(), /PARTIAL:/);
+    }
     said("It says 104 RON");
     assert.equal(await oai.readAttachedFile({ filename: `Plan.${kind.toUpperCase()}`, mimetype: "application/octet-stream", data }, "How much?"), "It says 104 RON");
     assert.equal(fileSent().filename, `Plan.${kind}`);
@@ -118,15 +124,15 @@ test("each type is sent with its own mimetype and extension, whatever the sender
 });
 
 test("a long file is copied from the start and stopped, never skipped through or filled in (GEP-339)", async () => {
-  said("Sheet: Tickets\n1 | T-20007 | B2");
-  assert.deepEqual(await oai.readDocument(TYPES.xlsx[1], "a.xlsx", "xlsx"), { text: "Sheet: Tickets\n1 | T-20007 | B2", partial: false }, "a short file comes back whole");
+  said("Table: Tickets\n1 | T-20007 | B2");
+  assert.deepEqual(await oai.readDocument(DOCX, "a.docx", "docx"), { text: "Table: Tickets\n1 | T-20007 | B2", partial: false }, "a short file comes back whole");
   assert.match(words(), /copy from the start, in order, and stop where the space runs out/);
   assert.match(words(), /Never skip ahead/);
   assert.match(words(), /never continue a pattern: every row is either copied from the file, cell by cell, or left out/);
   assert.match(words(), /PARTIAL: <where you stopped[^>]*every sheet you didn't reach>\. Otherwise write no such line\./);
   assert.match(words(), /rows of any long table or sheet here and not among the key details/);
-  said("Sheet: Tickets\n1 | T-20007 | B2\nPARTIAL: stopped after row 1; not reached: Prices");
-  assert.deepEqual(await oai.readDocument(TYPES.xlsx[1], "a.xlsx", "xlsx"), { text: "Sheet: Tickets\n1 | T-20007 | B2", partial: true });
+  said("Table: Tickets\n1 | T-20007 | B2\nPARTIAL: stopped after row 1; not reached: Prices");
+  assert.deepEqual(await oai.readDocument(DOCX, "a.docx", "docx"), { text: "Table: Tickets\n1 | T-20007 | B2", partial: true });
 });
 
 test("a truncated file, one with a password and a wrong extension are not read, and cost no call", async () => {
