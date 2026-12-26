@@ -443,6 +443,16 @@ DOCTYPE or an unknown entity is refused. What can't be parsed, is over the cap, 
 value or whose first row alone doesn't fit "couldn't be read": it never falls back to
 the model. Email attachments still go to the model (`readAttachedFile`), workbooks too.
 
+**Each workbook is read in a child process** (`src/sheetProcess.ts` starts
+`dist/sheetChild.js`; GEP-341), because a 54 KB file can take 16 seconds and 2 GB on the
+Pi. The file goes in on stdin and the result comes back on stdout as JSON. The child has
+5 seconds, then `SIGKILL`, and 512 MB of V8 heap; over either, or on any other failure,
+the file "couldn't be read" and the log says why (`workbook not read: …`). One at a time:
+the next starts when the previous child has closed. It gets none of the app's environment
+variables, and `ulimit -c 0`, or each abort would leave a core file of about 700 MB in the
+container. Not a worker thread: V8 reaching a worker's memory limit can abort the whole
+app, and nothing can catch that.
+
 **A group's files can be posted again** (`src/groupFiles.ts`, GEP-297). For every
 document posted in a group, awake or asleep, a pointer is stored in `groupfiles`:
 chat id, message id, `mediaId`, filename, mime type, size, the sender's name (or
