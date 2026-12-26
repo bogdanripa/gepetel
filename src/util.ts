@@ -2727,6 +2727,13 @@ export function stripBot(participants: any[]): any[] {
     });
 }
 
+/** How a file he tried to read stands in the conversation; `read` null when it
+ *  couldn't be read. "PART" comes first: a long message is cut at its end. */
+export function documentMark(name: string, read: { text: string; partial: boolean } | null): string {
+    if (!read) return `[a document "${name}" that couldn't be read]`;
+    return `[the document "${name}" — ${read.partial ? "PART of its content, read (there is more in the file)" : "its content, read"}:\n${read.text}]`;
+}
+
 // How long a silence has to be before it changes what the conversation MEANS.
 // Under this, people are going back and forth; over it, someone is picking a
 // thread back up, and "azi", "mâine" and "la 12" in the older half no longer refer
@@ -3006,7 +3013,7 @@ export function redactSecrets(value: any): any {
 
 export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, markForwarded, acceptFirstName, normalizePhone,
     publicBaseUrl, localTimeToDate, looksLikeExtractionAttempt,
-    gapMarker, humanGap, CONVERSATION_GAP_MS, gossipConversation,
+    documentMark, gapMarker, humanGap, CONVERSATION_GAP_MS, gossipConversation,
     isGroupChatId, isPrivateChatId, normalizeMentions, isMentioned, anonymousHandle, isAnonymousHandle, isPlaceholderName,
     cleanWhatsAppText, productLink, urlsIn, toolUrlsOf, productKeys, guardProductLinks, logLinkFix, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, sameReminderSubject, refinesReminder, refinedTitle, REFINE_WINDOW_MS, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, quotesHim, addressing, overTalking, oneOnOne, BURST_WINDOW_MS, BURST_REPLIES, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
     CALLING_CODES, dominantBy, countryOf, inferRegion, inferLanguage, replyLanguage, secretEquals, basicAuthPassword, inferTimezone, currentTimeString,

@@ -22,6 +22,7 @@ import jobs from "./device/jobs.js";
 import admin from "./admin.js";
 import voice from "./voice.js";
 import MODELS from "./models.js";
+import readable, { type DocumentRead } from "./readable.js";
 import prompts from "./prompts.js";
 import vm from "./voiceMinutes.js";
 import outbound from "./voiceOutbound.js";
@@ -1017,24 +1018,24 @@ async function handleIncoming(message: WaIncomingMessage) {
             loggedAs = `🎤 ${text}`;
         }
     } else if (message.document) {
-        // We know a file arrived and what it is called; we do not read it. Costs
-        // nothing either way, so this reads the same asleep or awake — unlike the
-        // media above, there is no download to skip. Naming it plainly is what
-        // stops the model inventing contents it has never seen.
+        // We know a file arrived and what it is called. Naming it plainly is
+        // what stops the model inventing contents it has never seen.
+        const { mediaId, size } = message.document;
         const name = message.document.filename || "un fișier";
         text = `[a document nobody has read: "${name}"]`;
-        // A PDF in a chat Gepetel answers is read (fetched from the gateway,
-        // read by the model): the owner sent a SmartBill invoice and "pay this
-        // invoice" and was told it couldn't read PDFs (2026-10-19).
-        const pdf = /pdf/i.test(String(message.document.mimeType || "")) || /\.pdf$/i.test(name);
-        if (awake && pdf && (!message.document.size || message.document.size <= 15_000_000) && message.document.mediaId) {
-            const got = await wa.fetchDocument(message.document.mediaId).catch(() => null);
-            const read = got ? await oai.readDocument(got.data, name, got.mimetype.includes("pdf") ? got.mimetype : "application/pdf").catch(e => { console.error("readDocument failed:", e?.message || e); return ""; }) : "";
-            if (read) text = `[the document "${name}" — its content, read:\n${read.slice(0, 6000)}]`;
-            else text = `[a document "${name}" that couldn't be read]`;
+        // In a chat Gepetel answers it is read (fetched from the gateway, read
+        // by the model): the owner sent a SmartBill invoice and "pay this
+        // invoice" and was told it couldn't read PDFs (2026-10-19). Word,
+        // PowerPoint and Excel since GEP-333. Asleep, nothing is fetched.
+        const kind = readable.documentKind({ filename: name, mimetype: message.document.mimeType || "" });
+        let read: DocumentRead | null = null;
+        if (awake && kind && mediaId) {
+            const got = size && size > 15_000_000 ? null : await wa.fetchDocument(mediaId).catch(() => null);
+            if (got) read = await oai.readDocument(got.data, name, kind).catch(e => { console.error("readDocument failed:", e?.message || e); return null; });
+            text = u.documentMark(name, read);
         }
         if (message.document.caption) text += " " + message.document.caption;
-        loggedAs = `📎 ${name}${text.startsWith("[the document") ? " (read)" : ""}${message.document.caption ? ` — ${message.document.caption}` : ""}`;
+        loggedAs = `📎 ${name}${read ? " (read)" : ""}${message.document.caption ? ` — ${message.document.caption}` : ""}`;
     } else if (message.linkPreview) {
         text = message.linkPreview.title;
         if (message.linkPreview.description) {

@@ -208,7 +208,7 @@ the provider-neutral shapes in `watypes.ts`, and then take the same path. The ha
    awake for it (a 1:1, a mention, or the follow-up window). A message he is
    asleep for is never looked at by anything, so it is not shown as read: the
    receipt is honest.
-4. Decodes the message content type: plain text, image (described by vision model), voice/audio (transcribed via Whisper), GIF, document (named, never opened), or link preview.
+4. Decodes the message content type: plain text, image (described by vision model), voice/audio (transcribed via Whisper), GIF, document (a PDF, Word, PowerPoint or Excel file is read when he is awake; any other is only named), or link preview.
 5. Passes the resolved text to `processIncomingMessage`.
 
 **Mentions arrive as names.** wa-gateway resolves a mention's LID to a phone
@@ -400,7 +400,7 @@ an alert that cries wolf gets muted. `claimInjectionAlert` throttles it to one p
 per chat per hour, so a campaign is one notification, not fifteen. It runs before
 the reply gate, because an attempt matters whether or not Gepetel was awake for it.
 
-**Documents are known, not read.** wa-gateway follows Meta's two-step media flow
+**Documents are known, and read only when he is awake.** wa-gateway follows Meta's two-step media flow
 for files: the webhook says a document exists and names it, and the bytes stay on
 WhatsApp until someone asks for them. Nothing is downloaded on receipt.
 
@@ -409,8 +409,23 @@ So a `document` message carries no link — only `filename`, `mime_type`,
 `[a document nobody has read: "Q3-report.pdf"]` followed by the caption, and both
 prompts forbid summarising or guessing at contents from the filename. The caption
 feeds `isAwakeFor` like an image caption does, so tagging him alongside a file
-works. Unlike the other media types this reads the same asleep or awake — there is
-no download to skip.
+works. Asleep, nothing is fetched and no model is called.
+
+Awake, a PDF, `.docx`, `.pptx` or `.xlsx` (`src/readable.ts`, GEP-333) of at most
+15 MB is fetched and read into text by `oai.readDocument`, and the text takes the
+marker's place (`util.documentMark`): `[the document "…" — its content, read: …]`,
+or `— PART of its content, read (there is more in the file): …` when the model left
+something out, was cut short, or wrote over 6,000 characters. The type comes from
+the mimetype, then from the extension, and the model is always sent our own
+mimetype. OpenAI gives text only for the three Office types (no pictures or charts,
+at most 1,000 rows a sheet) and **answers a file it can't read with a polite
+sentence, not an error**. So an Office file that isn't a whole zip with the right
+folder in it (truncated, wrong extension, password-protected) is refused before the
+call, by reading the zip's list of names and unpacking nothing; and the model must
+answer `NOTHING_READ` when it was given nothing. Those, a failed download, a file
+over 15 MB and a model error give `[a document "…" that couldn't be read]`. Any other
+type keeps the "nobody has read" marker. `read_email_attachment` uses the same type
+list and checks.
 
 **A group's files can be posted again** (`src/groupFiles.ts`, GEP-297). For every
 document posted in a group, awake or asleep, a pointer is stored in `groupfiles`:

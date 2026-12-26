@@ -5,6 +5,7 @@ import axios from "axios";
 import m from "./mongo.js";
 import wa from "./wa.js";
 import gmailFiles from "./gmailFiles.js";
+import readable, { type DocumentKind, type DocumentRead } from "./readable.js";
 import googleRest from "./googleRest.js";
 import appleCal from "./appleCal.js";
 import appleDav, { type AppleLogin } from "./appleDav.js";
@@ -469,7 +470,7 @@ export function dmHelperTools(computerCanFetch: boolean): any[] {
 const READ_ATTACHMENT_TOOL = {
   type: "function",
   name: "read_email_attachment",
-  description: "Read what is INSIDE a file attached to an email in their connected Gmail — an invoice, a contract, a ticket, a statement, a scan, a photo — and get your question answered from it. The Gmail connector shows you an email's text but never its files; this opens the file. Use it whenever what they ask depends on what a file says: who to pay, the IBAN and the amount on an invoice, a date in a contract, a booking code on a ticket. Find the email with the Gmail connector first, then call this with its account and the message or thread id. Reads PDFs, pictures and plain-text files (not Word or Excel). It only reads: to GIVE them the file use send_email_attachment. Never send their computer's browser to their mail for this.",
+  description: "Read what is INSIDE a file attached to an email in their connected Gmail — an invoice, a contract, a ticket, a statement, a scan, a photo — and get your question answered from it. The Gmail connector shows you an email's text but never its files; this opens the file. Use it whenever what they ask depends on what a file says: who to pay, the IBAN and the amount on an invoice, a date in a contract, a booking code on a ticket. Find the email with the Gmail connector first, then call this with its account and the message or thread id. Reads PDF, Word (.docx), PowerPoint (.pptx) and Excel (.xlsx) files, pictures and plain-text files; not archives or the older .doc, .ppt and .xls. From Word, PowerPoint and Excel it gets the text only, never the pictures or charts in them. It only reads: to GIVE them the file use send_email_attachment. Never send their computer's browser to their mail for this.",
   parameters: {
     type: "object",
     properties: {
@@ -513,15 +514,20 @@ async function lastPictureFile(chatId: string): Promise<{ filename: string; mime
 
 /** One attached file, read for a question. "" when it can't be read as it is. */
 async function readAttachedFile(file: { filename: string; mimetype: string; data: Buffer }, question: string): Promise<string> {
-    const kind = gmailFiles.readableAs(file);
+    const kind = readable.readableAs(file);
     if (!kind) return "";
-    const ask = `Answer exactly this from the attached file "${file.filename}", and from nothing else:\n\n${question.slice(0, 600)}\n\nCopy names, account numbers (IBAN), amounts, currencies, dates and reference numbers character by character, exactly as written. If something asked for is not in the file, say that it is not there; never guess or fill it in. If part of it is unreadable, say which part. Plain text, no formatting.`;
-    const content: any[] = kind === "pdf"
-        ? [{ type: "input_file", filename: file.filename.slice(0, 120) || "file.pdf", file_data: `data:application/pdf;base64,${file.data.toString("base64")}` }, { type: "input_text", text: ask }]
+    const asFile = kind !== "image" && kind !== "text";
+    if (asFile && readable.hopeless(file.data, kind)) return "";
+    // The limits of what OpenAI reads of an Office file: its text, and 1,000 rows a sheet.
+    const limits = !asFile ? "" : `${kind === "pdf" ? "" : " You are given this file's text only: if the answer depends on a picture or a chart in it, say you can't see those, not that they aren't there."}${kind === "xlsx" ? " Of a sheet you are given the first 1,000 rows at most: if one may go on past what you have, say so with any total, count or \"it isn't there\"." : ""} ${readable.NOTHING_READ_RULE}`;
+    const ask = `Answer exactly this from the attached file "${file.filename}", and from nothing else:\n\n${question.slice(0, 600)}\n\nCopy names, account numbers (IBAN), amounts, currencies, dates and reference numbers character by character, exactly as written. If something asked for is not in the file, say that it is not there; never guess or fill it in. If part of it is unreadable, say which part. Plain text, no formatting.${limits}`;
+    const content: any[] = asFile
+        ? [readable.inputFile(file.data, file.filename, kind), { type: "input_text", text: ask }]
         : kind === "image"
         ? [{ type: "input_text", text: ask }, { type: "input_image", image_url: `data:${/^image\//.test(file.mimetype) ? file.mimetype.split(";")[0] : "image/jpeg"};base64,${file.data.toString("base64")}`, detail: "high" }]
         : [{ type: "input_text", text: `${ask}\n\n--- the file ---\n${file.data.toString("utf8").slice(0, 120_000)}` }];
     const response = await client.responses.create({ model: MODELS.look(), input: [{ role: "user", content }] } as any);
+    if (asFile && readable.nothingRead(response.output_text || "")) return "";
     return cleanUpAnswer(response.output_text || "").slice(0, 3000);
 }
 
@@ -2085,7 +2091,7 @@ async function generateReply(
           const found = await gmailFiles.fetchAttachments(entry.authorization, String(args.id || ""), String(args.filename || ""));
           const read: { file: string; says: string }[] = [], notRead: string[] = [...found.skipped];
           for (const f of found.files.slice(0, 2)) {
-            if (!gmailFiles.readableAs(f)) { notRead.push(`${f.filename} (not a kind of file you can read: only PDFs, pictures and plain text)`); continue; }
+            if (!readable.readableAs(f)) { notRead.push(`${f.filename} (not a kind of file you can read: only ${readable.READABLE_NAMES}, pictures and plain text)`); continue; }
             try {
               const says = await readAttachedFile(f, String(args.question || "What does this file say? Give its key facts."));
               if (says) read.push({ file: f.filename, says }); else notRead.push(`${f.filename} (nothing could be read from it)`);
@@ -3598,11 +3604,13 @@ async function generateDailyLimitMessage(language: string, timezone: string = "U
 // Exhaustively extract everything from an image. This text becomes the ONLY
 // record of the image (the original isn't kept), so later questions must be
 // answerable from it alone — transcribe text, math, tables, diagrams, etc.
-/** A document someone sent (a PDF), read into text: the only record of it, so
+/** A document someone sent (readable.ts has the kinds), read into text: the only record of it, so
  *  every number exact — an invoice's IBAN, amount, reference (the owner sent a
  *  SmartBill invoice and was told "I can't read the SmartBill PDF yet",
- *  2026-10-19). */
-async function readDocument(data: Buffer, filename: string, mimetype: string): Promise<string> {
+ *  2026-10-19). null when it couldn't be read, which the API doesn't report
+ *  as an error (readable.ts); a call that fails throws. */
+async function readDocument(data: Buffer, filename: string, kind: DocumentKind): Promise<DocumentRead | null> {
+    if (readable.hopeless(data, kind)) return null;
     const response = await client.responses.create({
         model: "gpt-5.6-luna",
         input: [{
@@ -3612,12 +3620,14 @@ async function readDocument(data: Buffer, filename: string, mimetype: string): P
 - Start with one line saying what it is (e.g. "Invoice:", "Contract:", "Statement:").
 - Then every key detail verbatim: parties (names, addresses, VAT/CUI), numbers, dates, amounts with currency, IBANs, SWIFT/BIC, references, due dates, line items.
 - Copy numbers and codes character for character; never round or reformat.
-- Then the rest of the text in order. At most about 4000 characters.` },
-                { type: "input_file", filename: filename || "document.pdf", file_data: `data:${mimetype};base64,${data.toString("base64")}` } as any,
+- Then the rest of the text in order. At most about 4000 characters.
+- ${readable.PARTIAL_RULE}
+- ${readable.NOTHING_READ_RULE}` },
+                readable.inputFile(data, filename, kind) as any,
             ],
         }],
     } as any);
-    return (response.output_text || "").trim();
+    return readable.documentRead(response.output_text || "", response.status === "incomplete");
 }
 
 // Looking at the picture again, with a question. The first reading
