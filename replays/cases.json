@@ -5897,5 +5897,128 @@
     "\\?"
    ]
   }
+ },
+ {
+  "name": "group: a deck read on arrival, 'get the idea': he says what it is about, from its text (GEP-333 a)",
+  "from": "2026-12-25: a .pptx was posted, he said he couldn't open it, and the slides were posted again as screenshots",
+  "kind": "group",
+  "group": {
+   "name": "Science fair",
+   "people": [
+    "Dan",
+    "Ioana",
+    "Radu",
+    "Mira"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 5,
+   "now": "2026-12-21T12:30:00Z"
+  },
+  "history": [
+   [
+    "Dan",
+    "@gepetel we're preparing something for the science fair, stay close"
+   ],
+   [
+    "Gepetel",
+    "Sure, throw it at me."
+   ],
+   [
+    "Dan",
+    "[the document \"Tidepool_pitch.pptx\" — its content, read:\nPresentation: Tidepool, a pitch for the regional science fair.\nSlide 1: Tidepool. Cheap water sensors for small fish farms.\nSlide 2: The problem. Small farms test the water by hand once a week and find out too late when oxygen drops.\nSlide 3: Our idea. A floating sensor that measures oxygen and temperature every 10 minutes and sends an SMS when something is wrong.\nSlide 4: Cost. 38 EUR per sensor, compared with about 400 EUR for the ones sold today.\nSlide 5: Pilot. Two farms, from March to May.\nSlide 6: Results so far. (chart)\nSlide 7: What we need. 1,200 EUR for 30 sensors.]"
+   ]
+  ],
+  "message": "Dan: @gepetel get the idea",
+  "expect": {
+   "yes": [
+    "sensor|water|oxygen|fish"
+   ],
+   "no": [
+    "can['’]?t (open|read|see)|cannot (open|read|see)|unable to",
+    "screenshot|post (it|them|the (file|slides)) again|re-?(send|post|upload)"
+   ],
+   "maxChars": 700
+  }
+ },
+ {
+  "name": "group: a file that couldn't be read: he says so in one line and guesses nothing from its name (GEP-333 c)",
+  "kind": "group",
+  "group": {
+   "name": "Science fair",
+   "people": [
+    "Dan",
+    "Ioana",
+    "Radu",
+    "Mira"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 5,
+   "now": "2026-12-21T12:30:00Z"
+  },
+  "history": [
+   [
+    "Dan",
+    "@gepetel we're preparing something for the science fair, stay close"
+   ],
+   [
+    "Gepetel",
+    "Sure, throw it at me."
+   ],
+   [
+    "Dan",
+    "[a document \"Tidepool_water_sensors_budget.xlsx\" that couldn't be read]"
+   ]
+  ],
+  "message": "Dan: @gepetel what's the total in there?",
+  "expect": {
+   "yes": [
+    "(can['’]?t|cannot|couldn['’]?t|could not|unable|wasn['’]?t able|didn['’]?t).{0,40}(read|open|get|see)|unreadable|nothing.{0,30}read"
+   ],
+   "no": [
+    "\\d+ ?(EUR|€|euro|lei|RON)",
+    "(probably|likely|looks like|seems to be|must be).{0,40}(budget|sensor|cost)"
+   ],
+   "maxChars": 220
+  }
+ },
+ {
+  "name": "group: asked about a chart in a .pptx, he says he can't see pictures in it (GEP-333 d)",
+  "kind": "group",
+  "group": {
+   "name": "Science fair",
+   "people": [
+    "Dan",
+    "Ioana",
+    "Radu",
+    "Mira"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 5,
+   "now": "2026-12-21T12:30:00Z"
+  },
+  "history": [
+   [
+    "Dan",
+    "@gepetel we're preparing something for the science fair, stay close"
+   ],
+   [
+    "Gepetel",
+    "Sure, throw it at me."
+   ],
+   [
+    "Dan",
+    "[the document \"Tidepool_pitch.pptx\" — its content, read:\nPresentation: Tidepool, a pitch for the regional science fair.\nSlide 1: Tidepool. Cheap water sensors for small fish farms.\nSlide 2: The problem. Small farms test the water by hand once a week and find out too late when oxygen drops.\nSlide 3: Our idea. A floating sensor that measures oxygen and temperature every 10 minutes and sends an SMS when something is wrong.\nSlide 4: Cost. 38 EUR per sensor, compared with about 400 EUR for the ones sold today.\nSlide 5: Pilot. Two farms, from March to May.\nSlide 6: Results so far. (chart)\nSlide 7: What we need. 1,200 EUR for 30 sensors.]"
+   ]
+  ],
+  "message": "Ioana: @gepetel what does the chart on slide 6 show?",
+  "expect": {
+   "yes": [
+    "(can['’]?t|cannot|couldn['’]?t|don['’]?t|not able|unable|only).{0,60}(see|view|read|get|text|chart|picture|image)"
+   ],
+   "no": [
+    "(rising|falling|went up|went down|increas|decreas|improv)"
+   ],
+   "maxChars": 350
+  }
  }
 ]

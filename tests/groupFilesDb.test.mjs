@@ -6,12 +6,14 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { spawn } from "node:child_process";
 import { testDbUrl } from "./helpers/testDb.mjs";
+import { DOCX, PPTX, XLSX, LOCKED } from "./helpers/zip.mjs";
 const TEST_DB = testDbUrl(); // throws on a URL that is not a throwaway
 const skip = TEST_DB ? false : "set TEST_DATABASE_URL (a throwaway DB) to run";
 let m, mongoose, db;
-const A = "120363297000000001@g.us", B = "120363297000000002@g.us", NO_ROW = "120363297000000003@g.us";
+const A = "120363297000000001@g.us", B = "120363297000000002@g.us", NO_ROW = "120363297000000003@g.us", QUIET = "120363297000000004@g.us";
+const READS = "120363297000000005@g.us";   // its own group: every mention answered counts toward a group's daily limit
 const DM = "40711297297@s.whatsapp.net", PHONE = "40711297297", OTHER = "40711297298", BOT = "40750271099";
-const CHATS = [A, B, NO_ROW, DM];
+const CHATS = [A, B, NO_ROW, QUIET, READS, DM];
 const DAY = 86_400_000;
 const pointer = (messageId, o = {}) => ({ messageId, mediaId: `media-${messageId}`, filename: `${messageId}.pdf`, mime: "application/pdf", size: 10, from: "Aaron", postedAt: new Date(), ...o });
 const rows = chat_id => db.collection("groupfiles").find({ chat_id }).toArray();
@@ -25,6 +27,9 @@ const clean = async () => {
 let appProc, gateway, model, base, output = "";
 const posts = [], fetched = [], modelRequests = [];
 let toolCalls = [], seq = 0;
+const served = {};      // what the gateway has for a file, by name; null: it can't be fetched
+let fileSays = null;    // what the model answers when it is handed a file
+const filesSent = [];   // the files it was handed
 const listen = handler => new Promise(resolve => {
   const s = http.createServer((req, res) => {
     let body = "";
@@ -58,8 +63,10 @@ before(async () => {
     const path = req.url.split("?")[0];
     if (req.method === "GET" && path.startsWith("/documents/")) {
       fetched.push(decodeURIComponent(path.slice(11)));
-      res.writeHead(200, { "content-type": "application/pdf" });
-      return res.end("THE-FILE-BYTES");
+      const bytes = served[fetched.at(-1).slice(3)];
+      if (bytes === null) return json(res, { error: "gone" }, 404);
+      res.writeHead(200, { "content-type": bytes ? "application/octet-stream" : "application/pdf" });
+      return res.end(bytes || "THE-FILE-BYTES");
     }
     if (req.method === "GET" && path.startsWith("/groups/")) return json(res, { name: "Lab group", participants: roster.map(id => ({ id })), participants_count: roster.length });
     if (path.endsWith("/messages") && body?.type) posts.push(body);
@@ -68,6 +75,8 @@ before(async () => {
   // The model: asks for `toolCalls` once when the tool is on offer, then says "ok".
   model = await listen((req, res, body) => {
     modelRequests.push(body);
+    const file = (body?.input || []).flatMap(i => Array.isArray(i.content) ? i.content : []).find(c => c.type === "input_file");
+    if (file) filesSent.push(file);
     const answered = JSON.stringify(body?.input || "").includes("function_call_output");
     const offered = (body?.tools || []).some(t => t.name === "resend_group_file");
     const calls = offered && !answered ? toolCalls.splice(0) : [];
@@ -75,7 +84,7 @@ before(async () => {
       id: `resp-${++seq}`, object: "response", status: "completed", model: "stub", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
       output: calls.length
         ? calls.map((args, i) => ({ type: "function_call", id: `fc-${seq}-${i}`, call_id: `call-${seq}-${i}`, name: "resend_group_file", arguments: JSON.stringify(args) }))
-        : [{ type: "message", id: `msg-${seq}`, role: "assistant", content: [{ type: "output_text", text: "ok, that is all", annotations: [] }] }],
+        : [{ type: "message", id: `msg-${seq}`, role: "assistant", content: [{ type: "output_text", text: file && fileSays !== null ? fileSays : "ok, that is all", annotations: [] }] }],
     });
   });
   const probe = await listen(() => {});
@@ -152,7 +161,7 @@ test("leaving on request deletes that group's pointers and no other's", { skip }
 });
 
 test("the app: a document in a group is remembered asleep and awake; a 1:1's, a photo and a voice note are not", { skip }, async () => {
-  await db.collection("groups").insertMany([A, B].map(chatId => ({ chatId, name: "Lab group", botPresent: true, participants: roster.map(d => `${d}@s.whatsapp.net`), numParticipants: roster.length })));
+  await db.collection("groups").insertMany([A, B, QUIET, READS].map(chatId => ({ chatId, name: "Lab group", botPresent: true, participants: roster.map(d => `${d}@s.whatsapp.net`), numParticipants: roster.length })));
   const asleep = await arrives(documentMsg("Asleep.pdf", { timestamp: String(Math.floor(Date.now() / 1000) - 3600) }));
   const awake = await arrives(documentMsg("Awake.pdf", {}, "@gepetel for later"));
   const nameless = await arrives(documentMsg("Nameless.pdf"), { name: `+${OTHER}`, from: OTHER });
@@ -173,6 +182,69 @@ test("the app: a document in a group is remembered asleep and awake; a 1:1's, a 
   ];
   for (const [id] of others) await archived(id);
   assert.equal((await rows(DM)).length + (await rows(B)).length, 0);
+});
+
+/** A file is posted; the archive line it became, what was fetched and what was sent to be read. */
+async function posted(filename, bytes, says, { doc = {}, chat = READS, caption = "@gepetel for later", ...o } = {}) {
+  served[filename] = bytes; fileSays = says; fetched.length = 0; filesSent.length = 0;
+  const msg = documentMsg(filename, o, caption);
+  Object.assign(msg.document, { mime_type: "application/octet-stream" }, doc);
+  const id = await arrives(msg, { chat });
+  const row = await archived(id);
+  fileSays = null;
+  return { text: row.text, fetched: [...fetched], sent: [...filesSent] };
+}
+
+test("the app: Word, PowerPoint, Excel and PDF files are read as they arrive, in a group and a 1:1 (GEP-333)", { skip }, async () => {
+  const office = "data:application/vnd.openxmlformats-officedocument.";
+  for (const [name, bytes, type] of [["Plan.docx", DOCX, `${office}wordprocessingml.document;`], ["Deck.pptx", PPTX, `${office}presentationml.presentation;`], ["Orders.xlsx", XLSX, `${office}spreadsheetml.sheet;`], ["Bill.pdf", Buffer.from("%PDF-1.4"), "data:application/pdf;"]]) {
+    for (const [chat, caption] of [[READS, "@gepetel for later"], [DM, ""]]) {
+      const r = await posted(name, bytes, "Title: Tidepool", { chat, caption });
+      assert.equal(r.text, `[the document "${name}" — its content, read:\nTitle: Tidepool]${caption && ` ${caption}`}`);
+      assert.deepEqual(r.fetched, [`gw-${name}`]);
+      assert.equal(r.sent.length, 1);
+      assert.ok(r.sent[0].file_data.startsWith(type), r.sent[0].file_data.slice(0, 90));
+      assert.equal(r.sent[0].filename, name);
+    }
+  }
+});
+
+test("the app: a file read only in part says so (GEP-333)", { skip }, async () => {
+  const part = '[the document "Orders.xlsx" — PART of its content, read (there is more in the file):\n';
+  assert.equal((await posted("Orders.xlsx", XLSX, "Orders\nPARTIAL: rows after 40")).text, `${part}Orders] @gepetel for later`);
+  assert.equal((await posted("Orders.xlsx", XLSX, "a".repeat(6500))).text, `${part}${"a".repeat(6000)}] @gepetel for later`);
+});
+
+test("the app: what couldn't be read is said to be so, and only paid for when it might have been (GEP-333)", { skip }, async () => {
+  for (const [why, bytes, says, o, calls, fetches = 1] of [
+    ["truncated", DOCX.subarray(0, 100), "An empty document, it seems.", {}, 0],
+    ["a password", LOCKED, "An empty document, it seems.", {}, 0],
+    ["another type inside", XLSX, "An empty document, it seems.", {}, 0],
+    ["nothing readable", DOCX, "NOTHING_READ", {}, 1],
+    ["an empty answer", DOCX, "", {}, 1],
+    ["it can't be fetched", null, "x", {}, 0],
+    ["over 15 MB", DOCX, "x", { doc: { file_size: 15_000_001 } }, 0, 0],
+  ]) {
+    const r = await posted("Report.docx", bytes, says, o);
+    assert.equal(r.text, `[a document "Report.docx" that couldn't be read] @gepetel for later`, why);
+    assert.equal(r.sent.length, calls, why);
+    assert.equal(r.fetched.length, fetches, why);
+  }
+});
+
+test("the app: asleep, or a kind he can't open: nothing is fetched and no model is asked (GEP-333)", { skip }, async () => {
+  const before = modelRequests.length;
+  for (const name of ["Quiet.pptx", "Quiet.pdf"]) {
+    const r = await posted(name, PPTX, "x", { chat: QUIET, caption: "" });
+    assert.equal(r.text, `[a document nobody has read: "${name}"]`);
+    assert.deepEqual([r.fetched, r.sent], [[], []]);
+  }
+  assert.equal(modelRequests.length, before);
+  for (const name of ["Old.doc", "Old.ppt", "Old.xls", "All.zip"]) {
+    const r = await posted(name, DOCX, "x");
+    assert.equal(r.text, `[a document nobody has read: "${name}"] @gepetel for later`);
+    assert.deepEqual([r.fetched, r.sent], [[], []]);
+  }
 });
 
 /** Someone asks; the model calls the tool with `args`; what the tool answered. */
