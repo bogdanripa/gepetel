@@ -29,6 +29,13 @@ test("runs a call, hands its output back, returns the text", quiet(async () => {
   assert.equal(s.reqs[0].tool_choice, "auto");
 }));
 
+test("every later round asks for the same cache as the first call", quiet(async () => {
+  // A round without the key misses the cache the first call wrote (2026-12-27).
+  const s = stub([{ id: "r2", output: [call("x", {}, "c2")] }, { id: "r3", output: [], output_text: "ok" }]);
+  await runToolLoop(base(s, { cacheKey: "gepetel-group", first: { id: "r1", output: [call("x", {}, "c1")] }, dispatch: async () => 1 }));
+  assert.deepEqual(s.reqs.map(r => r.prompt_cache_key), ["gepetel-group", "gepetel-group"]);
+}));
+
 test("a throwing tool is an error for the model, not for the reply", quiet(async () => {
   const s = stub([{ id: "r2", output: [], output_text: "" }]);
   const r = await runToolLoop(base(s, {

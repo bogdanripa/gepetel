@@ -1973,6 +1973,7 @@ async function generateReply(
     tools: () => req.tools as any[],
     turn,
     label: `dm ${userId}`,
+    cacheKey: req.prompt_cache_key || undefined,
     audience: "the user",
     knownUrls: u.urlsIn(message),
     // Nobody types on a call, and a second look at a draft costs a model call
@@ -3332,6 +3333,7 @@ async function groupReplyBehindWall(
     tools,
     turn,
     label: `group ${chatId}`,
+    cacheKey: req.prompt_cache_key || undefined,
     knownUrls: u.urlsIn(message),
     stalls: (a: string) => announcesWork(a, message),
     audience: "the group",

@@ -96,6 +96,10 @@ export type ToolLoopOpts = {
      *  NOT carried over with previous_response_id: a round sent without it is
      *  written with no voice, no rules and no language (promptShape.ts). */
     instructions?: () => string;
+    /** The first call's prompt_cache_key, for every later round. The cache is
+     *  kept apart per key: without it, round 2 of every reply wrote the whole
+     *  prompt again (2026-12-27: $0.14-0.19 a time in a group). */
+    cacheKey?: string;
     /** Every response, before its calls are run (logging hosted MCP items). */
     onResponse?: (out: any) => void;
     /** 1:1: when they're typing as the answer is ready, wait for their message and fold it in. */
@@ -148,7 +152,7 @@ export async function runToolLoop(o: ToolLoopOpts): Promise<{ answer: string; re
     let stallChecked = false;
     const again = () => {
         const text = o.instructions?.();
-        return text ? { instructions: text } : {};
+        return { ...(text ? { instructions: text } : {}), ...(o.cacheKey ? { prompt_cache_key: o.cacheKey } : {}) };
     };
     const answerOf = (x: any) => u.cleanUpAnswer(o.emptyAnswer !== undefined ? (x.output_text?.trim() || o.emptyAnswer) : (x.output_text || ""));
     // Every URL a tool or search handed back this turn. A specific product
