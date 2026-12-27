@@ -58,14 +58,14 @@ this box that is published verbatim. `/api/extend` is an Express route now
 ## What's new (`changelog.html`)
 
 What changed for the people who use Gepetel, and when. A scheduled task updates it
-once a week; a feature commit doesn't have to touch it.
+once a day; a feature commit doesn't have to touch it.
 
 - **Source: commit messages only**, not the code. Read
   `git log --no-merges <covered-through>..origin/main`, where `covered-through` is the
   commit named in the comment at the top of the page's list, and move that marker
   whenever the page is changed.
 - **Only what is worth mentioning.** Something a user would notice: a new thing to ask
-  for, something that works better, a problem they could have run into. A week without
+  for, something that works better, a problem they could have run into. A day without
   one gets no entry and no commit. Specs, tests, refactors, models, costs, alerts and
   admin pages never go in, nor does anything not switched on for everyone.
 - **Users' words.** Describe a fix by what they saw ("Late reminders"), not by its
