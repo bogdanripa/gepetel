@@ -25,6 +25,7 @@ import outbound, { type Mission } from "./voiceOutbound.js";
 import calls, { type Direction } from "./callLog.js";
 import { askLine, NOTHING_TO_ADD, SAID_GOODBYE } from "./voiceAsk.js";
 import usage from "./llmUsage.js";
+import modelAlert from "./modelAlert.js";
 
 /** Who a call is with, and — on a call Gepetel placed to a business — the brief. */
 export type Who = { author: string; language: string; timezone: string; aboutThem: string; mission?: Mission; calledBack?: boolean; dialled?: boolean; reason?: string };
@@ -220,9 +221,8 @@ export function askNote(request: string, lines: Line[], also = ""): string {
     return `[On a phone call with them right now. What you answer is read out loud to them: a few short plain sentences, no lists, no links, no numbers or codes to copy. Anything they should have in writing (a link, an address, a number, a list) goes AFTER a line with just ${CHAT_MARK} at the end of your answer: that part is sent to them on WhatsApp, the rest is said. Only say you've sent something if it's below that line.${toThem(request) ? " They are asking for something on WhatsApp: write it below that line. Only what is below it reaches their WhatsApp; saying it out loud is not sending it." : ""}${so ? `\nSo far in the call:\n${so}` : ""}]${also ? `\n${also}` : ""}\n${request}`;
 }
 
-/** What the call runs with: the same for a phone call and a browser test call. */
 /** What writes down what the caller says, during a call: billed apart from the call. */
-const TRANSCRIBE_MODEL = "gpt-4o-transcribe";
+const TRANSCRIBE_MODEL = "gpt-transcribe";
 
 /** A hint, not a lock, for writing down what the caller says. Locking one
  *  language broke callers who switch mid-call; no hint at all wrote spoken
@@ -232,6 +232,28 @@ export function transcriptionHint(language: string): string {
     return `The speaker is talking to an assistant named Gepetel (said Ge-Pe-Tel); write that name as Gepetel. The speaker usually speaks ${l}, and may switch to English or another language mid-call, even mid-sentence. Write every phrase in the language actually spoken, with its own spelling and diacritics; never translate.`;
 }
 
+// The languages gpt-transcribe takes as a hint. Any other value ("Romanian",
+// "xx", an empty list) and OpenAI refuses the whole session: no call (GEP-348).
+const TRANSCRIBE_LANGUAGES = "af ar az be bg bs ca cs cy da de el en es et fa fi fr gl he hi hr hu hy id is it ja kk kn ko lt lv mi mk mr ms ne nl no pl pt ro ru sk sl sr sv sw ta th tl tr uk ur vi zh".split(" ");
+const sameName = (s: string) => s.trim().normalize("NFC").toLowerCase();
+/** "romanian" and "română" → "ro": each language's English name and its own. */
+const LANGUAGE_CODES = new Map(TRANSCRIBE_LANGUAGES.flatMap(code => ["en", code].map(inLang =>
+    [sameName(new Intl.DisplayNames([inLang], { type: "language" }).of(code) || code), code] as [string, string])));
+
+/** The codes for the language they usually speak, then English. Undefined for a
+ *  name we can't map: `language` can be free text the model wrote. Pure. */
+export function transcriptionLanguages(language: string): string[] | undefined {
+    const code = LANGUAGE_CODES.get(sameName(String(language || "")) || "romanian");
+    return code ? [...new Set([code, "en"])] : undefined;
+}
+
+/** How what the caller says is written down. */
+function transcriptionConfig(language: string) {
+    const languages = transcriptionLanguages(language);
+    return { model: TRANSCRIBE_MODEL, prompt: transcriptionHint(language), keywords: ["Gepetel"], ...(languages ? { languages } : {}) };
+}
+
+/** What the call runs with: the same for a phone call and a browser test call. */
 export function sessionConfig(who: Who, env: Record<string, string | undefined> = process.env) {
     return {
         type: "realtime" as const,
@@ -241,7 +263,7 @@ export function sessionConfig(who: Who, env: Record<string, string | undefined> 
             // A phone line carries noise, breathing and echo of his own voice: on
             // "high" every bit of it cut him off mid-sentence (2026-11-21, the
             // call to Anca). Filter it, and wait for real speech.
-            input: { transcription: { model: TRANSCRIBE_MODEL, prompt: transcriptionHint(who.language) }, noise_reduction: { type: "near_field" }, turn_detection: who.dialled ? { ...TURN_DETECTION, create_response: false, interrupt_response: false } : TURN_DETECTION },
+            input: { transcription: transcriptionConfig(who.language), noise_reduction: { type: "near_field" }, turn_detection: who.dialled ? { ...TURN_DETECTION, create_response: false, interrupt_response: false } : TURN_DETECTION },
             output: { voice: env.VOICE_VOICE || LIVE_VOICE, speed: Math.min(1.5, Math.max(0.25, Number(env.VOICE_SPEED) || 1.2)) },
         },
         // A business call has nothing to look up: only hanging up.
@@ -344,6 +366,31 @@ function countRefused(api: "live" | "realtime", model: string, e: any, chatId: s
     usage.failed(model, e, { api, site: "voice:callStart", chatId, ref, callStart: true });
 }
 
+/** The same for a Realtime call, whose session names two models: the voice, and
+ *  the one that writes down what they say. The failure goes to the one OpenAI names. */
+function countRealtimeRefused(model: string, e: any, chatId: string, ref: string): void {
+    if (!String(e?.message || "").includes(TRANSCRIBE_MODEL)) { countRefused("realtime", model, e, chatId, ref); return; }
+    usage.failed(TRANSCRIBE_MODEL, e, { api: "transcription", site: "voice:callStart", chatId, ref, callStart: true });
+}
+
+/** A Realtime call OpenAI didn't start. When its transcription model is missing,
+ *  /v1/realtime/calls answers a bare 504 (GEP-348), so after a 5xx or no answer
+ *  the same session is sent once to client_secrets, which says what is wrong and
+ *  is free. In the background: never throws into the call or holds it up. */
+function realtimeRefused(client: OpenAI, session: ReturnType<typeof sessionConfig>, e: any, chatId: string, ref = ""): void {
+    countRealtimeRefused(session.model, e, chatId, ref);
+    const status = Number(e?.status) || 0;
+    if (status && status !== 408 && status < 500) return;
+    void (async () => {
+        try {
+            // What it answers when all is well holds a secret: not kept, never logged.
+            await client.realtime.clientSecrets.create({ session: session as any }, { maxRetries: 0, timeout: 30_000 });
+        } catch (why: any) {
+            if (modelAlert.isModelGone(why, true)) countRealtimeRefused(session.model, why, chatId, ref);
+        }
+    })();
+}
+
 /** Browser SDP offer → OpenAI's SDP answer; the call then runs like a phone call. */
 export async function startBrowserCall(offerSdp: string, chatId: string, deps: VoiceDeps, env: Record<string, string | undefined> = process.env, fetchImpl: typeof fetch = fetch, mission?: Mission): Promise<{ status: number; sdp?: string; why?: string }> {
     if (!offerSdp.startsWith("v=")) return { status: 400, why: "not an SDP offer" };
@@ -359,9 +406,9 @@ export async function startBrowserCall(offerSdp: string, chatId: string, deps: V
     const session = sessionConfig(who, env);
     fd.set("session", JSON.stringify(session));
     const r = await fetchImpl("https://api.openai.com/v1/realtime/calls", { method: "POST", headers: { Authorization: `Bearer ${env.OPENAI_API_KEY || ""}` }, body: fd })
-        .catch(e => { countRefused("realtime", session.model, e, chatId); throw e; });
+        .catch(e => { realtimeRefused(deps.client, session, e, chatId); throw e; });
     const body = await r.text();
-    if (!r.ok) { countRefused("realtime", session.model, refusal(r.status, body), chatId); console.error(`[voice] test call refused by OpenAI: ${r.status} ${calls.oneLine(body)}`); return { status: 502, why: `OpenAI said ${r.status}` }; }
+    if (!r.ok) { realtimeRefused(deps.client, session, refusal(r.status, body), chatId); console.error(`[voice] test call refused by OpenAI: ${r.status} ${calls.oneLine(body)}`); return { status: 502, why: `OpenAI said ${r.status}` }; }
     const callId = callIdFromLocation(r.headers.get("location"));
     if (!callId) return { status: 502, why: "no call id from OpenAI" };
     live.set(chatId, callId);
@@ -1204,8 +1251,8 @@ export async function takeLiveCall(sessionId: string, headers: SipHeader[], deps
 async function takeCall(callId: string, headers: SipHeader[], deps: VoiceDeps, env: Record<string, string | undefined>): Promise<void> {
     const model = env.VOICE_MODEL || "gpt-realtime-2.1";
     const rec = calls.ensure(callId).set({ model });
-    const acceptFailed = (e: any, what: string, forChat: string) => {
-        countRefused("realtime", model, e, forChat, callId);
+    const acceptFailed = (e: any, session: ReturnType<typeof sessionConfig>, what: string, forChat: string) => {
+        realtimeRefused(deps.client, session, e, forChat, callId);
         rec.acceptFailed = calls.errLine(e);
         rec.ev("accept failed", rec.acceptFailed);
         rec.flush();
@@ -1216,9 +1263,10 @@ async function takeCall(callId: string, headers: SipHeader[], deps: VoiceDeps, e
         const mw = await missionWho(mission, deps);
         rec.set({ direction: "outbound-mission", chatId: mission.chatId, name: mw.author, business: mission.business_name, missionId: mission.id, test: !!mission.test }).ev("screened", `the call to ${mission.business_name}`);
         rec.ev("accept sent");
-        try { await deps.client.realtime.calls.accept(callId, sessionConfig({ ...mw, dialled: true }, env) as any); }
+        const session = sessionConfig({ ...mw, dialled: true }, env);
+        try { await deps.client.realtime.calls.accept(callId, session as any); }
         catch (e: any) {
-            acceptFailed(e, `the call to ${mission.business_name}`, mission.chatId);
+            acceptFailed(e, session, `the call to ${mission.business_name}`, mission.chatId);
             // Their phone never rang: place it again (voiceOutbound.redialMission).
             if (!mission.test) void outbound.redialMission(mission.id, env).catch(err => console.error(`[voice] redial failed: ${calls.errLine(err)}`));
             return;
@@ -1244,11 +1292,12 @@ async function takeCall(callId: string, headers: SipHeader[], deps: VoiceDeps, e
     }
     live.set(chatId, callId);
     rec.ev("accept sent");
+    const session = sessionConfig({ ...who!, calledBack: calledBackLeg, dialled: calledBackLeg, reason }, env);
     try {
-        await deps.client.realtime.calls.accept(callId, sessionConfig({ ...who!, calledBack: calledBackLeg, dialled: calledBackLeg, reason }, env) as any);
+        await deps.client.realtime.calls.accept(callId, session as any);
     } catch (e: any) {
         live.delete(chatId);
-        acceptFailed(e, tail, chatId);
+        acceptFailed(e, session, tail, chatId);
         return;
     }
     console.log(`[voice] ${callId} accepted in ${rec.accepted()} ms (route ${rec.route || "realtime"})`);
@@ -1397,6 +1446,11 @@ export function runCall(callId: string, chatId: string, who: { author: string; l
             // The bill, as it accrues (llmUsage.ts). Not ours to count when the voice is someone else's (io).
             if (!io && ev.type === "response.done" && ev.response?.usage) usage.recordRealtime(model, ev.response.usage, { chatId, site: "voice:call", ref: callId });
             if (!io && ev.type === "conversation.item.input_audio_transcription.completed") usage.recordTranscription(TRANSCRIBE_MODEL, ev, { chatId, site: "voice:call", ref: callId });
+            // What they said is lost to the transcript, but the voice model heard it: the call goes on.
+            if (!io && ev.type === "conversation.item.input_audio_transcription.failed") {
+                rec.ev("transcription failed", calls.errLine(ev.error || ev));
+                usage.failed(TRANSCRIBE_MODEL, ev.error || {}, { api: "transcription", site: "voice:call", chatId, ref: callId, event: true });
+            }
             if (ev.type === "response.done" && dialled && answered && !interruptOn) {
                 interruptOn = true;
                 send({ type: "session.update", session: { type: "realtime", audio: { input: { turn_detection: { ...TURN_DETECTION, create_response: true, interrupt_response: true } } } } });
@@ -1499,4 +1553,4 @@ export function runCall(callId: string, chatId: string, who: { author: string; l
     });
 }
 
-export default { askedCallOpening, takeAskedReason, decideCallThem, canCallThem, callThem, ASKED_CALL_TTL_MS, mayHangUp, realtimeIdFor, TURN_DETECTION, SILENCE_LADDER_MS, stillThereLine, silentByeLine, CHAT_MARK, splitForChat, spokenAfterSend, wrapUpInstructions, holdLine, releaseLine, runCall, MALE_VOICES, LIVE_MODEL, LIVE_VOICE, isLiveModel, phoneUsesLive, liveSession, liveSessionBody, liveAcceptBody, isGoodbye, asksToEndCall, toThem, GOODBYE_GRACE_MS, webhookRoute, delegatedRequest, addDelta, hangUp, progressInstructions, Narrator, transcriptionHint, writtenName, firstName, silentLine, CALLBACK_WAIT_MS, liveCall, sessionConfig, callIdFromLocation, markTest, startBrowserCall, enabled, normalizeNumber, callerDigits, decide, instructions, greeting, transcript, askNote, handleWebhook, callbackSig, callbackFor, callbackTwiml, callbackConfigured, decideCallback, callBack, ASK_TOOL, END_TOOL };
+export default { askedCallOpening, takeAskedReason, decideCallThem, canCallThem, callThem, ASKED_CALL_TTL_MS, mayHangUp, realtimeIdFor, TURN_DETECTION, SILENCE_LADDER_MS, stillThereLine, silentByeLine, CHAT_MARK, splitForChat, spokenAfterSend, wrapUpInstructions, holdLine, releaseLine, runCall, MALE_VOICES, LIVE_MODEL, LIVE_VOICE, isLiveModel, phoneUsesLive, liveSession, liveSessionBody, liveAcceptBody, isGoodbye, asksToEndCall, toThem, GOODBYE_GRACE_MS, webhookRoute, delegatedRequest, addDelta, hangUp, progressInstructions, Narrator, transcriptionHint, transcriptionLanguages, writtenName, firstName, silentLine, CALLBACK_WAIT_MS, liveCall, sessionConfig, callIdFromLocation, markTest, startBrowserCall, enabled, normalizeNumber, callerDigits, decide, instructions, greeting, transcript, askNote, handleWebhook, callbackSig, callbackFor, callbackTwiml, callbackConfigured, decideCallback, callBack, ASK_TOOL, END_TOOL };

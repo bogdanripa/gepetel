@@ -1,5 +1,6 @@
 // OpenAI shut gpt-5-nano down on 2026-12-11 and every call that named it failed
-// in silence (GEP-309). Nothing may ask for it again.
+// in silence (GEP-309). gpt-image-2 stops on 2027-02-10 and gpt-4o-transcribe on
+// 2027-02-26 (GEP-318). Nothing may ask for any of them again.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -7,14 +8,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-// The one line each file may have: the alias for installed Mac agents, and the
-// price old llmcalls rows still need.
+// "gpt-image-2" and not "gpt-image-2.6-flare", which replaced it.
+const RETIRED = /gpt-5-nano|gpt-image-2(?!\.)|gpt-4o-transcribe/;
+// The lines a file may have: the alias for installed Mac agents, and the prices
+// old llmcalls rows still need.
 const ALLOWED = {
   "src/device/llm.ts": /^const RETIRED = new Map.*\["gpt-5-nano", "gpt-5\.6-luna"\]/,
-  "src/llmUsage.ts": /^\s*"gpt-5-nano": \{ text_in:/,
+  "src/llmUsage.ts": /^\s*"(gpt-5-nano|gpt-image-2|gpt-4o-transcribe)": \{ (text|audio)_in:/,
 };
 
-test("no source file names gpt-5-nano, but for the alias and the price row", () => {
+test("no source file names a retired model, but for the alias and the price rows", () => {
   const found = [];
   let read = 0;
   for (const dir of ["src", "agent/src"]) {
@@ -23,12 +26,20 @@ test("no source file names gpt-5-nano, but for the alias and the price row", () 
       const full = path.join(f.parentPath, f.name), rel = path.relative(root, full).split(path.sep).join("/");
       read++;
       fs.readFileSync(full, "utf8").split("\n").forEach((line, i) => {
-        if (line.includes("gpt-5-nano") && !ALLOWED[rel]?.test(line)) found.push(`${rel}:${i + 1} ${line.trim()}`);
+        if (RETIRED.test(line) && !ALLOWED[rel]?.test(line)) found.push(`${rel}:${i + 1} ${line.trim()}`);
       });
     }
   }
   assert.ok(read > 50, `only ${read} files read`);
   assert.deepEqual(found, []);
+});
+
+test("pictures: the model and settings the trial picked, for a new one and for an edit", async () => {
+  process.env.OPENAI_API_KEY ||= "test-key-unused";
+  const { newPictureRequest, editPictureRequest } = await import("../dist/oai.js");
+  assert.deepEqual(newPictureRequest("a cat"), { model: "gpt-image-2.6-flare", prompt: "a cat", size: "1024x1024", quality: "high", n: 1 });
+  const file = {};
+  assert.deepEqual(editPictureRequest(file, "a hat"), { model: "gpt-image-2.6-flare", image: file, prompt: "a hat", quality: "medium" });
 });
 
 test("detectPushback's request names luna and carries the post and what followed", async () => {

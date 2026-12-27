@@ -182,6 +182,114 @@ test("a call we turn down ourselves writes nothing", { skip }, async () => {
   assert.deepEqual(await rows(), []);
 });
 
+// --- The transcription model of a Realtime call (GEP-318) -------------------------
+
+const HEARS = "gpt-transcribe";
+const REAL = Object.entries(STARTS).filter(([, s]) => s.api === "realtime");
+const HTML_504 = async () => new Response("<html><title>504 Gateway Time-out</title></html>", { status: 504, headers: { "content-type": "text/html" } });
+
+/** Start a call `start` answers, with client_secrets answered by `secrets`: the rows, and the sessions each was sent. */
+async function refusedThenAsked(s, start, secrets, wanted) {
+  const asked = [], first = [];
+  globalThis.fetch = async () => new Response("{}", { status: 201 });   // Twilio
+  const openai = async (url, init) => {
+    if (!/\/realtime\/client_secrets$/.test(String(url))) { first.push(init.body instanceof FormData ? JSON.parse(init.body.get("session")) : JSON.parse(init.body)); return start(); }
+    asked.push(JSON.parse(init.body).session);
+    return secrets();
+  };
+  await s.start(openai).catch(e => assert.match(String(e), /fetch failed/));
+  await until("the rows", async () => (await rows()).length >= wanted);
+  await new Promise(r => setTimeout(r, 50));   // anything more would be here by now
+  return { asked, first, rows: (await rows()).sort((a, b) => a.api.localeCompare(b.api)) };
+}
+
+for (const [name, s] of REAL) {
+  test(`${name}: a 504 is asked about once, and a missing transcription model is the one named`, { skip }, async () => {
+    for (const [what, start] of [["a 504", HTML_504], ["no answer", async () => { throw new TypeError("fetch failed"); }]]) {
+      sent = [];
+      await wipe();
+      const got = await refusedThenAsked(s, start, notFound(HEARS, 404), 2);
+      assert.equal(got.asked.length, 1, what);
+      assert.deepEqual(got.asked[0], got.first[0], "the same session");
+      assert.equal(got.asked[0].audio.input.transcription.model, HEARS);
+      assert.deepEqual(got.rows.map(r => [r.api, r.model, r.site, r.chatId, r.ok]), [["realtime", s.model, SITE, s.chatId, false], ["transcription", HEARS, SITE, s.chatId, false]], what);
+      assert.equal(got.rows[1].error, "404 model_not_found");
+      assert.equal(sent.length, 1);
+      assert.ok(sent[0].includes(`the model ${HEARS}*`), sent[0]);
+      assert.ok(!sent[0].includes(s.model), sent[0]);
+    }
+  });
+
+  test(`${name}: asked again and nothing is wrong, or something else is: no more rows, no message, no secret in the log`, { skip }, async () => {
+    const said = [], keep = console.error;
+    console.log = console.warn = console.error = (...a) => said.push(a.join(" "));
+    try {
+      for (const secrets of [async () => new Response(JSON.stringify({ value: "ek_very_secret", expires_at: 1, session: {} }), { status: 200, headers: { "content-type": "application/json" } }), HTML_504, answer(429, "Rate limit reached", "rate_limit_exceeded")]) {
+        await wipe();
+        const got = await refusedThenAsked(s, HTML_504, secrets, 1);
+        assert.equal(got.asked.length, 1);
+        assert.deepEqual(got.rows.map(r => r.model), [s.model]);
+      }
+    } finally { console.log = console.warn = console.error = keep; }
+    assert.deepEqual(sent, []);
+    assert.ok(said.length > 0);
+    assert.ok(!said.join("\n").includes("ek_very_secret"));
+  });
+
+  test(`${name}: refused with a 4xx that names the transcription model: that model's row and alert, and nothing to ask`, { skip }, async () => {
+    const got = await refusedThenAsked(s, notFound(HEARS, 404), notFound(HEARS, 404), 1);
+    assert.deepEqual(got.asked, []);
+    assert.deepEqual(got.rows.map(r => [r.api, r.model, r.site]), [["transcription", HEARS, SITE]]);
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0].includes(`the model ${HEARS}*`), sent[0]);
+  });
+}
+
+/** A Realtime call over a real socket that hears `events`, then hangs up: what was remembered of it. */
+async function realtimeCall(events) {
+  const server = http.createServer(), wss = new WebSocketServer({ server });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  https.request = o => http.request({ ...o, host: "127.0.0.1", port: server.address().port, createConnection: undefined });
+  wss.on("connection", ws => { for (const ev of events) ws.send(JSON.stringify(ev)); ws.close(); });
+  try {
+    const id = `rtc_${++n}`;
+    let kept = "";
+    const d = { ...deps(async () => { throw new Error("not here"); }), remember: async (chatId, callId, text) => { kept = text; } };
+    await v.runCall(id, CHAT, { author: "Ana", language: "Romanian", timezone: "Europe/Bucharest", test: true }, d, REALTIME);
+    return { id, kept, rows: await rows() };
+  } finally {
+    https.request = real.request;
+    for (const c of wss.clients) c.terminate();
+    server.close();
+  }
+}
+const notHeard = error => ({ type: "conversation.item.input_audio_transcription.failed", event_id: "e1", item_id: "i1", content_index: 0, error });
+const heard = { type: "conversation.item.input_audio_transcription.completed", event_id: "e2", item_id: "i2", content_index: 0, transcript: "Alo? Da, bună.", languages: [{ code: "ro" }], usage: { type: "duration", seconds: 4 } };
+
+test("a transcription that fails during a call is one failed row, and the call goes on", { skip }, async () => {
+  const { id, kept, rows: got } = await realtimeCall([notHeard({ type: "transcription_error", code: "audio_unintelligible", message: "The audio could not be transcribed." }), notHeard(undefined), heard]);
+  assert.match(kept, /Alo\? Da, bună\./);
+  const lost = got.filter(r => !r.ok), kepts = got.filter(r => r.ok);
+  assert.equal(lost.length, 2, "one row each");
+  for (const r of got) assert.deepEqual([r.api, r.model, r.site, r.chatId, r.ref], ["transcription", HEARS, "voice:call", CHAT, id]);
+  assert.ok(lost.some(r => /^audio_unintelligible/.test(r.error)));
+  assert.ok(lost.every(r => r.usd === 0));
+  assert.equal(kepts.length, 1);
+  assert.ok(Math.abs(kepts[0].usd - 4 / 60 * 0.0045) < 1e-9);
+  assert.equal(kepts[0].unpriced, false);
+  assert.deepEqual(sent, []);
+});
+
+test("the transcription model goes missing during a call: one message, however many times it fails, and the call goes on", { skip }, async () => {
+  const gone = { type: "invalid_request_error", code: "model_not_found", message: `The model \`${HEARS}\` does not exist or you do not have access to it.` };
+  const { kept, rows: got } = await realtimeCall([notHeard(gone), notHeard(gone), heard]);
+  assert.match(kept, /Alo\? Da, bună\./);
+  assert.equal(got.filter(r => !r.ok).length, 2);
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].includes(`the model ${HEARS}*`), sent[0]);
+  assert.ok(sent[0].includes("voice:call (transcription)"), sent[0]);
+});
+
 // --- The two calls made with voiceDeps.client -----------------------------------
 
 const luna = output_text => async () => ({ id: "resp_1", output_text, usage: { input_tokens: 100, output_tokens: 10 } });

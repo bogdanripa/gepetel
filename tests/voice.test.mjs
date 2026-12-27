@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import OpenAI from "openai";
 import v from "../dist/voice.js";
+import { CALLING_CODES } from "../dist/util.js";
 
 test("numbers: +40, 0040, 40 and the national 07 form are one person", () => {
   for (const raw of ["+40722123456", "0040722123456", "40722123456", "0722123456", "+40 722 123 456", "tel:+40722123456", "sip:+40722123456@sip.example.com;user=phone"]) {
@@ -210,6 +211,26 @@ test("transcription gets the caller's usual language as a hint, not a lock, so s
   const tr = cfg.audio.input.transcription;
   assert.equal(tr.language, undefined);
   assert.match(tr.prompt, /Romanian/);
+  assert.deepEqual(tr, { model: "gpt-transcribe", prompt: h, keywords: ["Gepetel"], languages: ["ro", "en"] });
+});
+
+// The list OpenAI's error gives (GEP-348). One value outside it and the call doesn't start.
+const ACCEPTED = "af ar az be bg bs ca cs cy da de el en es et fa fi fr gl he hi hr hu hy id is it ja kk kn ko lt lv mi mk mr ms ne nl no pl pt ro ru sk sl sr sv sw ta th tl tr uk ur vi zh".split(" ");
+
+test("the languages a call is transcribed in are codes OpenAI takes, or left out", () => {
+  const of = language => v.sessionConfig({ author: "B", language, timezone: "Europe/Bucharest", aboutThem: "" }, {}).audio.input.transcription;
+  for (const [name, codes] of [
+    ["Romanian", ["ro", "en"]], ["română", ["ro", "en"]], ["română".normalize("NFD"), ["ro", "en"]], [" ROMANIAN ", ["ro", "en"]],
+    ["", ["ro", "en"]], ["English", ["en"]], ["german", ["de", "en"]], ["Deutsch", ["de", "en"]], ["Norwegian", ["no", "en"]], ["Filipino", ["tl", "en"]], ["日本語", ["ja", "en"]],
+    ["Klingon", undefined], ["Romanian or English", undefined], ["xx", undefined], ["constructor", undefined],
+  ]) {
+    const tr = of(name);
+    assert.deepEqual(tr.languages, codes, name);
+    assert.equal("languages" in tr, !!codes, `${name}: no key at all when there is nothing to say`);
+  }
+  // Every language a phone prefix can give a person (util.ts), and every code's own name.
+  const names = [...Object.values(CALLING_CODES).map(c => c.language), ...ACCEPTED.map(c => new Intl.DisplayNames(["en"], { type: "language" }).of(c))];
+  for (const name of names) for (const code of of(name).languages || []) assert.ok(ACCEPTED.includes(code), `${name}: ${code}`);
 });
 
 test("a phone line's noise doesn't cut him off: semantic VAD at medium eagerness, near-field noise reduction", () => {
