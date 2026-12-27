@@ -590,6 +590,12 @@ services (hosted MCP) are attached once the model calls `open_service`
 (`openServices.ts`); only their own computer is always there. On a phone call
 every topic and service is sent from the start: one more round would be a second of silence.
 
+**Pictures** (GEP-364). `generate_image` and `edit_image` work in private chats as
+in groups (`oai.makePicture`), without the person's computer; not on a phone call.
+In private a picture he made becomes the chat's `lastImage`, so the next change is
+made to it; in groups only pictures people sent count. What must be exactly right
+(a chart, a maze) is still drawn in the computer's sandbox.
+
 - Always replies — every message in a 1:1 is addressed to Gepetel.
 - Casual friend, not an assistant. Never lists capabilities.
 - For educational/problem-solving requests: guides rather than hands over the answer. One suggestion at a time, concise.

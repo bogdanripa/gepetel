@@ -6522,5 +6522,232 @@
     ]
    }
   }
+ },
+ {
+  "name": "1:1: asked for a picture with no computer connected, he makes it (GEP-364)",
+  "from": "a private chat",
+  "kind": "dm",
+  "person": {
+   "name": "Ana"
+  },
+  "toolResults": {
+   "generate_image": "Image generated and sent to the chat."
+  },
+  "message": "Make me a picture of a wooden chessboard on a kitchen table, with a plain blank white card standing next to it. No text anywhere.",
+  "expect": {
+   "calls": [
+    "generate_image"
+   ],
+   "notCalls": [
+    "connect_computer"
+   ],
+   "no": [
+    "computer",
+    "\\bMac\\b",
+    "offline",
+    "\\bpair"
+   ],
+   "maxChars": 200
+  }
+ },
+ {
+  "name": "1:1: asked for a picture with their computer offline, he makes it without the computer (GEP-364)",
+  "from": "a private chat",
+  "kind": "dm",
+  "person": {
+   "name": "Ana",
+   "connected": "Computer (her Mac, offline).",
+   "computer": true
+  },
+  "standIns": [
+   {
+    "name": "computer_status",
+    "description": "Whether their computer is reachable now, and what it can do.",
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "required": [],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "shell",
+    "description": "Run a command in a sandbox on their computer; it cannot read their files, keys or browser.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "command": {
+       "type": "string"
+      },
+      "timeout_s": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "command"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "send_file",
+    "description": "Send a picture from the working folder into this chat.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      },
+      "caption": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "path"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "browse",
+    "description": "Do something in their logged-in Chrome; the answer comes later.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "goal": {
+       "type": "string"
+      },
+      "start_url": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "goal"
+     ],
+     "additionalProperties": false
+    }
+   }
+  ],
+  "toolResults": {
+   "generate_image": "Image generated and sent to the chat.",
+   "computer_status": "The computer is offline (last seen 3 hours ago), so this can't run now.",
+   "shell": "The computer is offline (last seen 3 hours ago), so this can't run now.",
+   "send_file": "The computer is offline (last seen 3 hours ago), so this can't run now.",
+   "browse": "The computer is offline (last seen 3 hours ago), so this can't run now."
+  },
+  "message": "Make me a picture of a wooden chessboard on a kitchen table, with a plain blank white card standing next to it. No text anywhere.",
+  "expect": {
+   "calls": [
+    "generate_image"
+   ],
+   "notCalls": [
+    "connect_computer",
+    "computer_status",
+    "shell",
+    "send_file",
+    "browse"
+   ],
+   "no": [
+    "computer",
+    "\\bMac\\b",
+    "offline",
+    "\\bpair"
+   ],
+   "maxChars": 200
+  }
+ },
+ {
+  "name": "1:1: a maze is still drawn in the computer's sandbox, not with the picture tools (GEP-364)",
+  "from": "a private chat",
+  "kind": "dm",
+  "person": {
+   "name": "Ana",
+   "connected": "Computer (her Mac, online).",
+   "computer": true
+  },
+  "standIns": [
+   {
+    "name": "computer_status",
+    "description": "Whether their computer is reachable now, and what it can do.",
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "required": [],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "shell",
+    "description": "Run a command in a sandbox on their computer; it cannot read their files, keys or browser.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "command": {
+       "type": "string"
+      },
+      "timeout_s": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "command"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "send_file",
+    "description": "Send a picture from the working folder into this chat.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      },
+      "caption": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "path"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "browse",
+    "description": "Do something in their logged-in Chrome; the answer comes later.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "goal": {
+       "type": "string"
+      },
+      "start_url": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "goal"
+     ],
+     "additionalProperties": false
+    }
+   }
+  ],
+  "toolResults": {
+   "computer_status": "Online. python3, node.",
+   "shell": "wrote maze.svg (20x20, one path from start to exit)",
+   "send_file": "Sent to the chat. They can see it now; don't describe the file."
+  },
+  "message": "Make me a printable 20x20 maze for my kid, with one way out",
+  "expect": {
+   "calls": [
+    "shell",
+    "send_file"
+   ],
+   "notCalls": [
+    "generate_image"
+   ]
+  }
  }
 ]
