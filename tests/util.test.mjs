@@ -816,14 +816,8 @@ describe("isOutOfCredits", () => {
 });
 
 describe("outOfCreditsMessage", () => {
-  test("speaks the group's language and names the owner", () => {
-    assert.match(u.outOfCreditsMessage("Romanian"), /credite/);
-    assert.match(u.outOfCreditsMessage("Romanian"), /Bogdan/);
-    assert.match(u.outOfCreditsMessage("English"), /credits/);
-  });
-  test("falls back to English for anything unmapped", () => {
-    assert.equal(u.outOfCreditsMessage("Klingon"), u.outOfCreditsMessage("English"));
-    assert.equal(u.outOfCreditsMessage(), u.outOfCreditsMessage("English"));
+  test("is always the same English line, naming the owner", () => {
+    assert.equal(u.outOfCreditsMessage(), "Oops... I'm out of credits 😅 Someone tell Bogdan to top me up.");
   });
 });
 

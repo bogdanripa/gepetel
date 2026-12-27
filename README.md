@@ -56,7 +56,7 @@ the first successful call sends "✅ OpenAI credits are back". The state is one 
 in the `creditoutages` collection (`_id: "openai"`), so restarts don't repeat or lose an
 alert. Every client wrapped by `meter()` (`src/llmUsage.ts`) and the main client in
 `src/oai.ts` feed it, so background jobs count too. The in-chat "I'm out of credits" line
-(once a day per chat) is separate and unchanged.
+(once a day per chat, always in English) is separate.
 
 Another is the **retired-model alert** (GEP-309, `src/modelAlert.ts`): the first call that
 fails because OpenAI no longer has its model sends one message, once per model

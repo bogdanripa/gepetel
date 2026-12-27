@@ -619,11 +619,8 @@ async function processIncoming(chatId: string, text: string, author: string, gro
         // Tell the owner on Telegram (once per outage, then every 12h). Usually
         // the model client has already reported this very error; that is a no-op.
         void outage.failure(err, outageChat);
-        const language = isGroupMessage
-            ? u.inferLanguage(u.stripBot(participants))
-            : u.inferLanguage([chatId]);
         if (await m.claimCreditsNotice(chatId)) {
-            await sayAndRemember(chatId, u.outOfCreditsMessage(language), { openWindow: false, archiveNote: u.OUT_OF_CREDITS_NOTE });
+            await sayAndRemember(chatId, u.outOfCreditsMessage(), { openWindow: false, archiveNote: u.OUT_OF_CREDITS_NOTE });
         }
         // Deliberately no markGroupReplied: he hasn't actually said anything, and
         // opening the continuation window would just fail the same way 5 minutes on.

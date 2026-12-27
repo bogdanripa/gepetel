@@ -2155,25 +2155,17 @@ export function isOutOfCredits(err: any): boolean {
 }
 
 // What Gepetel says when he can't think. Hard-coded on purpose: generating this
-// would need the very API that just failed. Falls back to English.
-const OUT_OF_CREDITS: Record<string, (who: string) => string> = {
-    Romanian: w => `Oups... am rămas fără credite 😅 Ziceți-i lui ${w} să mai bage niște bani în cont.`,
-    English: w => `Oops... I'm out of credits 😅 Someone tell ${w} to top me up.`,
-    Italian: w => `Ops... ho finito i crediti 😅 Ditelo a ${w}, deve ricaricare.`,
-    Spanish: w => `Ups... me quedé sin créditos 😅 Decidle a ${w} que recargue.`,
-    French: w => `Oups... je n'ai plus de crédits 😅 Dites à ${w} de recharger.`,
-    German: w => `Ups... meine Credits sind alle 😅 Sagt ${w}, er soll aufladen.`,
-};
+// would need the very API that just failed. Always English, whatever the chat
+// speaks (the owner, 2026-12-27).
+export function outOfCreditsMessage(creator: string = CREATOR_NAME): string {
+    return `Oops... I'm out of credits 😅 Someone tell ${creator} to top me up.`;
+}
 
 // Kept beside that line in the archive. Read back later, "out of credits" was
 // taken for their own daily replies: on 2026-12-07, asked on a call about it,
 // he looked at their allowance (20 left) and said the line "was wrong" — it
 // was his own OpenAI balance, empty for hours, and true when sent.
 export const OUT_OF_CREDITS_NOTE = "[note for you, not sent: this was true when sent. Your own AI balance was empty and the owner had to top it up; nothing to do with their daily replies or plan. If they ask, it's fixed now that you're answering.]";
-
-export function outOfCreditsMessage(language: string = "English", creator: string = CREATOR_NAME): string {
-    return (OUT_OF_CREDITS[language] || OUT_OF_CREDITS.English)(creator);
-}
 
 // What Gepetel says when someone hits the 1:1 budget. Hard-coded per language:
 // the whole point is to stop spending on this person for a bit, so generating
