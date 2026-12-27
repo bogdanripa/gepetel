@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import OpenAI from "openai";
 import v from "../dist/voice.js";
 import { CALLING_CODES } from "../dist/util.js";
@@ -271,9 +272,9 @@ test("progress lines are in their language and never the answer", () => {
   assert.match(v.progressInstructions("English", "", true), /still running/);
 });
 
-test("gpt-live-1: the session body, the hand-off request, and transcript deltas", () => {
+test("the Live API: the session body, the hand-off request, and transcript deltas", () => {
   const body = v.liveSessionBody({ author: "Bogdan", language: "Romanian", timezone: "Europe/Bucharest", aboutThem: "" }, "v=0 offer", { VOICE_VOICE: "verse" });
-  assert.equal(body.session.model, "gpt-live-1");
+  assert.equal(body.session.model, "gpt-live-1.2");
   assert.equal(body.session.audio.output.voice, "verse");
   assert.deepEqual(body.session.delegation, { type: "client" });
   assert.deepEqual(body.transport, { type: "webrtc", sdp: "v=0 offer" });
@@ -287,15 +288,16 @@ test("gpt-live-1: the session body, the hand-off request, and transcript deltas"
   assert.deepEqual(lines, [{ who: "gepetel", text: "Salut, ce faci?" }, { who: "them", text: "Ce am mâine?" }]);
   assert.equal(v.delegatedRequest(lines, 0), "Ce am mâine?");
   assert.equal(v.delegatedRequest(lines, 2), "Ce am mâine?");       // nothing new: the last thing they said
-  assert.equal(v.isLiveModel("gpt-live-1"), true);
+  assert.equal(v.isLiveModel("gpt-live-1.2"), true);
+  assert.equal(v.isLiveModel("gpt-live-1"), false, "retired");
   assert.equal(v.isLiveModel("gpt-realtime-2.1"), false);
 });
 
-// --- gpt-live-1 on the phone ------------------------------------------------
+// --- The Live API on the phone ------------------------------------------------
 
-test("phone calls: gpt-live-1 by default, Realtime only when VOICE_MODEL says so; exactly one API decides", () => {
+test("phone calls: a Live model by default, Realtime only when VOICE_MODEL says so; exactly one API decides", () => {
   assert.equal(v.phoneUsesLive({}), true);
-  assert.equal(v.phoneUsesLive({ VOICE_MODEL: "gpt-live-1" }), true);
+  assert.equal(v.phoneUsesLive({ VOICE_MODEL: "gpt-live-1.1" }), true);
   assert.equal(v.phoneUsesLive({ VOICE_MODEL: "gpt-realtime-2.1" }), false);
   assert.equal(v.webhookRoute("live.transport.incoming", "sip", {}), "live");
   assert.equal(v.webhookRoute("live.call.incoming", "sip", {}), "live");
@@ -308,7 +310,7 @@ test("phone calls: gpt-live-1 by default, Realtime only when VOICE_MODEL says so
 
 test("VOICE_MODEL picks among the Live models: the phone goes to Live, and the session asks for that model", () => {
   const who = { author: "Bogdan", language: "Romanian", timezone: "Europe/Bucharest", aboutThem: "" };
-  for (const model of ["gpt-live-1", "gpt-live-1.1", "gpt-live-1.2"]) {
+  for (const model of ["gpt-live-1.2", "gpt-live-1.1"]) {
     const env = { VOICE_MODEL: model };
     assert.equal(v.phoneUsesLive(env), true, model);
     assert.equal(v.webhookRoute("live.transport.incoming", "sip", env), "live", model);
@@ -319,17 +321,39 @@ test("VOICE_MODEL picks among the Live models: the phone goes to Live, and the s
     assert.equal(v.sessionConfig(who, env).model, "gpt-realtime-2.1", model);
   }
   for (const env of [{}, { VOICE_MODEL: "" }]) {
-    assert.equal(v.liveAcceptBody(who, env).session.model, "gpt-live-1");
+    assert.equal(v.liveAcceptBody(who, env).session.model, "gpt-live-1.2");
     assert.equal(v.sessionConfig(who, env).model, "gpt-realtime-2.1");
   }
   assert.equal(v.sessionConfig(who, { VOICE_MODEL: "gpt-realtime-2.1-mini" }).model, "gpt-realtime-2.1-mini");
+});
+
+test("VOICE_MODEL still naming the retired gpt-live-1: every call runs on the new default, and the log says so once", t => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const who = { author: "Bogdan", language: "Romanian", timezone: "Europe/Bucharest", aboutThem: "" }, env = { VOICE_MODEL: "gpt-live-1" };
+  for (let i = 0; i < 2; i++) {
+    assert.equal(v.phoneUsesLive(env), true);
+    assert.equal(v.webhookRoute("live.transport.incoming", "sip", env), "live");
+    assert.equal(v.liveModel(env), "gpt-live-1.2");
+    assert.equal(v.liveAcceptBody(who, env).session.model, "gpt-live-1.2");
+    assert.equal(v.liveSessionBody(who, "v=0", env).session.model, "gpt-live-1.2");
+    assert.equal(v.sessionConfig(who, env).model, "gpt-realtime-2.1");
+  }
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(warn.mock.calls[0].arguments[0], /VOICE_MODEL names gpt-live-1,.*calls run on gpt-live-1\.2/);
+});
+
+test("src/ names gpt-live-1 twice: its price, and the old name that is replaced", () => {
+  const dir = new URL("../src/", import.meta.url), found = [];
+  for (const f of fs.readdirSync(dir, { recursive: true }).filter(f => f.endsWith(".ts")))
+    for (const line of fs.readFileSync(new URL(f, dir), "utf8").split("\n")) if (/["'`]gpt-live-1["'`]/.test(line)) found.push(`${f}: ${line.trim().split(/ = |: /)[0]}`);
+  assert.deepEqual(found.sort(), ['llmUsage.ts: "gpt-live-1"', "voice.ts: const RETIRED_LIVE_MODEL"]);
 });
 
 test("phone calls: the Live accept carries the call instructions, ballad, client delegation, no audio format", () => {
   const who = { author: "Bogdan", language: "Romanian", timezone: "Europe/Bucharest", aboutThem: "" };
   const b = v.liveAcceptBody(who, {});
   assert.equal(b.session.type, "live");
-  assert.equal(b.session.model, "gpt-live-1");
+  assert.equal(b.session.model, "gpt-live-1.2");
   assert.equal(b.session.audio.output.voice, "ballad");
   assert.equal(b.session.audio.output.format, undefined);
   assert.equal(b.session.delegation.type, "client");
@@ -344,6 +368,35 @@ test("goodbye: said at the end of a line, Romanian and English, not mid-sentence
     assert.equal(v.isGoodbye(s), true, s);
   for (const s of ["Ce am mâine în calendar?", "Salut, ce faci?", "Pune-mi un reminder", "Spune-mi ce zi bună e pentru ședință și apoi mai vorbim despre buget și restul lucrurilor din calendar", "Hello there", "Papa a sunat", "", "Bine"])
     assert.equal(v.isGoodbye(s), false, s);
+});
+
+/** Play a call's captions in, as runLiveCall does: would the line be cut once it goes quiet? */
+function hangsUp(captions) {
+  const lines = [];
+  let theyByeAt = -1, timer = false;
+  for (const [who, text] of captions) {
+    if (who === "gepetel") { v.addDelta(lines, who, text); timer = true; continue; }
+    const heard = v.hearThem(lines, text, theyByeAt);
+    theyByeAt = heard.theyByeAt;
+    if (heard.timer !== "keep") timer = heard.timer === "restart";
+  }
+  return { cut: timer && v.goodbyeSaid(lines, theyByeAt), lines };
+}
+
+test("hanging up: their captions trailing his goodbye don't leave the line open, new words do (GEP-355)", () => {
+  const ro = hangsUp([["them", "Mersi mult. Asta a fost tot"], ["gepetel", "Pa,"], ["them", ". Pa-pa"], ["gepetel", "pa."], ["them", "."]]);
+  assert.equal(ro.cut, true);
+  assert.deepEqual(ro.lines.map(l => l.text), ["Mersi mult. Asta a fost tot", "Pa,", ". Pa-pa.", "pa."], "the last '.' is on their line, not a new one");
+  const en = [["them", "Thanks a lot, that's all I needed"], ["gepetel", "Bye!"], ["them", ". Bye"]];
+  assert.equal(hangsUp(en).cut, true);
+  for (const who of ["gepetel", "them"]) assert.equal(hangsUp([...en, [who, "."]]).cut, true, who);
+  assert.equal(hangsUp([["them", "Mersi, pa"], ["gepetel", "Cu drag."], ["them", " "]]).cut, true, "his line after their goodbye");
+
+  assert.equal(hangsUp([["gepetel", "O zi bună, pa!"], ["them", "Stai, încă ceva"]]).cut, false);
+  assert.equal(hangsUp([["gepetel", "O zi bună, pa!"], ["them", "."], ["them", " Stai"]]).cut, false);
+  assert.equal(hangsUp([["gepetel", "Pa!"], ["them", "Pa"], ["them", ", stai, încă ceva"]]).cut, false, "their goodbye went on");
+  assert.equal(hangsUp([["them", "Ce am mâine?"], ["gepetel", "Ai o ședință la zece."], ["them", "."]]).cut, false, "mid-call");
+  assert.deepEqual(hangsUp([["them", "."]]), { cut: false, lines: [] }, "nothing said yet");
 });
 
 test("the name is spoken as three syllables and written back as Gepetel", () => {

@@ -22,14 +22,15 @@ function pick(model) {
   return { voices: el("voice").options, speedOff: el("speed").disabled };
 }
 
-test("the page offers the three Live models, gpt-live-1 first picked, and only models the server takes", () => {
-  for (const m of ["gpt-live-1", "gpt-live-1.1", "gpt-live-1.2"]) assert.ok(options.some(o => o.value === m), m);
-  assert.deepEqual(options.filter(o => o.selected).map(o => o.value), ["gpt-live-1"]);
+test("the page offers the two Live models, gpt-live-1.2 first picked, not the retired one, and only models the server takes", () => {
+  for (const m of ["gpt-live-1.2", "gpt-live-1.1"]) assert.ok(options.some(o => o.value === m), m);
+  assert.deepEqual(options.filter(o => o.selected).map(o => o.value), ["gpt-live-1.2"]);
+  assert.ok(!options.some(o => o.value === "gpt-live-1") && !TEST_MODELS.includes("gpt-live-1"));
   assert.deepEqual(options.map(o => o.value).filter(m => m !== "grok-voice"), TEST_MODELS);
 });
 
 test("any Live model gives the Live voices, ballad first, and turns speed off; the others don't", () => {
-  for (const m of ["gpt-live-1", "gpt-live-1.1", "gpt-live-1.2"]) assert.deepEqual(pick(m), { voices: ["ballad", "verse", "cedar", "ash", "echo"], speedOff: true }, m);
+  for (const m of ["gpt-live-1.2", "gpt-live-1.1"]) assert.deepEqual(pick(m), { voices: ["ballad", "verse", "cedar", "ash", "echo"], speedOff: true }, m);
   assert.deepEqual(pick("gpt-realtime-2.1"), { voices: ["verse", "cedar", "ash", "echo", "ballad"], speedOff: false });
   assert.equal(pick("grok-voice").speedOff, false);
 });

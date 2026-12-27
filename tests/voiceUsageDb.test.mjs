@@ -18,7 +18,7 @@ const SECRET = "test-callback-secret";
 const CHAT = "40722123456@s.whatsapp.net", OWNER = "40799000000@s.whatsapp.net";
 const SITE = "voice:callStart";
 const BASE = { VOICE_ENABLED: "1", VOICE_OUTBOUND: "1", OPENAI_API_KEY: "sk-test", VOICE_CALLBACK_SECRET: SECRET, TWILIO_ACCOUNT_SID: "AC1", TWILIO_API_KEY_SID: "SK1", TWILIO_API_KEY_SECRET: "s3", VOICE_CALLER_ID: "+40700000000", OPENAI_PROJECT_ID: "proj_1" };
-const LIVE = { ...BASE, VOICE_MODEL: "gpt-live-1" }, REALTIME = { ...BASE, VOICE_MODEL: "gpt-realtime-2.1" };
+const LIVE = { ...BASE, VOICE_MODEL: "gpt-live-1.2" }, REALTIME = { ...BASE, VOICE_MODEL: "gpt-realtime-2.1" };
 
 const { log, error, warn } = console;
 before(async () => {
@@ -79,18 +79,18 @@ const hook = (type, data, d, env) => v.handleWebhook(JSON.stringify({ type, data
 
 /** The six places a call starts. Each is refused by `openai` and answers { id, status? }. */
 const STARTS = {
-  "Live, a caller": { api: "live", model: "gpt-live-1", chatId: CHAT, start: async openai => {
+  "Live, a caller": { api: "live", model: "gpt-live-1.2", chatId: CHAT, start: async openai => {
     const id = `live_${++n}`;
     globalThis.fetch = openai;   // takeLiveCall's own default, as in the relay
     await hook("live.call.incoming", { type: "sip", session_id: id, sip_headers: from("40722123456") }, deps(openai), LIVE);
     return { id };
   } },
-  "Live, a call to a business": { api: "live", model: "gpt-live-1", chatId: CHAT, start: async openai => {
+  "Live, a call to a business": { api: "live", model: "gpt-live-1.2", chatId: CHAT, start: async openai => {
     const id = `live_${++n}`;
     await v.takeLiveCall(id, signed(mission()), deps(openai), LIVE, openai);
     return { id };
   } },
-  "Live, the test page": { api: "live", model: "gpt-live-1", chatId: OWNER, page: true, start: async openai => ({ id: "", ...await v.startBrowserCall("v=0", OWNER, deps(openai), LIVE, openai) }) },
+  "Live, the test page": { api: "live", model: "gpt-live-1.2", chatId: OWNER, page: true, start: async openai => ({ id: "", ...await v.startBrowserCall("v=0", OWNER, deps(openai), LIVE, openai) }) },
   "Realtime, a caller": { api: "realtime", model: "gpt-realtime-2.1", chatId: CHAT, start: async openai => {
     const id = `rtc_${++n}`;
     await hook("realtime.call.incoming", { type: "sip", call_id: id, sip_headers: from("40722123456") }, deps(openai), REALTIME);
@@ -173,7 +173,7 @@ for (const [name, s] of Object.entries(STARTS)) {
 
 // --- Which Live model (GEP-354) -------------------------------------------------
 
-const LIVE_MODELS = ["gpt-live-1", "gpt-live-1.1", "gpt-live-1.2"];
+const LIVE_MODELS = ["gpt-live-1.2", "gpt-live-1.1"];
 
 test("a refused Live call names the model VOICE_MODEL picked: the row, the message, the call log", { skip }, async () => {
   for (const model of LIVE_MODELS) {
@@ -213,7 +213,7 @@ test("a phone call that ran: the session, the call log and the priced row name t
   https.request = o => http.request({ ...o, host: "127.0.0.1", port: server.address().port, createConnection: undefined });
   wss.on("connection", ws => { ws.send(JSON.stringify({ type: "session.input_transcript.delta", event_id: `t${++n}`, delta: "Salut." })); setTimeout(() => ws.close(), 50); });
   try {
-    for (const [picked, model] of [...LIVE_MODELS.map(m => [m, m]), [undefined, "gpt-live-1"]]) {
+    for (const [picked, model] of [...LIVE_MODELS.map(m => [m, m]), [undefined, "gpt-live-1.2"], ["gpt-live-1", "gpt-live-1.2"]]) {
       await wipe();
       const asked = [], id = `live_${++n}`;
       const openai = async (url, init) => { asked.push([String(url).split("/").pop(), JSON.parse(init.body).session?.model]); return new Response("{}", { status: 200 }); };
@@ -228,6 +228,42 @@ test("a phone call that ran: the session, the call log and the priced row name t
       const logged = await calls.CallLog.findOne({ model }).lean();
       assert.equal(logged.quality.model, model);
     }
+  } finally {
+    https.request = real.request;
+    wss.close(); server.close();
+  }
+});
+
+test("the test page with VOICE_MODEL unset, or still on the retired model, calls the default Live model", { skip }, async () => {
+  for (const VOICE_MODEL of [undefined, "gpt-live-1"]) {
+    const asked = [];
+    await v.startBrowserCall("v=0", OWNER, deps(REFUSED.live), { ...BASE, VOICE_MODEL }, async (url, init) => { asked.push([new URL(url).pathname, JSON.parse(init.body).session.model]); return REFUSED.live(); });
+    assert.deepEqual(asked, [["/v1/live/sessions", "gpt-live-1.2"]]);
+  }
+});
+
+test("a phone call is hung up once the goodbyes are said, whatever trails them, and not when they go on", { skip }, async () => {
+  const CALLS = [   // [caption, whose], as in tests/voice.test.mjs; then: is the line cut?
+    [[["them", "Mersi mult. Asta a fost tot"], ["us", "Pa,"], ["them", ". Pa-pa"], ["us", "pa."], ["them", "."]], true],
+    [[["them", "Thanks a lot, that's all I needed"], ["us", "Bye!"], ["them", ". Bye"], ["us", "."]], true],
+    [[["us", "O zi bună, pa!"], ["them", "Stai, încă ceva"]], false],
+  ];
+  const server = http.createServer(), wss = new WebSocketServer({ server }), sockets = [];
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  https.request = o => http.request({ ...o, host: "127.0.0.1", port: server.address().port, createConnection: undefined });
+  wss.on("connection", (ws, req) => {
+    sockets.push(ws);
+    for (const [who, delta] of CALLS[Number(req.url.match(/live_bye(\d)/)[1])][0]) ws.send(JSON.stringify({ type: `session.${who === "them" ? "input" : "output"}_transcript.delta`, event_id: `t${++n}`, delta }));
+  });
+  const cut = new Set();
+  const openai = async url => { const m = String(url).match(/live_bye(\d)\/hangup$/); if (m) cut.add(Number(m[1])); return new Response("{}", { status: 200 }); };
+  try {
+    const ended = Promise.all(CALLS.map((_, i) => v.takeLiveCall(`live_bye${i}`, from(`4072212340${i}`), deps(openai), LIVE, openai)));   // each resolves when its call ends
+    await until("all three connected", () => sockets.length === CALLS.length);
+    await new Promise(r => setTimeout(r, v.GOODBYE_GRACE_MS + 1000));
+    assert.deepEqual(CALLS.map((_, i) => cut.has(i)), CALLS.map(([, hangsUp]) => hangsUp));
+    sockets.forEach(ws => ws.close());
+    await ended;
   } finally {
     https.request = real.request;
     wss.close(); server.close();

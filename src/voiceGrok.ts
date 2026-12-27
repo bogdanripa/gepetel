@@ -1,5 +1,5 @@
 // xAI Grok Voice on the admin test page, next to gpt-realtime-2.1 and
-// gpt-live-1. Grok has no browser WebRTC and no server sideband: it is one
+// the gpt-live models. Grok has no browser WebRTC and no server sideband: it is one
 // WebSocket carrying both the audio and the events. So the relay sits in the
 // middle — the browser streams its microphone here as 24 kHz PCM, the relay
 // forwards it to xAI and plays xAI's audio back down the same browser socket —

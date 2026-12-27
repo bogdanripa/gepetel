@@ -400,7 +400,7 @@ export async function startBrowserCall(offerSdp: string, chatId: string, deps: V
     if (!found.known) return { status: 404, why: "no 1:1 chat with Gepetel on this number" };
     // The outbound test: the creator plays the business, in the call's language.
     const who = mission ? { ...found, language: mission.call_language, mission } : found;
-    if (isLiveModel(env.VOICE_MODEL)) return startLiveBrowserCall(offerSdp, chatId, who, deps, env, fetchImpl);
+    if (phoneUsesLive(env)) return startLiveBrowserCall(offerSdp, chatId, who, deps, env, fetchImpl);
     const fd = new FormData();
     fd.set("sdp", offerSdp);
     const session = sessionConfig(who, env);
@@ -426,14 +426,27 @@ export async function startBrowserCall(offerSdp: string, chatId: string, deps: V
 // session.commentary.append on that delegation, which the model puts into its
 // own words. Progress lines go the same way. It can't hang up by itself.
 
-/** The Live model a call runs on when VOICE_MODEL doesn't name one. */
-export const LIVE_MODEL = "gpt-live-1";
+/** The Live model a call runs on when VOICE_MODEL doesn't name one (chosen in GEP-355). */
+export const LIVE_MODEL = "gpt-live-1.2";
 /** Every Live model VOICE_MODEL can name. */
-export const LIVE_MODELS = [LIVE_MODEL, "gpt-live-1.1", "gpt-live-1.2"];
+export const LIVE_MODELS = [LIVE_MODEL, "gpt-live-1.1"];
+/** The model before it, which OpenAI shuts down on 2027-06-01: never asked for, even when VOICE_MODEL still names it. */
+const RETIRED_LIVE_MODEL = "gpt-live-1";
+let warnedRetired = false;
+/** What VOICE_MODEL picks: the retired model is replaced by the default, and the log says so once. */
+function pickedModel(env: Record<string, string | undefined>): string | undefined {
+    if (env.VOICE_MODEL !== RETIRED_LIVE_MODEL) return env.VOICE_MODEL;
+    if (!warnedRetired) {
+        warnedRetired = true;
+        console.warn(`[voice] VOICE_MODEL names ${RETIRED_LIVE_MODEL}, which OpenAI is retiring: calls run on ${LIVE_MODEL}. Remove it, or name another model.`);
+    }
+    return LIVE_MODEL;
+}
 export function isLiveModel(model: string | undefined): boolean { return !!model && LIVE_MODELS.includes(model); }
 /** The model a Live call runs on. */
 export function liveModel(env: Record<string, string | undefined> = process.env): string {
-    return isLiveModel(env.VOICE_MODEL) ? env.VOICE_MODEL! : LIVE_MODEL;
+    const picked = pickedModel(env);
+    return isLiveModel(picked) ? picked! : LIVE_MODEL;
 }
 /**
  * The model a Realtime call runs on. Legs we dial, and calls Live never
@@ -441,19 +454,23 @@ export function liveModel(env: Record<string, string | undefined> = process.env)
  * that API doesn't take.
  */
 export function realtimeModel(env: Record<string, string | undefined> = process.env): string {
-    return env.VOICE_MODEL && !isLiveModel(env.VOICE_MODEL) ? env.VOICE_MODEL : "gpt-realtime-2.1";
+    const picked = pickedModel(env);
+    return picked && !isLiveModel(picked) ? picked : "gpt-realtime-2.1";
 }
 
 const LIVE_NOTE = `
 
 On this line you have no tools called ask_gepetel or end_call. Wherever these instructions say to call ask_gepetel, hand the request off (delegate) instead: your backend is Gepetel's WhatsApp brain, with their mail, calendar, reminders and computer, and what it finds comes back to you to say. Say your short lead-in first, as above. Never hand off a remark about how you sound — "louder", "I can't hear you", "slower", "say that again": that is yours, and you answer it with your own voice at once. Hand off only a request: something new to find out or to do. A reaction to what you just said — a comment, surprise, a laugh, disagreement, "what calendar?", "really?", thinking out loud — is conversation, and you answer it yourself in a line, from what you were just told. And one at a time: while a hand-off is still being answered, don't hand the same question off again because they repeated it or kept talking; tell them in a few words you're on it. You can't hang up: when they say goodbye, just say goodbye.`;
 
-/** The phone voice on gpt-live-1, picked by ear on the test page (2026-11-17). */
+/** The phone voice, picked by ear (2026-11-17), and again on gpt-live-1.2 (2026-12-27). OpenAI
+ *  accepts it but doesn't list it for the Live models: if it is dropped, calls are refused with
+ *  "Session access denied." and this needs a listed voice (specs/GEP-351.md, Voice). */
 export const LIVE_VOICE = "ballad";
 
-/** Phone calls go through the Live API unless VOICE_MODEL names a Realtime model. */
+/** Calls go through the Live API unless VOICE_MODEL names a Realtime model. */
 export function phoneUsesLive(env: Record<string, string | undefined> = process.env): boolean {
-    return !env.VOICE_MODEL || isLiveModel(env.VOICE_MODEL);
+    const picked = pickedModel(env);
+    return !picked || isLiveModel(picked);
 }
 
 /** The Live session: same instructions as any call, delegation for the lookups. */
@@ -510,6 +527,34 @@ export function addDelta(lines: Line[], who: Line["who"], delta: string): void {
     const last = lines[lines.length - 1];
     if (last && last.who === who) last.text += delta;
     else lines.push({ who, text: delta });
+}
+
+/** The index of a speaker's latest line, or -1. */
+function lastLineOf(lines: Line[], who: Line["who"]): number { return lines.map(l => l.who).lastIndexOf(who); }
+
+/**
+ * What they said, onto the running lines of a Live call, and what it does to
+ * the hang-up timer. The transcript of their words trails: a last ".", a space
+ * or the "Bye" he was answering often comes after his own goodbye, and
+ * cancelling on those left the line open (GEP-355).
+ */
+export function hearThem(lines: Line[], delta: string, theyByeAt: number): { theyByeAt: number; timer: "keep" | "restart" | "cancel" } {
+    if (!/[\p{L}\p{N}]/u.test(delta)) {
+        const theirs = lastLineOf(lines, "them");
+        if (theirs >= 0) lines[theirs].text += delta;
+        return { theyByeAt, timer: "keep" };
+    }
+    addDelta(lines, "them", delta);
+    const at = lines.length - 1;
+    if (!isGoodbye(lines[at].text)) return { theyByeAt: theyByeAt === at ? -1 : theyByeAt, timer: "cancel" };
+    const mine = lastLineOf(lines, "gepetel");
+    return { theyByeAt: at, timer: mine >= 0 && isGoodbye(lines[mine].text) ? "restart" : "cancel" };
+}
+
+/** Is the call over: his last line is a goodbye, or came after theirs. */
+export function goodbyeSaid(lines: Line[], theyByeAt: number): boolean {
+    const mine = lastLineOf(lines, "gepetel");
+    return mine >= 0 && (isGoodbye(lines[mine].text) || (theyByeAt >= 0 && mine > theyByeAt));
 }
 
 async function startLiveBrowserCall(offerSdp: string, chatId: string, who: Who, deps: VoiceDeps, env: Record<string, string | undefined>, fetchImpl: typeof fetch): Promise<{ status: number; sdp?: string; why?: string }> {
@@ -584,12 +629,10 @@ function runLiveCall(sessionId: string, chatId: string, who: { author: string; l
         }, timers.wrapAtMs) : undefined;
         // It can't hang up by itself: once Gepetel's line ends in a goodbye, or
         // ends after theirs did, cut the line when its audio has played out.
-        const afterOutput = () => {
+        const startByeTimer = () => {
             clearTimeout(byeTimer);
             byeTimer = setTimeout(() => {
-                const mine = [...lines].reverse().find(l => l.who === "gepetel");
-                const mineIdx = mine ? lines.lastIndexOf(mine) : -1;
-                if (mine && (isGoodbye(mine.text) || (theyByeAt >= 0 && mineIdx > theyByeAt))) {
+                if (goodbyeSaid(lines, theyByeAt)) {
                     console.log(`[voice] ${sessionId}: goodbye said, hanging up`);
                     close("goodbye");
                 }
@@ -647,14 +690,14 @@ function runLiveCall(sessionId: string, chatId: string, who: { author: string; l
             if ((ev.type === "session.usage.updated" || ev.type === "session.closed") && Number.isFinite(Number(ev.usage?.seconds))) sessionSeconds = Number(ev.usage.seconds);
             if (ev.type === "session.started") { rec.ev("session started"); if (!who.mission && !who.calledBack) greet(); }
             else if (ev.type === "session.input_transcript.delta" && ev.delta) {
-                addDelta(lines, "them", String(ev.delta)); lastIn = Date.now(); rec.them();
+                const heard = hearThem(lines, String(ev.delta), theyByeAt);
+                theyByeAt = heard.theyByeAt; lastIn = Date.now(); rec.them();
                 heardThem = true; stillThere();
-                clearTimeout(byeTimer);   // they're still talking
-                if (who.mission && outbound.isVoicemail(lines[lines.length - 1].text)) { console.log(`[voice] ${sessionId}: voicemail, hanging up`); close("voicemail"); return; }
-                const last = lines[lines.length - 1];
-                theyByeAt = isGoodbye(last.text) ? lines.length - 1 : (theyByeAt === lines.length - 1 ? -1 : theyByeAt);
+                if (heard.timer === "restart") startByeTimer();
+                else if (heard.timer === "cancel") clearTimeout(byeTimer);   // they're still talking
+                if (who.mission && heard.timer !== "keep" && outbound.isVoicemail(lines[lines.length - 1].text)) { console.log(`[voice] ${sessionId}: voicemail, hanging up`); close("voicemail"); return; }
             }
-            else if (ev.type === "session.output_transcript.delta" && ev.delta) { addDelta(lines, "gepetel", String(ev.delta)); lastOut = Date.now(); rec.us(); afterOutput(); }
+            else if (ev.type === "session.output_transcript.delta" && ev.delta) { addDelta(lines, "gepetel", String(ev.delta)); lastOut = Date.now(); rec.us(); startByeTimer(); }
             else if (ev.type === "session.delegation.created" && who.mission) {
                 // On a business call the only hand-off is a phone menu: press the key.
                 const delegationId = String(ev.delegation?.id || ev.delegation_id || ev.id || "");
@@ -1571,4 +1614,4 @@ export function runCall(callId: string, chatId: string, who: { author: string; l
     });
 }
 
-export default { askedCallOpening, takeAskedReason, decideCallThem, canCallThem, callThem, ASKED_CALL_TTL_MS, mayHangUp, realtimeIdFor, TURN_DETECTION, SILENCE_LADDER_MS, stillThereLine, silentByeLine, CHAT_MARK, splitForChat, spokenAfterSend, wrapUpInstructions, holdLine, releaseLine, runCall, MALE_VOICES, LIVE_MODEL, LIVE_MODELS, LIVE_VOICE, isLiveModel, liveModel, realtimeModel, phoneUsesLive, liveSession, liveSessionBody, liveAcceptBody, isGoodbye, asksToEndCall, toThem, GOODBYE_GRACE_MS, webhookRoute, delegatedRequest, addDelta, hangUp, progressInstructions, Narrator, transcriptionHint, transcriptionLanguages, writtenName, firstName, silentLine, CALLBACK_WAIT_MS, liveCall, sessionConfig, callIdFromLocation, markTest, startBrowserCall, enabled, normalizeNumber, callerDigits, decide, instructions, greeting, transcript, askNote, handleWebhook, callbackSig, callbackFor, callbackTwiml, callbackConfigured, decideCallback, callBack, ASK_TOOL, END_TOOL };
+export default { askedCallOpening, takeAskedReason, decideCallThem, canCallThem, callThem, ASKED_CALL_TTL_MS, mayHangUp, realtimeIdFor, TURN_DETECTION, SILENCE_LADDER_MS, stillThereLine, silentByeLine, CHAT_MARK, splitForChat, spokenAfterSend, wrapUpInstructions, holdLine, releaseLine, runCall, MALE_VOICES, LIVE_MODEL, LIVE_MODELS, LIVE_VOICE, isLiveModel, liveModel, realtimeModel, phoneUsesLive, liveSession, liveSessionBody, liveAcceptBody, isGoodbye, hearThem, goodbyeSaid, asksToEndCall, toThem, GOODBYE_GRACE_MS, webhookRoute, delegatedRequest, addDelta, hangUp, progressInstructions, Narrator, transcriptionHint, transcriptionLanguages, writtenName, firstName, silentLine, CALLBACK_WAIT_MS, liveCall, sessionConfig, callIdFromLocation, markTest, startBrowserCall, enabled, normalizeNumber, callerDigits, decide, instructions, greeting, transcript, askNote, handleWebhook, callbackSig, callbackFor, callbackTwiml, callbackConfigured, decideCallback, callBack, ASK_TOOL, END_TOOL };
