@@ -11,6 +11,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { testDbUrl } from "./helpers/testDb.mjs";
 import { fakeGoogle } from "./helpers/fakeGoogle.mjs";
+import { nextCall } from "./helpers/howDoI.mjs";
 const TEST_DB = testDbUrl();
 const skip = TEST_DB ? false : "set TEST_DATABASE_URL (a throwaway DB) to run";
 const A = "120363399000000001@g.us", B = "120363399000000002@g.us", PHONE = "40711399399", BOT = "40750271099";
@@ -109,10 +110,11 @@ test("the app: a sheet is made in the group that asked, listed to it only, and o
   });
   const model = await listen((q, w, b) => {
     requests.push(b);
-    const call = asking && !asking.id && (b?.tools || []).some(x => x.name === asking.tool) && JSON.stringify(b.input || "").includes(asking.mark);
-    if (call) asking.id = `c-${++seq}`;
+    const mine = asking && !asking.id && (JSON.stringify(b?.input || "").includes(asking.mark) || (b?.input || []).some(i => i.call_id && i.call_id === asking.topicId));
+    const call = mine ? nextCall(b, asking.tool, asking.args) : null, callId = `c-${++seq}`;
+    if (call) asking[call.name === asking.tool ? "id" : "topicId"] = callId;
     json(w, { id: `r-${++seq}`, object: "response", status: "completed", model: "stub", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
-      output: call ? [{ type: "function_call", id: `f-${seq}`, call_id: asking.id, name: asking.tool, arguments: JSON.stringify(asking.args) }]
+      output: call ? [{ type: "function_call", id: `f-${seq}`, call_id: callId, ...call }]
         : [{ type: "message", id: `m-${seq}`, role: "assistant", content: [{ type: "output_text", text: "ok, that is all", annotations: [] }] }] });
   });
   const probe = await listen(() => {}), port = probe.address().port; await new Promise(r => probe.close(r));
@@ -130,7 +132,7 @@ test("the app: a sheet is made in the group that asked, listed to it only, and o
     const r = await fetch(`${base}/wa`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer t", "x-webhook-secret": "t" }, body: JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field: "messages", value: { contacts: [{ wa_id: PHONE, profile: { name: "Ana" } }], messages: [{ id: `sheets-in-${++seq}`, from: PHONE, group_id: chat, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: `@gepetel lista ${mark}` } }] } }] }] }) });
     assert.equal(r.status, 200);
     await until("the reply", () => posts.slice(said).some(p => p.type === "text" && p.to === chat));
-    const turn = requests.slice(from), main = turn.find(q => (q.tools || []).some(x => x.name === "create_poll"));
+    const turn = requests.slice(from), main = turn.find(q => (q.tools || []).some(x => x.name === "how_do_i"));
     const got = mine.id && turn.flatMap(q => Array.isArray(q.input) ? q.input : []).find(i => i.type === "function_call_output" && i.call_id === mine.id);
     return { main, result: got ? JSON.parse(got.output) : null };
   };

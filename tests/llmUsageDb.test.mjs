@@ -103,6 +103,7 @@ test("what one reply costs: all its rounds, over the messages answered, a silent
     row("oai:groupReplyBehindWall", 9, "replay"), row("oai:generateReply", 0.5),
   ]);
   const log = mongoose.connection.collection("interactions"), mine = { chatId: GROUP };
+  await log.deleteMany({});   // the other suites' replies of today would count too
   try {
     await log.insertMany([
       { ...mine, isGroup: true, author: "Ana", action: "replied", createdAt: at }, { ...mine, isGroup: true, author: "Dan", action: "silent:no-answer", createdAt: at },

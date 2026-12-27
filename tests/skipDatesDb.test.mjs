@@ -5,6 +5,7 @@ import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { testDbUrl } from "./helpers/testDb.mjs";
+import { nextCall } from "./helpers/howDoI.mjs";
 const TEST_DB = testDbUrl(); // throws on a URL that is not a throwaway
 const skip = TEST_DB ? false : "set TEST_DATABASE_URL (a throwaway DB) to run";
 const G = "120363325000000001@g.us", ANA = "40711325325", DM = `${ANA}@s.whatsapp.net`;
@@ -36,13 +37,13 @@ before(async () => {
     req.on("data", d => { body += d; });
     req.on("end", () => {
       const q = JSON.parse(body || "{}");
-      const names = (q.tools || []).map(t => t.name);
       for (const i of Array.isArray(q.input) ? q.input : []) if (i.type === "function_call_output") outputs.push(JSON.parse(i.output));
-      const next = script.length && names.includes(script[0][0]) ? script.shift() : null;
+      const next = script.length ? nextCall(q, ...script[0]) : null;
+      if (next?.name === script[0]?.[0]) script.shift();
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({
         id: `resp-${++seq}`, object: "response", status: "completed", model: "stub", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
-        output: [next ? { type: "function_call", id: `fc-${seq}`, call_id: `call-${seq}`, name: next[0], arguments: JSON.stringify(next[1]) }
+        output: [next ? { type: "function_call", id: `fc-${seq}`, call_id: `call-${seq}`, ...next }
           : { type: "message", id: `msg-${seq}`, role: "assistant", content: [{ type: "output_text", text: "ok", annotations: [] }] }],
       }));
     });

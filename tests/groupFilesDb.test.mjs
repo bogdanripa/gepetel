@@ -7,6 +7,7 @@ import http from "node:http";
 import { spawn } from "node:child_process";
 import { testDbUrl } from "./helpers/testDb.mjs";
 import { DOCX, PPTX, XLSX, XLSX_TEXT, workbook, LOCKED } from "./helpers/zip.mjs";
+import { nextCall } from "./helpers/howDoI.mjs";
 const TEST_DB = testDbUrl(); // throws on a URL that is not a throwaway
 const skip = TEST_DB ? false : "set TEST_DATABASE_URL (a throwaway DB) to run";
 let m, mongoose, db;
@@ -27,7 +28,7 @@ const clean = async () => {
 // ── the world around the app ──
 let appProc, gateway, model, base, output = "";
 const posts = [], fetched = [], modelRequests = [];
-let asking = null, modelBusy = 0, seq = 0;   // the question ask() has out: { mark, tool, args, callId }; model requests not answered yet
+let asking = null, modelBusy = 0, seq = 0;   // the question ask() has out: { mark, tool, args, topicId, callId }; model requests not answered yet
 const served = {};      // what the gateway has for a file, by name; null: it can't be fetched
 let modelFails = false; // it answers a file with an error
 let fileSays = null;    // what the model answers when it is handed a file
@@ -80,19 +81,20 @@ before(async () => {
     if (path.endsWith("/messages") && body?.type) posts.push(body);
     json(res, { messages: [{ id: `out-${++seq}` }] });
   });
-  // The model: calls the tool once, for the message ask() sent and no other chat's, then says "ok".
+  // The model: calls the tool once (after asking for its topic), for the message ask() sent and no other chat's, then says "ok".
   model = await listen((req, res, body) => {
     modelRequests.push(body);
     modelBusy++; res.on("close", () => { modelBusy--; });
     const file = (body?.input || []).flatMap(i => Array.isArray(i.content) ? i.content : []).find(c => c.type === "input_file");
     if (file) filesSent.push(file);
     if (file && modelFails) return json(res, { error: { message: "no" } }, 400);
-    const call = asking && !asking.callId && (body?.tools || []).some(t => t.name === asking.tool) && JSON.stringify(body.input || "").includes(asking.mark);
-    if (call) asking.callId = `call-${++seq}`;
+    const mine = asking && !asking.callId && (JSON.stringify(body?.input || "").includes(asking.mark) || (body?.input || []).some(i => i.call_id && i.call_id === asking.topicId));
+    const call = mine ? nextCall(body, asking.tool, asking.args) : null, callId = `call-${++seq}`;
+    if (call) asking[call.name === asking.tool ? "callId" : "topicId"] = callId;
     json(res, {
       id: `resp-${++seq}`, object: "response", status: "completed", model: "stub", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
       output: call
-        ? [{ type: "function_call", id: `fc-${seq}`, call_id: asking.callId, name: asking.tool, arguments: JSON.stringify(asking.args) }]
+        ? [{ type: "function_call", id: `fc-${seq}`, call_id: callId, ...call }]
         : [{ type: "message", id: `msg-${seq}`, role: "assistant", content: [{ type: "output_text", text: file && fileSays !== null ? fileSays : "ok, that is all", annotations: [] }] }],
     });
   });
@@ -265,7 +267,7 @@ test("the app: asleep, or a kind he can't open: nothing is fetched and no model 
  *  still being written in another chat must not take the call (GEP-343). */
 async function ask(chat, args, context, { tool = "resend_group_file", body = "@gepetel send that file again", who = {} } = {}) {
   const mark = `(ask ${++seq})`, from = modelRequests.length, said = posts.length;
-  const mine = asking = { mark, tool, args, callId: null };
+  const mine = asking = { mark, tool, args, topicId: null, callId: null };
   await arrives({ type: "text", text: { body: `${body} ${mark}` }, ...(context ? { context: { id: context } } : {}) }, { chat, ...who });
   const result = await until("the tool's result", () => mine.callId && modelRequests.slice(from)
     .flatMap(q => Array.isArray(q.input) ? q.input : []).find(i => i.type === "function_call_output" && i.call_id === mine.callId));

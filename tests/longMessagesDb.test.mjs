@@ -91,7 +91,7 @@ async function answered(body, { chat = A, from = ANA, name = "Ana", id = `in-${+
     } }] }] }),
   });
   assert.equal(r.status, 200);
-  const tool = chat === DM ? "set_reminder" : "create_reminder";
+  const tool = chat === DM ? "set_reminder" : "how_do_i";
   const req = await until("the reply's request", () => requests.slice(already).find(q => (q?.tools || []).some(t => t.name === tool)));
   await until("the reply", () => posts.length > sent);
   await until("the reply to be over", () => db.collection("interactions").findOne({ chatId: chat, action: "replied" }).then(async x => x && (await db.collection("messagearchives").findOne({ chatId: chat }, { sort: { createdAt: -1, _id: -1 } }))?.from === "Gepetel"));
