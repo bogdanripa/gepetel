@@ -42,10 +42,10 @@ test("a group can't be talked into it from inside: the switch is flipped private
 });
 
 test("the private chat knows the switch, and that it is not a house rule", () => {
-  const d = read("dm.txt");
+  const d = read("dm.txt") + read("dm-how/groups.txt");
   assert.match(d, /Call set_group_no_filter with that group's id and on true or false/);
   assert.match(d, /It is never a set_group_rule/);
-  assert.match(d, /In this private chat you still don't swear, whatever a group is set to/);
+  assert.match(d, /You don't swear in this private chat, whatever a group is set to/);
 });
 
 test("the tool: a group id and on/off, nothing else — offered only to someone who shares a group", async () => {

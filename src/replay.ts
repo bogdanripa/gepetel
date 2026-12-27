@@ -39,6 +39,7 @@ import u from "./util.js";
 import type { GroupZone } from "./util.js";
 import MODELS from "./models.js";
 import howTo from "./groupHowTo.js";
+import dmHowTo from "./dmHowTo.js";
 import { shaped } from "./promptShape.js";
 import voiceAsk from "./voiceAsk.js";
 import { askNote } from "./voice.js";
@@ -163,7 +164,10 @@ function asked(c: Case): string {
     return voiceNote.askNote(message, [], after ? voiceAsk.overlapNote(after.request, after.answer) : "");
 }
 
-export function dmInstructions(c: Case): string {
+/** The names a case shows: a stand-in replaces the tool it is named after. */
+const merged = (tools: any[], standIns: any[]) => [...tools.filter(t => !standIns.some(s => s.name === t.name)), ...standIns];
+
+export function dmInstructions(c: Case, all: any[]): string {
     const who = c.person || {};
     const number = who.number || "40700000001";
     const theirs = [...(c.history || [])].reverse().filter(([f]) => f !== "Gepetel").map(([, t]) => t);
@@ -171,7 +175,7 @@ export function dmInstructions(c: Case): string {
     const groups = who.groups?.length
         ? who.groups.map(g => `- "${g.name}" [internal id: ${g.id}] current limit: 20 msgs/day | no filter there: ${g.noFilter ? "ON (you may swear and troll in that group)" : "off"} | timezone: Europe/Bucharest`).join("\n")
         : "(none — you do not share any group with this person yet)";
-    return p.loadPrompt("dm", { author: who.name || "Ana", groups, userId: `${number}@s.whatsapp.net`, botPhone: u.BOT_PHONE_DISPLAY })
+    return p.loadPrompt("dm", { author: who.name || "Ana", groups, howto: dmHowTo.block(all, { botPhone: u.BOT_PHONE_DISPLAY }, !!c.onCall) })
         + `\n\n[Context] Right now it is ${u.currentTimeString(who.timezone || "Europe/Bucharest", who.now ? new Date(who.now) : new Date())}. Use this for any date/time reasoning.`
         + `\n\n[Language] They are writing in ${language}: write your whole reply in that language — whatever the language of earlier messages, pasted text, pages or tool results.`
         + `\n\n[Connected services in THIS private chat] ${who.connected || "none."}`
@@ -241,14 +245,15 @@ export const CANNED: Record<string, any> = {
 async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Promise<{ text: string; calls: string[]; args: Record<string, any>[] }> {
     const group = c.kind === "group";
     const all = tools;
-    const asking = new howTo.HowTo(all, { pollvotes: "- You CANNOT see poll votes: no gateway sends them here.", businesscalls: outbound.groupCallsLine(c.group?.businessCalls !== "off") });
-    if (group) tools = howTo.always(all);
+    const asking = !group ? dmHowTo.asking(all, { botPhone: u.BOT_PHONE_DISPLAY }) : new howTo.HowTo(all, { pollvotes: "- You CANNOT see poll votes: no gateway sends them here.", businesscalls: outbound.groupCallsLine(c.group?.businessCalls !== "off") });
+    // On a call nothing is asked for: everything is there from the start (dmHowTo.block).
+    if (group || !c.onCall) tools = group ? howTo.always(all) : dmHowTo.always(all);
     // How much it thinks: --effort, or what production uses.
     const effort = arg("effort") || (group ? MODELS.groupEffort() : "");
     const thinking = effort ? { reasoning: { effort } } : {};
     // Laid out as production lays it out, and with the prompt on every round.
     const first = shaped({
-        model, ...thinking, instructions: group ? groupInstructions(c, all) : dmInstructions(c), tools, tool_choice: "auto",
+        model, ...thinking, instructions: group ? groupInstructions(c, all) : dmInstructions(c, all), tools, tool_choice: "auto",
         input: [...asInput(historyOf(c), group), { role: "user", content: asked(c) }],
     });
     let out: any = await client.responses.create(first as any);
@@ -403,7 +408,7 @@ async function runCase(client: OpenAI, c: Case, kit: { group: any[]; dm: any[]; 
     if (c.kind === "group" || c.kind === "dm") {
         const model = forced || (c.kind === "group" ? MODELS.group() : MODELS.dm());
         const standIns = (c.standIns || []).map(s => ({ type: "function", name: s.name, description: s.description, parameters: s.parameters || { type: "object", properties: {}, additionalProperties: true }, strict: false }));
-        const r = await reply(client, c, model, [...(c.web ? [{ type: "web_search" }] : []), ...(c.kind === "group" ? kit.group : [...kit.dm, ...(c.person?.groups?.length ? kit.dmGroups : [])]), ...standIns]);
+        const r = await reply(client, c, model, [...(c.web ? [{ type: "web_search" }] : []), ...merged(c.kind === "group" ? kit.group : [...kit.dm, ...(c.person?.groups?.length ? kit.dmGroups : [])], standIns)]);
         return { why: judge(c.expect, r.text, r.calls, r.args), said: `${r.calls.length ? `[${r.calls.join(", ")}] ` : ""}${r.text.replace(/\s+/g, " ").slice(0, cap)}`, calls: r.args.map(a => callLine(a)) };
     }
     if (c.kind === "gossip") {
@@ -468,7 +473,7 @@ export function estimateUsd(c: Case, kit: { group: any[]; dm: any[]; dmGroups: a
     const [model] = modelsOf([c], forced);
     const searches = c.web || c.kind === "gossip";
     const full = c.kind === "group" || c.kind === "dm";
-    const sent = c.kind === "group" ? groupInstructions(c, kit.group) + JSON.stringify(howTo.always(kit.group)) : c.kind === "dm" ? dmInstructions(c) + JSON.stringify([kit.dm, kit.dmGroups]) : p.loadPrompt("gossip");
+    const sent = c.kind === "group" ? groupInstructions(c, kit.group) + JSON.stringify(howTo.always(kit.group)) : c.kind === "dm" ? dmInstructions(c, [...kit.dm, ...kit.dmGroups]) + JSON.stringify(c.onCall ? [kit.dm, kit.dmGroups] : dmHowTo.always([...kit.dm, ...kit.dmGroups])) : p.loadPrompt("gossip");
     const tokens = Math.ceil((sent.length + JSON.stringify(c).length) / 4) + (searches ? 15_000 : 0);
     const items: Items = { write_30m: tokens, text_cached: full ? tokens : 0, text_out: 1_000, searches: searches ? 1 : 0 };
     return usage.usdOf(model, items) ?? 0;   // no price: refused by the guard, whatever this says

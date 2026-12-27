@@ -20,7 +20,8 @@ export const BASE_MAX_CHARS = 15_000;
 export const TOOLS_MAX_CHARS = 10_000;
 
 /** when: the line the model picks a topic by. tools: what the topic switches on. */
-export const TOPICS: Record<string, { when: string; tools: string[] }> = {
+export type Topics = Record<string, { when: string; tools: string[] }>;
+export const TOPICS: Topics = {
     reminders: { when: "set, repeat, change, list or cancel a reminder; \"remind us\", \"amintește-ne\", \"keep an eye on\"", tools: ["create_reminder", "list_reminders", "search_reminders", "update_reminder", "delete_reminder", "create_recurring_reminder"] },
     lists: { when: "tasks, a running tracker of statuses (who was contacted, who paid), where an entry stands, what is saved, forgetting it", tools: ["create_action_item", "list_action_items", "search_action_items", "update_action_item", "delete_action_item", "list_memories", "delete_memory"] },
     polls: { when: "make a poll, its votes, helping them pick a date", tools: ["create_poll", "list_polls", "search_polls", "update_poll", "delete_poll", "get_poll_results"] },
@@ -42,21 +43,21 @@ export const LANGUAGE_LINE = "\n\n[Language] Write in the language of the messag
 const nameOf = (t: any): string => String(t?.name || "");
 
 /** What this deployment can offer: a topic with tools, none of which exist here, is left out. */
-export function available(all: any[]): string[] {
+export function available(all: any[], topics: Topics = TOPICS): string[] {
     const have = new Set(all.map(nameOf));
-    return Object.keys(TOPICS).filter(k => !TOPICS[k].tools.length || TOPICS[k].tools.some(t => have.has(t)));
+    return Object.keys(topics).filter(k => !topics[k].tools.length || topics[k].tools.some(t => have.has(t)));
 }
 
 /** The {{topics}} lines of the prompt. */
-export const menu = (all: any[]): string => available(all).map(k => `- \`${k}\`: ${TOPICS[k].when}`).join("\n");
+export const menu = (all: any[], topics: Topics = TOPICS): string => available(all, topics).map(k => `- \`${k}\`: ${topics[k].when}`).join("\n");
 
-export const howToTool = (all: any[]): any => ({
+export const howToTool = (all: any[], topics: Topics = TOPICS): any => ({
     type: "function",
     name: "how_do_i",
     description: "Get the instructions and the tools for one or more topics. Call it before doing or answering anything the topics cover; the tools become usable in this same reply.",
     parameters: {
         type: "object",
-        properties: { topics: { type: "array", items: { type: "string", enum: available(all) }, minItems: 1 } },
+        properties: { topics: { type: "array", items: { type: "string", enum: available(all, topics) }, minItems: 1 } },
         required: ["topics"],
         additionalProperties: false,
     },
@@ -64,19 +65,20 @@ export const howToTool = (all: any[]): any => ({
 });
 
 /** The tools every reply carries: all that no topic claims, and how_do_i. */
-export function always(all: any[]): any[] {
-    const behind = new Set(Object.values(TOPICS).flatMap(t => t.tools));
-    return [...all.filter(t => !behind.has(nameOf(t))), howToTool(all)];
+export function always(all: any[], topics: Topics = TOPICS): any[] {
+    const behind = new Set(Object.values(topics).flatMap(t => t.tools));
+    return [...all.filter(t => !behind.has(nameOf(t))), howToTool(all, topics)];
 }
 
 /** One reply's asking: what it has been given so far, and the tools waiting to go out with the next round. */
 export class HowTo {
     private given = new Set<string>();
     private waiting: any[] = [];
-    constructor(private all: any[], private vars: Record<string, string> = {}) {}
+    /** `dir`: where the topics' texts are, under prompts/. */
+    constructor(private all: any[], private vars: Record<string, string> = {}, private topics: Topics = TOPICS, private dir = "group-how") {}
 
     ask(topics: unknown): any {
-        const can = available(this.all);
+        const can = available(this.all, this.topics);
         const asked = [...new Set((Array.isArray(topics) ? topics : [topics]).map(String))];
         const known = asked.filter(t => can.includes(t));
         if (!known.length) return { error: `No such topic. The topics are: ${can.join(", ")}.` };
@@ -85,8 +87,8 @@ export class HowTo {
         const out: Record<string, string> = {};
         for (const t of fresh) {
             this.given.add(t);
-            out[t] = p.loadPrompt(`group-how/${t}`, this.vars).trim();
-            this.waiting.push(...this.all.filter(x => TOPICS[t].tools.includes(nameOf(x))));
+            out[t] = p.loadPrompt(`${this.dir}/${t}`, this.vars).trim();
+            this.waiting.push(...this.all.filter(x => this.topics[t].tools.includes(nameOf(x))));
         }
         return { instructions: out, note: "The tools named here are ready. Do what was asked now, in this same reply." };
     }

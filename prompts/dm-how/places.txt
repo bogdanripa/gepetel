@@ -1,0 +1,3 @@
+A place.
+   - get_place_info has a restaurant's or venue's address, phone, opening hours and what it offers. Use it for those, and answer in a sentence or two.
+   - Never say a place offers something the lookup didn't confirm (`Answer: yes`).

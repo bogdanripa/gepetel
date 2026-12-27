@@ -14,9 +14,9 @@
 // gpt-6-luna 149 of 152 at $0.0005 a reply, gpt-6.2-sol 74 of 76 at $0.023.
 // So groups are on the small one now.
 //
-// The largest stays on anything he sends that nobody asked for. Private replies — hundreds
-// a week, mostly questions with an answer — stay on the small one, as do the
-// yes/no checks. Each is an env var away from being changed without a deploy.
+// The largest stays on anything he sends that nobody asked for. Private replies
+// moved the same day (dmHowTo.ts): gpt-6-luna 126 of 129 at $0.0008 a reply,
+// against about $0.013 before. Each is an env var away from being changed without a deploy.
 const pick = (name: string, fallback: string) => () => String(process.env[name] || "").trim() || fallback;
 
 export const MODELS = {
@@ -28,7 +28,7 @@ export const MODELS = {
     /** Anything nobody asked for: a greeting, a follow-up, a check-in, a nudge, a scheduled or unprompted post. */
     unprompted: pick("MODEL_UNPROMPTED", "gpt-5.6-sol"),
     /** A reply in a private chat. */
-    dm: pick("MODEL_DM", "gpt-5.6-luna"),
+    dm: pick("MODEL_DM", "gpt-6-luna"),
     /** Reading a picture someone will act on (a timetable, a document), and looking at it again. */
     vision: pick("MODEL_VISION", "gpt-5.6-terra"),
     /** Looking at a picture AGAIN with a pointed question, before acting on a detail in it. Rare, and the point is to be right. */

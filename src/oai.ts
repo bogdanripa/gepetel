@@ -44,6 +44,7 @@ import { leaveOnRequest } from "./leaveGroup.js";
 import groupFiles from "./groupFiles.js";
 import groupSheets from "./groupSheets.js";
 import howTo from "./groupHowTo.js";
+import dmHowTo from "./dmHowTo.js";
 import googleAccount from "./googleAccount.js";
 import holidays from "./holidays.js";
 import { joinOnRequest, JOIN_ACTIONS } from "./joinGroup.js";
@@ -1859,41 +1860,44 @@ async function generateReply(
   if (onCall) voiceCtx.set(userId, { at: t0, value: prep, listed: reuse ? cached!.listed : [] });
   const { known, aboutThem, privateMcp, privateLapsed, connectedHere, theirComputer, computerCanFetch, had, knowing, checkIns, worksNote } = prep;
 
+  // Everything he could use here; the most of it is asked for with how_do_i (dmHowTo.ts).
+  const allTools: any[] = [
+    { type: "web_search" },
+    CONTACT_CREATOR_TOOL,
+    ...dmHelperTools(computerCanFetch),
+    // Phoning a business for them (voiceOutbound.ts): a `direct` call plan only, not from a call.
+    ...(!onCall && await outbound.toolAvailable(userId) ? [outbound.CALL_BUSINESS_TOOL] : []),
+    CONNECT_COMPUTER_TOOL,
+    CHECK_BACK_TOOL,
+    ...REMINDER_TOOLS,
+    // On a call already, there is nobody to ring.
+    ...(!onCall && voice.callbackConfigured() ? [CALL_ME_TOOL] : []),
+    ...(outreach ? [STOP_OUTREACH_TOOL] : []),
+    CHECK_INS_TOOL,
+    TRACK_PLAN_TOOL,
+    FOLLOW_TOOL,
+    ...(knowing ? [getToKnow.NOT_NOW_TOOL] : []),
+    ...SCHEDULE_TOOLS,
+    ...(groups.length ? [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL] : []),
+    // Nobody reads out an invite link on a call.
+    ...(!onCall && wa.canJoinGroups() ? [JOIN_GROUP_TOOL] : []),
+    LOOK_TOOL,
+    ...MCP_DM_TOOLS,
+    ...(privateMcp.some((t: any) => gmailFiles.isGmailServer(t.server_url)) ? [SEND_ATTACHMENT_TOOL, READ_ATTACHMENT_TOOL] : []),
+  ];
+  const howToVars = { botPhone: u.BOT_PHONE_DISPLAY };
+  const asking = dmHowTo.asking(allTools, howToVars);
   const req: OpenAI.Responses.ResponseCreateParamsNonStreaming = {
     model: MODELS.dm(),
-    tools: [
-      { type: "web_search" },
-      CONTACT_CREATOR_TOOL,
-      ...dmHelperTools(computerCanFetch),
-      // Phoning a business for them (voiceOutbound.ts): a `direct` call plan only, not from a call.
-      ...(!onCall && await outbound.toolAvailable(userId) ? [outbound.CALL_BUSINESS_TOOL] : []),
-      CONNECT_COMPUTER_TOOL,
-      CHECK_BACK_TOOL,
-      ...REMINDER_TOOLS,
-      // On a call already, there is nobody to ring.
-      ...(!onCall && voice.callbackConfigured() ? [CALL_ME_TOOL] : []),
-      ...(outreach ? [STOP_OUTREACH_TOOL] : []),
-      CHECK_INS_TOOL,
-      TRACK_PLAN_TOOL,
-      FOLLOW_TOOL,
-      ...(knowing ? [getToKnow.NOT_NOW_TOOL] : []),
-      ...SCHEDULE_TOOLS,
-      ...(groups.length ? [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL] : []),
-      // Nobody reads out an invite link on a call.
-      ...(!onCall && wa.canJoinGroups() ? [JOIN_GROUP_TOOL] : []),
-      LOOK_TOOL,
-      ...MCP_DM_TOOLS,
-      ...(privateMcp.some((t: any) => gmailFiles.isGmailServer(t.server_url)) ? [SEND_ATTACHMENT_TOOL, READ_ATTACHMENT_TOOL] : []),
-      ...privateMcp,
-    ],
+    tools: [...(onCall ? allTools : dmHowTo.always(allTools)), ...privateMcp],
     tool_choice: "auto",
     // The prompt is the same for everyone up to its last block ([This chat]),
-    // so its 12k tokens are read from cache after the first chat of the hour
+    // so it is read from cache after the first chat of the hour
     // rather than billed whole to each. It used to name the person in its
     // first line, which made every chat's prompt unique from character 50:
     // 12% of input was cached. The key keeps these requests on one cache.
-    prompt_cache_key: "gepetel-dm",
-    instructions: withNow(p.loadPrompt("dm", { author, groups: groupsText, userId, botPhone: u.BOT_PHONE_DISPLAY }), timezone)
+    prompt_cache_key: onCall ? "gepetel-call" : "gepetel-dm",
+    instructions: withNow(p.loadPrompt("dm", { author, groups: groupsText, howto: dmHowTo.block(allTools, howToVars, onCall) }), timezone)
       + aboutThem
       // Their language, said outright: newest message first (a note from the
       // relay — after a job, a connection — isn't theirs).
@@ -1976,6 +1980,8 @@ async function generateReply(
     label: `dm ${userId}`,
     cacheKey: req.prompt_cache_key || undefined,
     audience: "the user",
+    extraItems: () => asking.items(),
+    maxRounds: MAX_TOOL_ROUNDS + 2,
     knownUrls: u.urlsIn(message),
     // Nobody types on a call, and a second look at a draft costs a model call
     // while they wait.
@@ -1988,6 +1994,10 @@ async function generateReply(
       waits = waits || goals.waitsIn((o.output || []).filter((i: any) => i?.type === "mcp_call").map((i: any) => ({ kind: "mcp" as const, name: String(i.name || ""), output: String(i.output || "") })));
     },
     dispatch: async ({ name, args }) => {
+      if (name === "how_do_i") {
+        console.log(`Tool call (dm ${userId}): how_do_i ${JSON.stringify(args.topics)}`);
+        return asking.ask(args.topics);
+      }
       // One line before and one after, like the group's, so the log can tell
       // "he did it" from "he said he did it" (GEP-115). Credentials redacted.
       console.log(`Tool call (dm ${userId}): ${name} with args: ${JSON.stringify(u.redactSecrets(args))}`);
@@ -3866,7 +3876,7 @@ export function replayKit(): { group: any[]; dm: any[]; dmGroups: any[] } {
   // SCHEDULE_TOOLS (send_message_now, create_scheduled_task, …) are offered in
   // every real 1:1 reply; without them a case about posting to a group could
   // only ever answer "I can't post from here" (GEP-169).
-  return { dmGroups: [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL], group: groupTools(true, true).filter((t: any) => t?.type === "function"), dm: [CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, JOIN_GROUP_TOOL, LOOK_TOOL, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS, ...SCHEDULE_TOOLS].filter((t: any) => t?.type === "function") };
+  return { dmGroups: [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL], group: groupTools(true, true).filter((t: any) => t?.type === "function"), dm: [CONTACT_CREATOR_TOOL, outbound.CALL_BUSINESS_TOOL, CONNECT_COMPUTER_TOOL, FOLLOW_TOOL, ...MCP_DM_TOOLS, CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, JOIN_GROUP_TOOL, LOOK_TOOL, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS, ...SCHEDULE_TOOLS].filter((t: any) => t?.type === "function") };
 }
 
 export default { readAttachedFile, replayKit, verifyBusinessPhone, generateCallLimitMessage, generateCallsExtendedConfirmation, completeMcpOAuth, completeAppleCalendar, startReconnect, failedAgain, generateNameDayNote, mcpContextForGroup, generateReply, goalCheck, decideFollowUp, answersFollowUp, generateCapabilityNudge, firstNameOf, dmHelperTools, generateGroupGreeting, generateGroupReply, getImageDescription, readDocument, shouldRespondToGroup, detectPushback, generateGossip, generateDailyLimitMessage, generateGrowthOpener, generateOutreachFollowUp, generateFollowUp, summariseOutreach, generatePaymentGroupMessage, generatePaymentDmConfirmation, transcribeVoice, generateScheduledContent };

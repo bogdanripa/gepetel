@@ -557,6 +557,14 @@ Even when Gepetel decides to reply, the group-reply model may still return `"no 
 
 ## How Gepetel Replies
 
+### Private messages (`dm.txt`, `dm-how/`)
+
+The same split as for groups, below: `dm.txt` is what every 1:1 reply needs, and
+`dmHowTo.ts` lists the topics (reminders, mail, payments, services…) behind
+`how_do_i`, each with its text in `prompts/dm-how/`. A person's connected
+services (hosted MCP) are always attached. On a phone call every topic is sent
+from the start: one more round would be a second of silence.
+
 ### Group messages (`group-reply.txt`, `group-how/`)
 
 **What is always sent, and what is asked for** (`groupHowTo.ts`, 2026-12-27). The

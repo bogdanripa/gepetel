@@ -1,6 +1,7 @@
-// A stub model for a group reply has to do what the real one does: most tools
-// are behind how_do_i (src/groupHowTo.ts), so it asks for the topic first.
-import { TOPICS } from "../../dist/groupHowTo.js";
+// A stub model for a reply has to do what the real one does: most tools
+// are behind how_do_i (src/groupHowTo.ts, src/dmHowTo.ts), so it asks for the topic first.
+import { TOPICS as GROUP } from "../../dist/groupHowTo.js";
+import { TOPICS as PRIVATE } from "../../dist/dmHowTo.js";
 
 /** The tools a request offers: the ones always sent, and the ones a topic switched on. */
 export const offered = q => [
@@ -13,6 +14,6 @@ export const offered = q => [
 export function nextCall(q, tool, args) {
   if (offered(q).includes(tool)) return { name: tool, arguments: JSON.stringify(args) };
   const topics = (q?.tools || []).find(t => t.name === "how_do_i")?.parameters.properties.topics.items.enum || [];
-  const topic = topics.find(t => TOPICS[t].tools.includes(tool));
+  const topic = topics.find(t => [GROUP, PRIVATE].some(set => set[t]?.tools.includes(tool)));
   return topic ? { name: "how_do_i", arguments: JSON.stringify({ topics: [topic] }) } : null;
 }

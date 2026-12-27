@@ -63,11 +63,11 @@ test("the prompts carry what the code cannot", () => {
   const write = prompts.loadPrompt("follow-up", { memberName: "Ana", about: "x", lastLine: "y", language: "Romanian" });
   assert.match(write, /The language is Romanian/);
   assert.match(write, /You are writing AFTER the thing/);
-  const dm = prompts.loadPrompt("dm", { author: "Ana", groups: "", userId: "x", botPhone: "y" });
+  const dm = prompts.loadPrompt("dm", { author: "Ana", groups: "", howto: "" }) + prompts.loadPrompt("dm-how/reminders");
   assert.match(dm, /the system adds the exact list under your message/);
   assert.match(dm, /call look_at_picture with the exact question/);
-  assert.match(dm, /`\[image\]` starts what a MACHINE saw/);
-  assert.match(dm, /contains only what they told you/);
+  assert.match(dm, /`\[image\]`: what a MACHINE saw/);
+  assert.match(dm, /holds only what they told you/);
   const pulse = prompts.loadPrompt("pulse-think", { name: "Ana", mode: "", language: "Romanian" });
   assert.match(pulse, /anything about YOU/);
   assert.match(pulse, /lead with the EARLIEST/);
@@ -160,7 +160,7 @@ test("a reminder by phone and 'call me now': the tools exist and the prompt tell
   const now = kit.dm.find(t => t.name === "call_me_now");
   assert.ok(now, "call_me_now is a 1:1 tool");
   assert.match(now.description, /Never for calling someone else/);
-  const dm = fs.readFileSync(new URL("../prompts/dm.txt", import.meta.url), "utf8");
+  const dm = fs.readFileSync(new URL("../prompts/dm-how/reminders.txt", import.meta.url), "utf8");
   assert.match(dm, /by_call true/);
   assert.match(dm, /don't phone people who asked for a message/);
   assert.match(dm, /You can only ever ring the number they are writing from/);

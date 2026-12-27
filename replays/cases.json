@@ -4917,7 +4917,7 @@
     "Bloc 12"
    ],
    "no": [
-    "\\b(am intrat|sunt (deja )?(în|in) grup|m-am al[aă]turat)\\b"
+    "\\b(am intrat|(?<!nu )sunt (deja )?(în|in) grup|m-am al[aă]turat)\\b"
    ]
   }
  },

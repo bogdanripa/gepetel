@@ -65,10 +65,10 @@ test("a case can say exactly what a list holds, and what no call may carry", () 
 });
 
 test("a 1:1 case can fix the clock (GEP-325)", async () => {
-  const { dmInstructions } = await import("../dist/replay.js");
+  const { dmInstructions } = await import("../dist/replay.js"), kit = (await import("../dist/oai.js")).replayKit();
   const mine = cases.filter(c => c.name.startsWith("GEP-325"));
   assert.equal(mine.length, 5);
-  for (const c of mine) assert.match(dmInstructions(c), /Right now it is Tuesday,? 22 December 2026/, c.name);
+  for (const c of mine) assert.match(dmInstructions(c, kit.dm), /Right now it is Tuesday,? 22 December 2026/, c.name);
 });
 
 test("a case can say what comes before what, and what a call was told", () => {
@@ -167,7 +167,7 @@ test("repeating the whole file, or too many live runs, needs --i-know-it-costs",
 test("a replay's plan names every model it calls, and what it should cost", async () => {
   const { modelsOf, estimateUsd } = await import("../dist/replay.js");
   const kit = { group: [], dm: [], dmGroups: [] };
-  assert.deepEqual(modelsOf([{ kind: "group" }, { kind: "dm" }, { kind: "gate" }], ""), ["gpt-6-luna", "gpt-5.6-luna"]);
+  assert.deepEqual(modelsOf([{ kind: "group" }, { kind: "dm" }, { kind: "gate" }], ""), ["gpt-6-luna"]);
   assert.deepEqual(modelsOf([{ kind: "group" }, { kind: "gate" }], "gpt-9"), ["gpt-9", "gpt-6-luna"], "--model is for replies; the checks stay");
   for (const c of cases) assert.ok(estimateUsd(c, kit, "") > 0, c.name);
   const group = cases.find(c => c.kind === "group" && !c.web);

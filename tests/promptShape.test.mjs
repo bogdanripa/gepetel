@@ -24,7 +24,7 @@ test("the models are chosen in one place, and an env var changes one", async () 
   const MODELS = (await import("../dist/models.js")).default;
   assert.equal(MODELS.group(), "gpt-6-luna");
   assert.equal(MODELS.unprompted(), "gpt-5.6-sol");
-  assert.equal(MODELS.dm(), "gpt-5.6-luna");
+  assert.equal(MODELS.dm(), "gpt-6-luna");
   process.env.MODEL_GROUP = "gpt-6.2-sol";
   assert.equal(MODELS.group(), "gpt-6.2-sol", "read at call time, so no deploy is needed to change it");
   delete process.env.MODEL_GROUP;
@@ -58,7 +58,7 @@ test("two people's requests share their instructions to the byte, and so do two 
   assert.equal(dm("Dana"), dm("Radu"));
   const group = (name, n) => shaped({ instructions: p.loadPrompt("group-reply", { groupname: name, numberofparticipants: n, pollvotes: "-" }) + "\n\n[Group roster] " + name, input: [{ role: "user", content: "hi" }] }).instructions;
   assert.equal(group("Vecinii", "5"), group("Fotbal joi", "12"));
-  assert.ok(dm("Dana").length > 20000 && group("a", "1").length > 8000, "and that shared part is nearly all of it");
+  assert.ok(dm("Dana").length > 8000 && group("a", "1").length > 8000, "and that shared part is nearly all of it");
 });
 
 test("shaping leaves alone what has no per-chat part, and does nothing the second time", () => {
