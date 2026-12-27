@@ -27,7 +27,9 @@ Real chats and calls run on one prepaid OpenAI balance, and agents' tests use th
 
 The guard is `guarded()` in `src/agentBudget.ts`. It adds up the last 24 hours of agents' rows in `llmcalls`, refuses a plan that would pass $2, and checks again before every call; the up to 4 calls already in the air still finish. One agent run at a time. It refuses what it can't count: a model with no price, or the production key with no database. `--i-know-it-costs` lifts the amounts (the $2, the replay's run limits) and nothing else, and only with Bogdan's written yes.
 
-If `OPENAI_TEST_API_KEY` is set, replays and scripts use it and never the production key; real chats and calls never use it.
+`npm run test:llm` runs inside it too: about $1.98 for the file, so nearly the whole day's budget.
+
+If `OPENAI_TEST_API_KEY` is set, replays, scripts and `test:llm` use it and never the production key; real chats and calls never use it.
 
 **A one-off script** states its planned cost and its models, and makes its calls inside `guarded()`:
 

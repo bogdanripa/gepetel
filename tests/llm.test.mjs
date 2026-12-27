@@ -1,18 +1,32 @@
 // Behavioral tests that exercise the real models (src/oai.ts -> dist/oai.js).
-// Gated + non-deterministic. Run with:
-//   RUN_LLM_TESTS=1 OPENAI_API_KEY=... node --test tests/llm.test.mjs
+// Gated + non-deterministic, and paid: they run inside the $2 a day all agents
+// share (src/agentBudget.ts), which refuses the suite or stops it. Run with:
+//   RUN_LLM_TESTS=1 npm run test:llm      (see README.md, Behavioral)
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 
-const skip = (process.env.RUN_LLM_TESTS && process.env.OPENAI_API_KEY)
+const skip = (process.env.RUN_LLM_TESTS && (process.env.OPENAI_TEST_API_KEY || process.env.OPENAI_API_KEY))
   ? false
-  : "set RUN_LLM_TESTS=1 and OPENAI_API_KEY to run behavioral tests";
+  : "set RUN_LLM_TESTS=1 and OPENAI_TEST_API_KEY (or OPENAI_API_KEY) to run behavioral tests";
 
-let oai;
+// The whole file, by replay.ts's estimateUsd: 4 group replies at $0.18, 7
+// gossip posts and a greeting at $0.15, 4 private replies and 6 yes/no checks
+// at a cent or less. Adding a test that calls a model raises it.
+const PLANNED_USD = 1.98;
+
+let oai, budget;
 before(async () => {
   if (skip) return;
+  const { openBudget } = await import("./helpers/budgeted.mjs");
+  const { MODELS } = await import("../dist/models.js");
+  budget = await openBudget({
+    name: "test:llm", plannedUsd: PLANNED_USD,
+    models: [...new Set([MODELS.group(), MODELS.unprompted(), MODELS.dm(), "gpt-5.6-luna"])],
+  });
+  // Only now: a throwaway database can't tell what other agents have spent, so
+  // the budget must not take it for the real one.
   if (!process.env.GEPETEL_DATABASE_URL) process.env.GEPETEL_DATABASE_URL = process.env.TEST_DATABASE_URL || "";
-  oai = (await import("../dist/oai.js")).default;
+  oai = budget.wrap((await import("../dist/oai.js")).default);
 });
 
 // Importing dist/oai.js imports dist/mongo.js, which opens a mongoose
@@ -20,9 +34,12 @@ before(async () => {
 // pool keeps the event loop alive, so without this the run never exits after
 // the last test (GEP-97: it hung for 10+ minutes until killed).
 after(async () => {
-  if (!oai) return;
-  const mongoose = (await import("mongoose")).default;
-  await mongoose.disconnect().catch(() => {});
+  if (!budget) return;
+  try { await budget.close(); }
+  finally {
+    const mongoose = (await import("mongoose")).default;
+    await mongoose.disconnect().catch(() => {});
+  }
 });
 
 const T = { timeout: 60000 };
