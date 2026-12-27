@@ -1878,7 +1878,7 @@ describe("the group roster the model is given", () => {
 describe("GEP-72: an ongoing duty needs a mechanism", () => {
   test("group and DM prompts carry the rule, the automation case and the banned phrasing", async () => {
     const { readFileSync } = await import("node:fs");
-    const g = readFileSync(new URL("../prompts/group-reply.txt", import.meta.url), "utf8");
+    const g = ["group-reply", "group-how/reminders"].map(f => readFileSync(new URL(`../prompts/${f}.txt`, import.meta.url), "utf8")).join("\n");
     const d = readFileSync(new URL("../prompts/dm.txt", import.meta.url), "utf8");
     for (const s of [g, d]) {
       assert.match(s, /no way to watch/i);
@@ -1894,7 +1894,7 @@ describe("GEP-72: an ongoing duty needs a mechanism", () => {
 describe("GEP-5: lookup-before-reply instructions", () => {
   test("group prompt tells him to look first and names the lookup tools", async () => {
     const { readFileSync } = await import("node:fs");
-    const g = readFileSync(new URL("../prompts/group-reply.txt", import.meta.url), "utf8");
+    const g = ["group-reply", "group-how/polls", "group-how/reminders", "group-how/lists", "group-how/posts"].map(f => readFileSync(new URL(`../prompts/${f}.txt`, import.meta.url), "utf8")).join("\n");
     for (const tool of ["list_polls", "search_polls", "list_reminders", "list_action_items", "list_scheduled_posts"]) {
       assert.match(g, new RegExp(tool));
     }

@@ -94,3 +94,22 @@ test("the page's numbers: by day, model, purpose, chat and source, with the late
   // Rendered, it carries the total.
   assert.match(reports.render(r, { [GROUP]: "Hiking (group …9981)" }), /<b>\$0\.600<\/b> over 6 calls, 1 of them failed/);
 });
+
+test("what one reply costs: all its rounds, over the messages answered, a silent one included", { skip }, async () => {
+  const at = new Date(), day = at.toISOString().slice(0, 10);
+  const row = (site, usd, source = "relay") => ({ at, api: "responses", model: "gpt-6-luna", site, source, ok: true, usd });
+  await mongoose.connection.collection("llmcalls").insertMany([
+    row("oai:groupReplyBehindWall", 0.002), row("oai:groupReplyBehindWall", 0.001), row("oai:groupReplyBehindWall", 0.001),
+    row("oai:groupReplyBehindWall", 9, "replay"), row("oai:generateReply", 0.5),
+  ]);
+  const log = mongoose.connection.collection("interactions"), mine = { chatId: GROUP };
+  try {
+    await log.insertMany([
+      { ...mine, isGroup: true, author: "Ana", action: "replied", createdAt: at }, { ...mine, isGroup: true, author: "Dan", action: "silent:no-answer", createdAt: at },
+      { ...mine, isGroup: true, author: "Dan", action: "silent:not-addressed", createdAt: at }, { ...mine, isGroup: true, author: "(api)", action: "replied", createdAt: at },
+    ]);
+    const r = await reports.report(1);
+    assert.deepEqual(r.perReply.map(x => [x.day, x.kind, x.replies, Number(x.each.toFixed(6))]), [[day, "group", 2, 0.002]], "a private day with no logged reply has no figure");
+    assert.match(reports.render(r), /Cost of one reply/);
+  } finally { await log.deleteMany(mine); }
+});

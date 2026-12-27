@@ -100,6 +100,11 @@ export type ToolLoopOpts = {
      *  kept apart per key: without it, round 2 of every reply wrote the whole
      *  prompt again (2026-12-27: $0.14-0.19 a time in a group). */
     cacheKey?: string;
+    /** Input items a call asked for, sent once after its output: the tools a
+     *  topic switches on (groupHowTo.ts). */
+    extraItems?: () => any[];
+    /** Rounds of tool calls allowed, when not MAX_TOOL_ROUNDS. */
+    maxRounds?: number;
     /** Every response, before its calls are run (logging hosted MCP items). */
     onResponse?: (out: any) => void;
     /** 1:1: when they're typing as the answer is ready, wait for their message and fold it in. */
@@ -136,8 +141,9 @@ export const STALL_NOTE = "[note from the system — the person did not write th
 export const CLAIM_NOTE = "[note from the system — the person did not write this and cannot see it] Your draft has NOT been sent; they never saw it. It says you have done something — set, changed, corrected, cancelled, added, sent or saved it — but you called no tool in this turn, so nothing of the kind has happened. Do it now with your tools, then say what the tool actually returned. If you cannot, say plainly that it is not done yet and why. The one exception: if those words are inside a text you wrote FOR them to send to someone else, it is their sentence, not your claim — send your draft again exactly as it was. Write the message for THEM, in their language. Do not reply to this note, do not apologise for it, and do not mention a draft or a note.";
 
 // Did this response do anything — a function, a hosted connector, a search?
+// Asking how a thing is done (groupHowTo.ts) is not doing it.
 function didWork(out: any): boolean {
-    return (out?.output || []).some((i: any) => ["function_call", "mcp_call", "web_search_call", "computer_call"].includes(i?.type));
+    return (out?.output || []).some((i: any) => i?.name !== "how_do_i" && ["function_call", "mcp_call", "web_search_call", "computer_call"].includes(i?.type));
 }
 
 /**
@@ -178,7 +184,7 @@ export async function runToolLoop(o: ToolLoopOpts): Promise<{ answer: string; re
                 // and would store a response id whose thread ends in
                 // function_calls with no matching output — which the next
                 // message has to continue from.
-                const capped = round >= MAX_TOOL_ROUNDS;
+                const capped = round >= (o.maxRounds ?? MAX_TOOL_ROUNDS);
                 const toolResults: { call_id: string; output: string }[] = [];
                 for (const item of calls) {
                     const callId = (item as any)?.call_id;
@@ -214,6 +220,7 @@ export async function runToolLoop(o: ToolLoopOpts): Promise<{ answer: string; re
                     tool_choice: capped ? "none" : "auto",
                     input: [
                         ...toolResults.map(r => ({ type: "function_call_output" as const, call_id: r.call_id, output: r.output })),
+                        ...(o.extraItems?.() ?? []),
                         // Whatever they said while that tool ran. Folding it in
                         // here is free — the round was happening anyway.
                         ...lateInput(turns.pullPending(o.turn)),

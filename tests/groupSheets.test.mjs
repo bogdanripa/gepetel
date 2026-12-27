@@ -4,6 +4,9 @@ import assert from "node:assert/strict";
 import { fakeGoogle } from "./helpers/fakeGoogle.mjs";
 import * as S from "../dist/groupSheets.js";
 import prompts from "../dist/prompts.js";
+import howTo from "../dist/groupHowTo.js";
+process.env.OPENAI_API_KEY ||= "test-key-not-used";
+const { replayKit } = await import("../dist/oai.js");
 
 const A = "120363000000000001@g.us", B = "120363000000000002@g.us";
 const LIST = { title: "Revelion: ce aducem", columns: ["Categorie", "Ce", "Cine"], rows: [["Mâncare", "zacuscă", "Ana"], ["Băutură", "țuică", "Dan"]] };
@@ -174,8 +177,10 @@ test("a refused token is refreshed once", async () => {
 });
 
 test("the prompt speaks of sheets only when there is an account for them", () => {
-  const vars = { groupname: "x", numberofparticipants: "3", pollvotes: "", businesscalls: "" };
-  const off = prompts.loadPrompt("group-reply", { ...vars, sheets: "" }), on = prompts.loadPrompt("group-reply", { ...vars, sheets: prompts.loadPrompt("group-sheets") });
-  assert.ok(!off.includes("{{") && !off.includes("create_sheet"));
-  assert.ok(on.includes("create_sheet") && on.indexOf("create_sheet") < on.indexOf("\n[This group]\n"), "in the part every group shares");
+  const all = replayKit().group, without = all.filter(t => !S.NAMES.includes(t.name));
+  const text = tools => prompts.loadPrompt("group-reply", { groupname: "x", numberofparticipants: "3", businesscalls: "", topics: howTo.menu(tools) });
+  assert.ok(!text(without).includes("{{") && !text(without).includes("`sheets`:"));
+  assert.ok(text(all).includes("`sheets`:") && text(all).indexOf("`sheets`:") < text(all).indexOf("\n[This group]\n"), "in the part every group shares");
+  assert.match(new howTo.HowTo(all).ask(["sheets"]).instructions.sheets, /create_sheet/);
+  assert.match(new howTo.HowTo(without).ask(["sheets"]).error, /No such topic/);
 });

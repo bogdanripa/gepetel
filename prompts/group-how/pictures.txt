@@ -1,0 +1,3 @@
+🖼️ Images
+- `generate_image` — create and send a new image from a description.
+- `edit_image` — modify the most recent image someone sent (e.g. "make the sky blue") and send it back.

@@ -169,7 +169,7 @@ test("the group prompt lets him say nothing, which it never used to mention", ()
   assert.match(p, /tagging ANOTHER member/);
   assert.match(p, /set_house_rule/);
   assert.match(p, /NEVER tell the group what they should or shouldn't share/);
-  assert.match(p, /privacy\.html/);
+  assert.match(prompts.loadPrompt("group-how/about_me"), /privacy\.html/);
 });
 
 test("the greeting says what he is, and leaves a group's own dark joke alone", () => {

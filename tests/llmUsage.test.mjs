@@ -233,6 +233,7 @@ test("the page names chats, shows what failed and what has no price, and escapes
   }, { "1203630000@g.us": "Hiking <club> (group …0000)" });
   assert.match(html, /<b>\$3\.00<\/b> over 4 calls, 1 of them failed/);
   assert.match(html, /1 call\(s\) used something with no price/);
+  assert.doesNotMatch(html, /Cost of one reply/, "nothing to show, nothing shown");
   assert.match(html, /Hiking &lt;club&gt; \(group …0000\)/);
   assert.match(html, /…0001/, "a chat with no name is its last four digits, never the number");
   assert.doesNotMatch(html, /40700000001/);

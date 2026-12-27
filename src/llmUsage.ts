@@ -39,6 +39,9 @@ export const SEARCH_USD = 0.01;
 
 /** Dollars per million tokens (per minute for `minutes`), standard tier. */
 export const PRICES: Record<string, Rates> = {
+    "gpt-6.2-sol": { text_in: 2, text_cached: 0.1, write_30m: 2.5, write_12h: 5, text_out: 10, long: { text_in: 4, text_cached: 0.2, write_30m: 5, write_12h: 10, text_out: 15 } },
+    "gpt-6.1-terra": { text_in: 1, text_cached: 0.05, write_30m: 1.25, write_12h: 2.5, text_out: 5, long: { text_in: 2, text_cached: 0.1, write_30m: 2.5, write_12h: 5, text_out: 7.5 } },
+    "gpt-6-luna": { text_in: 0.1, text_cached: 0.01, write_30m: 0.125, write_12h: 0.25, text_out: 0.5, long: { text_in: 0.2, text_cached: 0.02, write_30m: 0.25, write_12h: 0.5, text_out: 0.75 } },
     "gpt-5.6-sol": { text_in: 5, text_cached: 0.5, write_30m: 6.25, write_12h: 12.5, text_out: 30, long: { text_in: 10, text_cached: 1, write_30m: 12.5, write_12h: 25, text_out: 45 } },
     "gpt-5.6-terra": { text_in: 2, text_cached: 0.2, write_30m: 2.5, write_12h: 5, text_out: 12, long: { text_in: 4, text_cached: 0.4, write_30m: 5, write_12h: 10, text_out: 18 } },
     "gpt-5.6-luna": { text_in: 0.2, text_cached: 0.02, write_30m: 0.25, write_12h: 0.5, text_out: 1.2, long: { text_in: 0.4, text_cached: 0.04, write_30m: 0.5, write_12h: 1, text_out: 1.8 } },

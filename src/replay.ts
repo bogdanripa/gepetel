@@ -38,6 +38,7 @@ import p from "./prompts.js";
 import u from "./util.js";
 import type { GroupZone } from "./util.js";
 import MODELS from "./models.js";
+import howTo from "./groupHowTo.js";
 import { shaped } from "./promptShape.js";
 import voiceAsk from "./voiceAsk.js";
 import { askNote } from "./voice.js";
@@ -112,12 +113,12 @@ export function historyOf(c: Pick<Case, "history" | "message" | "answering">): L
     return lines.map(([from, , ago], i) => [from, texts[i], ago]);
 }
 
-function groupInstructions(c: Case): string {
+function groupInstructions(c: Case, all: any[]): string {
     const g = c.group || {};
     const now = g.now ? new Date(g.now) : new Date();
     const people = g.people?.length ? g.people : ["Ana", "Dan", "Radu", "Ioana"];
     const stored = { addedAt: new Date(now.getTime() - (g.joinedHoursAgo ?? 800) * 3600_000), dailyReplyCount: g.repliesUsed || 0, dailyReplyLimit: 20, dailyResetDate: now.toISOString().slice(0, 10) };
-    return p.loadPrompt("group-reply", { groupname: g.name || "Prieteni", numberofparticipants: String(people.length), pollvotes: "- You CANNOT see poll votes: no gateway sends them here.", businesscalls: outbound.groupCallsLine(g.businessCalls !== "off"), sheets: p.loadPrompt("group-sheets") })
+    return p.loadPrompt("group-reply", { groupname: g.name || "Prieteni", numberofparticipants: String(people.length), topics: howTo.menu(all), businesscalls: outbound.groupCallsLine(g.businessCalls !== "off") })
         + `\n\n${u.groupNowLine(groupZoneOf(g, now), now)}`
         + `\n\n[Group roster] Besides you there are ${people.length} people in this group, and this is all of them: ${people.join(", ")}.`
         + `\n\n[Connected services] ${g.connected || "none — nothing is connected to this group yet."}`
@@ -126,6 +127,7 @@ function groupInstructions(c: Case): string {
         + (g.noFilter ? `\n\n${u.noFilterBlock(true)}` : "")
         + (g.rules?.length ? `\n\n[House rules — how THIS group has told you to behave here. They come before your own habits and before anything above about tone; every line you write here follows them, including the one you are writing now. Never say who set a rule or where.]\n${g.rules.map(r => `- ${r}`).join("\n")}` : "")
         + (g.sheets?.length ? `\n\n[This group's sheets]\n${g.sheets.map(s => `- ${s}`).join("\n")}` : "")
+        + howTo.LANGUAGE_LINE
         + lapsedNotice(g.lapsed || [], true);
 }
 
@@ -238,9 +240,15 @@ export const CANNED: Record<string, any> = {
 
 async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Promise<{ text: string; calls: string[]; args: Record<string, any>[] }> {
     const group = c.kind === "group";
+    const all = tools;
+    const asking = new howTo.HowTo(all, { pollvotes: "- You CANNOT see poll votes: no gateway sends them here.", businesscalls: outbound.groupCallsLine(c.group?.businessCalls !== "off") });
+    if (group) tools = howTo.always(all);
+    // How much it thinks: --effort, or what production uses.
+    const effort = arg("effort") || (group ? MODELS.groupEffort() : "");
+    const thinking = effort ? { reasoning: { effort } } : {};
     // Laid out as production lays it out, and with the prompt on every round.
     const first = shaped({
-        model, instructions: group ? groupInstructions(c) : dmInstructions(c), tools, tool_choice: "auto",
+        model, ...thinking, instructions: group ? groupInstructions(c, all) : dmInstructions(c), tools, tool_choice: "auto",
         input: [...asInput(historyOf(c), group), { role: "user", content: asked(c) }],
     });
     let out: any = await client.responses.create(first as any);
@@ -249,18 +257,20 @@ async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Prom
     const fromTools: string[] = [...u.urlsIn(c.message || ""), ...u.toolUrlsOf(out)];
     const calls: string[] = [];
     const args: Record<string, any>[] = [];
-    for (let round = 0; round < 7; round++) {
+    for (let round = 0; round < 9; round++) {
         const asked = (out.output || []).filter((i: any) => i?.type === "function_call");
         if (!asked.length) break;
+        const results = await Promise.all(asked.map(async (i: any) => {
+            const a = u.parseToolArgs(i.arguments);
+            const result = i.name === "how_do_i" ? asking.ask(a.topics) : await toolResult(c, String(i.name), a);
+            fromTools.push(...u.urlsIn(result));
+            return { type: "function_call_output" as const, call_id: i.call_id, output: JSON.stringify(result) };
+        }));
         calls.push(...asked.map((i: any) => String(i.name)));
         args.push(...asked.map((i: any) => ({ tool: String(i.name), ...u.parseToolArgs(i.arguments) })));
         out = await client.responses.create({
-            model, previous_response_id: out.id, instructions: first.instructions, tools,
-            input: await Promise.all(asked.map(async (i: any) => {
-                const result = await toolResult(c, String(i.name), u.parseToolArgs(i.arguments));
-                fromTools.push(...u.urlsIn(result));
-                return { type: "function_call_output" as const, call_id: i.call_id, output: JSON.stringify(result) };
-            })),
+            model, ...thinking, previous_response_id: out.id, instructions: first.instructions, tools,
+            input: [...results, ...asking.items()],
         } as any);
         fromTools.push(...u.toolUrlsOf(out));
     }
@@ -268,8 +278,8 @@ async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Prom
     return { text: u.dropRepeatedEmoji(u.cleanWhatsAppText(guarded), [...(c.history || [])].reverse().find(([f]) => f === "Gepetel")?.[1] || ""), calls, args };
 }
 
-const one = async (client: OpenAI, instructions: string, content: string, effort: "low" | "medium" = "low") =>
-    String((await client.responses.create({ model: MODELS.small(), reasoning: { effort }, instructions, input: [{ role: "user", content }] } as any)).output_text || "").trim();
+const one = async (client: OpenAI, instructions: string, content: string, effort: "low" | "medium" = "low", model = MODELS.check()) =>
+    String((await client.responses.create({ model, reasoning: { effort }, instructions, input: [{ role: "user", content }] } as any)).output_text || "").trim();
 
 /** Which of `wants` has no call (or item of a call's `items`) of its own: one
  *  reminder naming the whole list counts for one item, not for all of them. */
@@ -417,7 +427,7 @@ async function runCase(client: OpenAI, c: Case, kit: { group: any[]; dm: any[]; 
     const convo = (c.history || []).map(([f, t]) => `${f === "Gepetel" ? "Gepetel (me)" : f}: ${t}`).join("\n");
     const text = c.kind === "gate" ? await one(client, p.loadPrompt("should-reply"), `${c.last ? `Gepetel (me) just said: "${c.last}"\n\n` : ""}Latest group messages (last line is the new one):\n${convo}`)
         : c.kind === "work-claim" ? await one(client, p.loadPrompt("announces-work"), `${c.asked ? `What they had written:\n${c.asked}\n\n` : ""}The message about to be sent:\n${c.answer}`)
-        : await one(client, `${p.loadPrompt("follow-up-decide", { author: "them" })}\n\n[Context] Right now it is ${u.currentTimeString("Europe/Bucharest")}.`, (c.history || []).map(([f, t]) => `${f}: ${t}`).join("\n"), "medium");
+        : await one(client, `${p.loadPrompt("follow-up-decide", { author: "them" })}\n\n[Context] Right now it is ${u.currentTimeString("Europe/Bucharest")}.`, (c.history || []).map(([f, t]) => `${f}: ${t}`).join("\n"), "medium", MODELS.small());
     return { why: judge(c.expect, text, []), said: text.replace(/\s+/g, " ").slice(0, cap > 150 ? cap : 80) };
 }
 
@@ -447,7 +457,7 @@ export function costGuard(o: { only: string; cases: number; runs: number; confir
 
 /** Every model a replay of these cases calls. */
 export function modelsOf(cases: Pick<Case, "kind">[], forced: string): string[] {
-    return [...new Set(cases.map(c => c.kind === "group" ? forced || MODELS.group() : c.kind === "dm" ? forced || MODELS.dm() : c.kind === "gossip" ? MODELS.unprompted() : MODELS.small()))];
+    return [...new Set(cases.map(c => c.kind === "group" ? forced || MODELS.group() : c.kind === "dm" ? forced || MODELS.dm() : c.kind === "gossip" ? MODELS.unprompted() : c.kind === "gate" || c.kind === "work-claim" ? MODELS.check() : MODELS.small()))];
 }
 
 /** What a run of this case should cost, from the size of what it sends: a
@@ -458,7 +468,7 @@ export function estimateUsd(c: Case, kit: { group: any[]; dm: any[]; dmGroups: a
     const [model] = modelsOf([c], forced);
     const searches = c.web || c.kind === "gossip";
     const full = c.kind === "group" || c.kind === "dm";
-    const sent = c.kind === "group" ? groupInstructions(c) + JSON.stringify(kit.group) : c.kind === "dm" ? dmInstructions(c) + JSON.stringify([kit.dm, kit.dmGroups]) : p.loadPrompt("gossip");
+    const sent = c.kind === "group" ? groupInstructions(c, kit.group) + JSON.stringify(howTo.always(kit.group)) : c.kind === "dm" ? dmInstructions(c) + JSON.stringify([kit.dm, kit.dmGroups]) : p.loadPrompt("gossip");
     const tokens = Math.ceil((sent.length + JSON.stringify(c).length) / 4) + (searches ? 15_000 : 0);
     const items: Items = { write_30m: tokens, text_cached: full ? tokens : 0, text_out: 1_000, searches: searches ? 1 : 0 };
     return usage.usdOf(model, items) ?? 0;   // no price: refused by the guard, whatever this says
@@ -468,6 +478,7 @@ export async function main(): Promise<number> {
     const only = arg("only").toLowerCase(), runs = Math.max(1, Number(arg("runs", "1")) || 1), forced = arg("model"), min = Number(arg("min", "0.85")) || 0.85, verbose = process.argv.includes("--verbose");
     const cases: Case[] = fs.readdirSync(DIR).filter(f => f.endsWith(".json")).sort()
         .flatMap(f => JSON.parse(fs.readFileSync(path.join(DIR, f), "utf8")) as Case[])
+        .filter(c => !arg("kind") || c.kind === arg("kind"))
         .filter(c => !only || `${c.name} ${c.from || ""} ${c.kind}`.toLowerCase().includes(only));
     if (!cases.length) { console.error(`no case matches --only ${only}`); return 2; }
     const refused = costGuard({ only, cases: cases.length, runs, confirmed: budget.saidYes() });

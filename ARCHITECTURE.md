@@ -67,8 +67,9 @@ The Express app is still wrapped with `@google-cloud/functions-framework`, so it
 | `prompts.ts` | Prompt template loader with variable substitution |
 
 **Models used**:
-- `gpt-5.6-sol` — replies in groups, anything unprompted (greeting, gossip, scheduled posts), and a second look at a picture
-- `gpt-5.6-luna` — private replies, pictures in groups, and the small checks: the gatekeeper (`should-reply.txt`), pushback after an unprompted post (`pushback.txt`), first names (`first-name.txt`)
+- `gpt-6-luna` — replies in groups and the two checks around a reply, the gatekeeper (`should-reply.txt`) and `announces-work.txt` (`MODEL_GROUP`; `MODEL_GROUP_EFFORT` sets how much it thinks)
+- `gpt-5.6-sol` — anything unprompted (greeting, gossip, scheduled posts), and a second look at a picture
+- `gpt-5.6-luna` — private replies, pictures in groups, and the small checks: pushback after an unprompted post (`pushback.txt`), first names (`first-name.txt`)
 - `gpt-5.6-terra` — pictures in private chats
 - `gpt-5.6-luna` for the Mac agent too, through `/device/llm`. Agents already installed still ask for the retired `gpt-5-nano` with effort `minimal`; the server runs that as luna with effort `none` (`device/llm.ts`)
 - `gpt-image-2.6-flare` — new pictures (quality `high`) and edits (quality `medium`). At `medium` it drew "ş" for "ș" in new pictures
@@ -556,7 +557,22 @@ Even when Gepetel decides to reply, the group-reply model may still return `"no 
 
 ## How Gepetel Replies
 
-### Group messages (`group-reply.txt`)
+### Group messages (`group-reply.txt`, `group-how/`)
+
+**What is always sent, and what is asked for** (`groupHowTo.ts`, 2026-12-27). The
+prompt had grown from 14 KB to 50 KB in four months; with 49 tools, every reply
+sent 23,000 tokens and cost $0.08-0.16. Now `group-reply.txt` holds only what
+decides every reply: speak or not, tone, how to read the chat, staying quiet.
+The rest is one file per topic in `prompts/group-how/` (reminders, polls, money,
+files, sheets…). The model calls `how_do_i(topics)` and gets that topic's
+instructions; its tools go out right after, as an `additional_tools` input item,
+so `tools` stays the same and the prompt cache holds.
+
+- A rule about one kind of request goes in its topic file. `tests/groupHowTo.test.mjs`
+  fails when the always-sent prompt or tools pass their size budget.
+- A new group tool needs a topic, or it is sent with every reply.
+- `/usage` shows the cost of one reply, day by day.
+- To go back to the larger model without a deploy: `MODEL_GROUP=gpt-6.2-sol`.
 
 - Tone: relaxed, funny, with light self-irony. Short (1–2 sentences). Emojis OK but not overdone.
 - Language: always matches the group's language. Uses natural spoken register including common English loanwords.

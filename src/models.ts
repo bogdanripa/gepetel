@@ -8,16 +8,23 @@
 // and the largest was the only one that stayed out of a line meant for
 // someone else without being told to. More reasoning bought nothing.
 //
-// So the largest goes where a wrong line costs most and calls are few: in
-// groups, where everyone is watching (43 replies in the two weeks measured),
-// and in anything he sends that nobody asked for. Private replies — hundreds
+// So the largest went into groups, until its price was looked at: $0.12 a
+// reply on average, with 23,000 tokens of prompt and tools each time. With the
+// short prompt (groupHowTo.ts) the 76 group replays of 2026-12-27 gave, at the end:
+// gpt-6-luna 149 of 152 at $0.0005 a reply, gpt-6.2-sol 74 of 76 at $0.023.
+// So groups are on the small one now.
+//
+// The largest stays on anything he sends that nobody asked for. Private replies — hundreds
 // a week, mostly questions with an answer — stay on the small one, as do the
 // yes/no checks. Each is an env var away from being changed without a deploy.
 const pick = (name: string, fallback: string) => () => String(process.env[name] || "").trim() || fallback;
 
 export const MODELS = {
-    /** A reply in a group: public, and judged by people who did not choose him. */
-    group: pick("MODEL_GROUP", "gpt-5.6-sol"),
+    /** A reply in a group: public, and judged by people who did not choose him.
+     *  The large model until 2026-12-27, at $0.08-0.16 a reply; see above. */
+    group: pick("MODEL_GROUP", "gpt-6-luna"),
+    /** How much that reply thinks first ("" = the model's own default). */
+    groupEffort: pick("MODEL_GROUP_EFFORT", ""),
     /** Anything nobody asked for: a greeting, a follow-up, a check-in, a nudge, a scheduled or unprompted post. */
     unprompted: pick("MODEL_UNPROMPTED", "gpt-5.6-sol"),
     /** A reply in a private chat. */
@@ -26,6 +33,8 @@ export const MODELS = {
     vision: pick("MODEL_VISION", "gpt-5.6-terra"),
     /** Looking at a picture AGAIN with a pointed question, before acting on a detail in it. Rare, and the point is to be right. */
     look: pick("MODEL_LOOK", "gpt-5.6-sol"),
+    /** The two yes/no checks around a reply: is this for him, and did he do what he says. 65 of 65 in replays. */
+    check: pick("MODEL_CHECK", "gpt-6-luna"),
     /** Yes/no checks, digests, anything where the answer is small. */
     small: pick("MODEL_SMALL", "gpt-5.6-luna"),
 };

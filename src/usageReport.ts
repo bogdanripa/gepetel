@@ -5,11 +5,16 @@
 // chat, and the latest calls one by one. The dollars are the token counts the
 // API returned, on the price list in llmUsage.ts — OpenAI's own invoice is the
 // last word, and the page says which day the list was read.
+import mongoose from "mongoose";
 import { LlmCall, PRICED_ON } from "./llmUsage.js";
 
 export type Line = { key: string; calls: number; usd: number; input: number; output: number; failed: number; unpriced: number };
 export type Report = {
     since: string; until: string; days: number; pricedOn: string;
+    /** What one answer costs, day by day: every call made to write it (its
+     *  later rounds too) over the messages answered, a decision to stay quiet
+     *  included. Calls to small checks around it are not in it. */
+    perReply?: { day: string; kind: "group" | "private"; replies: number; usd: number; each: number }[];
     total: Line; byDay: Line[]; byModel: Line[]; bySite: Line[]; byChat: Line[]; bySource: Line[];
     recent: { at: string; api: string; model: string; site: string; chatId: string; source: string; ok: boolean; error: string; input: number; output: number; usd: number; unpriced: boolean; items: Record<string, number> }[];
 };
@@ -19,6 +24,25 @@ const GROUPED = {
     failed: { $sum: { $cond: ["$ok", 0, 1] } }, unpriced: { $sum: { $cond: ["$unpriced", 1, 0] } },
 };
 const line = (r: any): Line => ({ key: String(r._id ?? ""), calls: r.calls || 0, usd: r.usd || 0, input: r.input || 0, output: r.output || 0, failed: r.failed || 0, unpriced: r.unpriced || 0 });
+
+/** The calls that write an answer, and the log entries that say one was written. */
+const WRITES: Record<string, "group" | "private"> = { "oai:groupReplyBehindWall": "group", "oai:generateReply": "private" };
+async function repliesByDay(since: Date, now: Date): Promise<NonNullable<Report["perReply"]>> {
+    const day = (field: string) => ({ $dateToString: { date: field, format: "%Y-%m-%d" } });
+    const [spent, answered] = await Promise.all([
+        LlmCall.aggregate([{ $match: { at: { $gte: since, $lte: now }, source: "relay", site: { $in: Object.keys(WRITES) } } }, { $group: { _id: { day: day("$at"), site: "$site" }, usd: { $sum: "$usd" } } }]),
+        // Interactions are kept 14 days: an older day has no count, and is left out.
+        mongoose.connection.collection("interactions").aggregate([
+            { $match: { createdAt: { $gte: since, $lte: now }, action: { $in: ["replied", "silent:no-answer"] }, author: { $nin: ["", "(api)"] } } },
+            { $group: { _id: { day: day("$createdAt"), group: "$isGroup" }, n: { $sum: 1 } } },
+        ]).toArray(),
+    ]);
+    const counts = new Map(answered.map((a: any) => [`${a._id.day} ${a._id.group ? "group" : "private"}`, a.n as number]));
+    return spent.map((s: any) => {
+        const kind = WRITES[s._id.site], replies = counts.get(`${s._id.day} ${kind}`) || 0;
+        return { day: s._id.day as string, kind, replies, usd: s.usd as number, each: replies ? s.usd / replies : 0 };
+    }).filter(r => r.replies).sort((a, b) => b.day.localeCompare(a.day) || a.kind.localeCompare(b.kind));
+}
 
 /** The last `days` days (UTC days, today included), up to `now`. */
 export async function report(days = 7, now = new Date()): Promise<Report> {
@@ -35,7 +59,9 @@ export async function report(days = 7, now = new Date()): Promise<Report> {
         by("$source", { usd: -1 }),
         LlmCall.find({ at: { $gte: since, $lte: now } }).sort({ at: -1 }).limit(200).lean(),
     ]);
+    const perReply = await repliesByDay(since, now);
     return {
+        perReply,
         since: since.toISOString(), until: now.toISOString(), days: span, pricedOn: PRICED_ON,
         total: total[0] || line({}), byDay, byModel, bySite, byChat, bySource,
         recent: (recent as any[]).map(r => ({
@@ -67,6 +93,7 @@ export function render(r: Report, names: Record<string, string> = {}): string {
 <p>Last ${r.days} day(s), UTC: <b>${money(r.total.usd)}</b> over ${count(r.total.calls)} calls${r.total.failed ? `, ${r.total.failed} of them failed` : ""}.
 ${[1, 7, 30].map(d => `<a href="?days=${d}">${d}d</a>`).join(" · ")} · <a href="usage.json?days=${r.days}">json</a></p>
 <p class="q">Token counts are the ones the API returned for each call; dollars are those counts on OpenAI's price list as read on ${esc(r.pricedOn)}.${r.total.unpriced ? ` <span class="bad">${r.total.unpriced} call(s) used something with no price on the list and are counted as $0.</span>` : ""} A Live call is priced as all active time.</p>
+${r.perReply?.length ? `<h2>Cost of one reply</h2><table><tr><th>day</th><th>chat</th><th class="n">replies</th><th class="n">cost</th><th class="n">each</th></tr>${r.perReply.map(x => `<tr><td>${esc(x.day)}</td><td>${x.kind}</td><td class="n">${count(x.replies)}</td><td class="n">${money(x.usd)}</td><td class="n"><b>${money(x.each)}</b></td></tr>`).join("")}</table>` : ""}
 ${table("By day", "day", r.byDay)}
 ${table("By model", "api · model", r.byModel)}
 ${table("By what it was for", "module:function", r.bySite)}
