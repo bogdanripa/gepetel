@@ -4,7 +4,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { zip, DOCX, PPTX, XLSX, XLSX_TEXT, LOCKED } from "./helpers/zip.mjs";
+import { zip, DOCX, PPTX, XLSX, XLSX_TEXT, workbook, LOCKED } from "./helpers/zip.mjs";
 
 const r = (await import("../dist/readable.js")).default;
 const u = (await import("../dist/util.js")).default;
@@ -137,11 +137,27 @@ test("a long file is copied from the start and stopped, never skipped through or
 
 test("a truncated file, one with a password and a wrong extension are not read, and cost no call", async () => {
   said("The document is empty, sorry!");
-  for (const [data, kind] of [[DOCX.subarray(0, 100), "docx"], [LOCKED, "xlsx"], [PPTX, "xlsx"], [Buffer.from("%PDF-1.4"), "pptx"]]) {
+  for (const [data, kind] of [[DOCX.subarray(0, 100), "docx"], [XLSX.subarray(0, XLSX.length >> 1), "xlsx"], [LOCKED, "xlsx"], [PPTX, "xlsx"], [DOCX, "xlsx"], [Buffer.from("%PDF-1.4"), "pptx"]]) {
     assert.equal(await oai.readDocument(data, `a.${kind}`, kind), null);
     assert.equal(await oai.readAttachedFile({ filename: `a.${kind}`, mimetype: "", data }, "?"), "");
   }
   assert.equal(await oai.readAttachedFile({ filename: "a.zip", mimetype: "application/zip", data: DOCX }, "?"), "");
+  assert.equal(asked.length, 0);
+});
+
+test("a workbook at the top of the zip, not under xl/, is read in a chat and still refused in an email (GEP-344)", async () => {
+  const rels = (type, target) => `<Relationships><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/></Relationships>`;
+  const data = workbook([""], { parts: {
+    "xl/workbook.xml": null, "xl/_rels/workbook.xml.rels": null, "xl/worksheets/sheet1.xml": null,
+    "_rels/.rels": rels("officeDocument", "workbook.xml"),
+    "workbook.xml": '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Orders" sheetId="1" r:id="r1"/></sheets></workbook>',
+    "_rels/workbook.xml.rels": rels("worksheet", "sheet1.xml"),
+    "sheet1.xml": '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Tidepool</t></is></c><c r="B1"><v>104</v></c></row></sheetData></worksheet>',
+  } });
+  assert.ok([...r.zipEntries(data)].every(e => !e.name.startsWith("xl/")));
+  said("It says 104 RON");
+  assert.deepEqual(await oai.readDocument(data, "a.xlsx", "xlsx"), { text: XLSX_TEXT, partial: false });
+  assert.equal(await oai.readAttachedFile({ filename: "a.xlsx", mimetype: "", data }, "?"), "");
   assert.equal(asked.length, 0);
 });
 
