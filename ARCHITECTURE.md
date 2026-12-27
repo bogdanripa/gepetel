@@ -419,16 +419,18 @@ out, the model was cut short, or there were over 6,000 characters. The type come
 the mimetype, then from the extension, and the model is always sent our own
 mimetype. OpenAI gives text only for the three Office types (no pictures or charts,
 at most 1,000 rows a sheet) and **answers a file it can't read with a polite
-sentence, not an error**. So an Office file that isn't a whole zip with the right
-folder in it (truncated, wrong extension, password-protected) is refused before the
-call, by reading the zip's list of names and unpacking nothing; and the model must
+sentence, not an error**. So an Office file about to be sent that isn't a whole zip with
+the right folder in it (truncated, wrong extension, password-protected) is refused before
+the call, by reading the zip's list of names and unpacking nothing; and the model must
 answer `NOTHING_READ` when it was given nothing. Those, a failed download, a file
 over 15 MB and a model error give `[a document "…" that couldn't be read]`. Any other
 type keeps the "nobody has read" marker. `read_email_attachment` uses the same type
-list and checks.
+list, and checks every Office file this way, workbooks included.
 
 **A workbook posted in a chat is read by code, not by the model** (`src/sheet.ts`,
-GEP-340; `readDocument` makes no OpenAI call for an `.xlsx`). Where rows repeat a
+GEP-340; `readDocument` makes no OpenAI call for an `.xlsx`, so it skips the check above:
+some exporters put the workbook at the top of the zip and not under `xl/`, and the code
+follows the file's own links to it, GEP-344). Where rows repeat a
 pattern (a roster, a seat list) the model wrote some cells from a similar row nearby,
 up to 21 of 151 rows, and nothing marks a wrong cell. The text is `Spreadsheet:`, then
 `TAB NAME: <name>` (with `(hidden)`) and one CSV line per non-empty row: stored values
@@ -441,7 +443,8 @@ is read as none (GEP-341). Whole rows only, up to the same 6,000 characters; `pa
 row with content is left. At most 64 MB is unpacked, checksums are checked, and a
 DOCTYPE or an unknown entity is refused. What can't be parsed, is over the cap, has no
 value or whose first row alone doesn't fit "couldn't be read": it never falls back to
-the model. Email attachments still go to the model (`readAttachedFile`), workbooks too.
+the model. Email attachments still go to the model (`readAttachedFile`), workbooks too,
+so one without an `xl/` folder is refused there.
 
 **Each workbook is read in a child process** (`src/sheetProcess.ts` starts
 `dist/sheetChild.js`; GEP-341), because a 54 KB file can take 16 seconds and 2 GB on the

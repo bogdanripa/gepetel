@@ -58,21 +58,24 @@ this box that is published verbatim. `/api/extend` is an Express route now
 ## What's new (`changelog.html`)
 
 What changed for the people who use Gepetel, and when. A scheduled task updates it
-once a week; a feature commit doesn't have to touch it.
+once a day; a feature commit doesn't have to touch it.
 
 - **Source: commit messages only**, not the code. Read
   `git log --no-merges <covered-through>..origin/main`, where `covered-through` is the
   commit named in the comment at the top of the page's list, and move that marker
   whenever the page is changed.
 - **Only what is worth mentioning.** Something a user would notice: a new thing to ask
-  for, something that works better, a problem they could have run into. A week without
+  for, something that works better, a problem they could have run into. A day without
   one gets no entry and no commit. Specs, tests, refactors, models, costs, alerts and
   admin pages never go in, nor does anything not switched on for everyone.
 - **Users' words.** Describe a fix by what they saw ("Late reminders"), not by its
   cause. One or two short sentences, "it" for Gepetel, an example of what to say where
   that helps. Several commits about one thing are one entry.
-- **It is public.** No names of people or groups, no real conversation or incident that
-  could be recognised, no security details, no task numbers.
+- **It is public: never leak a conversation.** Commit messages often quote or retell
+  what a real person said. None of that goes in: no names, no quotes, no group, place,
+  date, amount, health, family or money detail, not even reworded. If an entry needs an
+  example, make up a different everyday situation, and check that it isn't the one in
+  the commit. No security details and no task numbers either.
 - Format: copy an existing `<li>`. The tag is `new`, `better` or `fixed`; the date is
   the commit's. Newest first; a new month gets its own `<h2 class="month">` and list.
 

@@ -110,7 +110,7 @@ test("a phone call's response: audio and text, cached counted once", () => {
 });
 
 test("a Live call is its seconds, at the active rate", () => {
-  close(usage.usdOf("gpt-live-1", { minutes: 90 / 60 }), 0.075);
+  for (const model of ["gpt-live-1", "gpt-live-1.1", "gpt-live-1.2"]) close(usage.usdOf(model, { minutes: 90 / 60 }), 0.075);
 });
 
 // --- what it was for ---------------------------------------------------------

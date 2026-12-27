@@ -2,7 +2,7 @@
 //
 // A call to Gepetel's number is forwarded by the carrier to a SIP number, whose
 // trunk points at OpenAI's SIP endpoint. OpenAI posts `live.transport.incoming`
-// (gpt-live-1, the default) or `realtime.call.incoming` (VOICE_MODEL=gpt-realtime-*)
+// (a gpt-live model, the default) or `realtime.call.incoming` (VOICE_MODEL=gpt-realtime-*)
 // here; we decide who is calling, accept with a voice prompt, and watch the
 // call over the sideband WebSocket. The audio never passes through this
 // process.
@@ -257,7 +257,7 @@ function transcriptionConfig(language: string) {
 export function sessionConfig(who: Who, env: Record<string, string | undefined> = process.env) {
     return {
         type: "realtime" as const,
-        model: env.VOICE_MODEL || "gpt-realtime-2.1",
+        model: realtimeModel(env),
         instructions: who.mission ? outbound.outboundInstructions(who.mission) : instructions({ author: who.author, language: who.language, timezone: who.timezone, aboutThem: who.aboutThem }) + callbackOpening(who),
         audio: {
             // A phone line carries noise, breathing and echo of his own voice: on
@@ -418,7 +418,7 @@ export async function startBrowserCall(offerSdp: string, chatId: string, deps: V
 }
 
 // ---------------------------------------------------------------------------
-// gpt-live-1 (OpenAI's newer Live API), test page only for now. A different
+// The gpt-live models (OpenAI's newer Live API). A different
 // protocol for the same call: the session is created with JSON at
 // /v1/live/sessions and watched at /v1/live/sessions/{id}/attach; there are no
 // function tools — the model *delegates* (session.delegation.created, with no
@@ -426,8 +426,23 @@ export async function startBrowserCall(offerSdp: string, chatId: string, deps: V
 // session.commentary.append on that delegation, which the model puts into its
 // own words. Progress lines go the same way. It can't hang up by itself.
 
+/** The Live model a call runs on when VOICE_MODEL doesn't name one. */
 export const LIVE_MODEL = "gpt-live-1";
-export function isLiveModel(model: string | undefined): boolean { return model === LIVE_MODEL; }
+/** Every Live model VOICE_MODEL can name. */
+export const LIVE_MODELS = [LIVE_MODEL, "gpt-live-1.1", "gpt-live-1.2"];
+export function isLiveModel(model: string | undefined): boolean { return !!model && LIVE_MODELS.includes(model); }
+/** The model a Live call runs on. */
+export function liveModel(env: Record<string, string | undefined> = process.env): string {
+    return isLiveModel(env.VOICE_MODEL) ? env.VOICE_MODEL! : LIVE_MODEL;
+}
+/**
+ * The model a Realtime call runs on. Legs we dial, and calls Live never
+ * announced, run on Realtime even while VOICE_MODEL names a Live model, which
+ * that API doesn't take.
+ */
+export function realtimeModel(env: Record<string, string | undefined> = process.env): string {
+    return env.VOICE_MODEL && !isLiveModel(env.VOICE_MODEL) ? env.VOICE_MODEL : "gpt-realtime-2.1";
+}
 
 const LIVE_NOTE = `
 
@@ -448,7 +463,7 @@ On this line you have no end_call tool and can't hang up: after your goodbye, ju
 
 export function liveSession(who: Who, env: Record<string, string | undefined> = process.env) {
     return {
-        model: LIVE_MODEL,
+        model: liveModel(env),
         instructions: who.mission ? outbound.outboundInstructions(who.mission) + LIVE_OUTBOUND_NOTE : instructions({ author: who.author, language: who.language, timezone: who.timezone, aboutThem: who.aboutThem }) + callbackOpening(who) + LIVE_NOTE,
         audio: { output: { voice: env.VOICE_VOICE || LIVE_VOICE } },
         delegation: { type: "client" },
@@ -466,7 +481,7 @@ export function liveAcceptBody(who: Who, env: Record<string, string | undefined>
 }
 
 /**
- * Is this a goodbye? gpt-live-1 can't hang up by itself, so the relay does it
+ * Is this a goodbye? A Live model can't hang up by itself, so the relay does it
  * once a goodbye has been said. Looks at the end of a line only, without
  * diacritics, Romanian and English.
  */
@@ -498,20 +513,21 @@ export function addDelta(lines: Line[], who: Line["who"], delta: string): void {
 }
 
 async function startLiveBrowserCall(offerSdp: string, chatId: string, who: Who, deps: VoiceDeps, env: Record<string, string | undefined>, fetchImpl: typeof fetch): Promise<{ status: number; sdp?: string; why?: string }> {
+    const model = liveModel(env);
     const r = await fetchImpl("https://api.openai.com/v1/live/sessions", {
         method: "POST",
         headers: { Authorization: `Bearer ${env.OPENAI_API_KEY || ""}`, "Content-Type": "application/json" },
         body: JSON.stringify(liveSessionBody(who, offerSdp, env)),
-    }).catch(e => { countRefused("live", LIVE_MODEL, e, chatId); throw e; });
+    }).catch(e => { countRefused("live", model, e, chatId); throw e; });
     const text = await r.text();
-    if (!r.ok) { countRefused("live", LIVE_MODEL, refusal(r.status, text), chatId); console.error(`[voice] live test call refused by OpenAI: ${r.status} ${calls.oneLine(text)}`); return { status: 502, why: `OpenAI said ${r.status}: ${text.slice(0, 200)}` }; }
+    if (!r.ok) { countRefused("live", model, refusal(r.status, text), chatId); console.error(`[voice] live test call refused by OpenAI: ${r.status} ${calls.oneLine(text)}`); return { status: 502, why: `OpenAI said ${r.status}: ${text.slice(0, 200)}` }; }
     let j: any = {};
     try { j = JSON.parse(text); } catch { /* below */ }
     const sessionId = String(j?.session?.id || "");
     const sdp = String(j?.transport?.sdp || "");
     if (!sessionId || !sdp) return { status: 502, why: "no session id or SDP answer from OpenAI" };
     live.set(chatId, sessionId);
-    console.log(`[voice] live test call from the admin page (${sessionId})`);
+    console.log(`[voice] live test call from the admin page on ${model} (${sessionId})`);
     void runLiveCall(sessionId, chatId, { ...who, test: true }, deps, env).catch(e => console.error(`[voice] live test call ${sessionId}: ${calls.errLine(e)}`)).finally(() => { live.delete(chatId); closers.delete(chatId); });
     return { status: 200, sdp };
 }
@@ -519,8 +535,9 @@ async function startLiveBrowserCall(offerSdp: string, chatId: string, who: Who, 
 function runLiveCall(sessionId: string, chatId: string, who: { author: string; language: string; timezone: string; test?: boolean; calledBack?: boolean; sip?: boolean; limitS?: number; mission?: Mission; lineKey?: string }, deps: VoiceDeps, env: Record<string, string | undefined>, fetchImpl: typeof fetch = fetch): Promise<void> {
     return new Promise(resolve => {
         const startedAt = new Date();
-        const q = quality.begin(sessionId, LIVE_MODEL);
-        const rec = callRecord(sessionId, chatId, who, LIVE_MODEL, who.sip ? "live" : "webrtc");
+        const model = liveModel(env);
+        const q = quality.begin(sessionId, model);
+        const rec = callRecord(sessionId, chatId, who, model, who.sip ? "live" : "webrtc");
         let sessionSeconds: number | null = null;   // the session's own count of what it bills
         const lines: Line[] = [];
         const seenEvents = new Set<string>();
@@ -603,7 +620,7 @@ function runLiveCall(sessionId: string, chatId: string, who: { author: string; l
             clearTimeout(idle);
             const billed = await countMinutes(chatId, who, startedAt, deps);
             // What OpenAI bills is its own count of the session's seconds; ours only if it never said.
-            usage.recordMinutes(LIVE_MODEL, sessionSeconds ?? (Date.now() - startedAt.getTime()) / 1000, { chatId, site: "voice:liveCall", ref: sessionId });
+            usage.recordMinutes(model, sessionSeconds ?? (Date.now() - startedAt.getTime()) / 1000, { chatId, site: "voice:liveCall", ref: sessionId });
             const said = lines.map(l => ({ ...l, text: l.text.trim() })).filter(l => l.text);
             rec.end(said, billed);
             const text = who.mission ? outbound.transcriptFor(who.mission, said, startedAt, new Date()) : markTest(transcript(said, startedAt, new Date(), who.timezone), !!who.test);
@@ -1195,10 +1212,11 @@ export async function takeLiveCall(sessionId: string, headers: SipHeader[], deps
         headers: { Authorization: `Bearer ${env.OPENAI_API_KEY || ""}`, "Content-Type": "application/json" },
         body: JSON.stringify(body),
     });
-    const rec = calls.ensure(sessionId).set({ model: LIVE_MODEL, route: "live" });
+    const model = liveModel(env);
+    const rec = calls.ensure(sessionId).set({ model, route: "live" });
     const acceptFailed = async (r: any, what: string, forChat: string) => {
         const raw = await r.text().catch(() => "");
-        countRefused("live", LIVE_MODEL, refusal(r.status, raw), forChat, sessionId);
+        countRefused("live", model, refusal(r.status, raw), forChat, sessionId);
         const body = calls.oneLine(raw);
         rec.acceptFailed = `${r.status} ${body}`;
         rec.ev("accept failed", rec.acceptFailed);
@@ -1217,7 +1235,7 @@ export async function takeLiveCall(sessionId: string, headers: SipHeader[], deps
         if (!r.ok) { live.delete(key); await acceptFailed(r, `the call to ${mission.business_name}`, mission.chatId); return; }
         console.log(`[voice] ${sessionId} accepted in ${rec.accepted()} ms (route ${rec.route}, call to ${mission.business_name})`);
         rec.flush();
-        console.log(`[voice] call to ${mission.business_name} connected on ${LIVE_MODEL} (${sessionId})`);
+        console.log(`[voice] call to ${mission.business_name} connected on ${model} (${sessionId})`);
         await runLiveCall(sessionId, mission.chatId, { ...mw, sip: true, lineKey: key }, deps, env, fetchImpl)
             .finally(() => { live.delete(key); closers.delete(key); });
         return;
@@ -1243,13 +1261,13 @@ export async function takeLiveCall(sessionId: string, headers: SipHeader[], deps
     }
     console.log(`[voice] ${sessionId} accepted in ${rec.accepted()} ms (route ${rec.route})`);
     rec.flush();
-    console.log(`[voice] call from ${tail} accepted on ${LIVE_MODEL} (${sessionId})`);
+    console.log(`[voice] call from ${tail} accepted on ${model} (${sessionId})`);
     await runLiveCall(sessionId, chatId, { ...who!, calledBack, sip: true, limitS }, deps, env, fetchImpl)
         .finally(() => { live.delete(chatId); closers.delete(chatId); });
 }
 
 async function takeCall(callId: string, headers: SipHeader[], deps: VoiceDeps, env: Record<string, string | undefined>): Promise<void> {
-    const model = env.VOICE_MODEL || "gpt-realtime-2.1";
+    const model = realtimeModel(env);
     const rec = calls.ensure(callId).set({ model });
     const acceptFailed = (e: any, session: ReturnType<typeof sessionConfig>, what: string, forChat: string) => {
         realtimeRefused(deps.client, session, e, forChat, callId);
@@ -1328,9 +1346,9 @@ export type CallIO = {
 export function runCall(callId: string, chatId: string, who: { author: string; language: string; timezone: string; calledBack?: boolean; test?: boolean; limitS?: number; mission?: Mission }, deps: VoiceDeps, env: Record<string, string | undefined>, io?: CallIO): Promise<void> {
     return new Promise(resolve => {
         const startedAt = new Date();
-        const model = env.VOICE_MODEL || "gpt-realtime-2.1";
+        const model = realtimeModel(env);
         const q = quality.begin(callId, io ? "grok-voice" : model);
-        const rec = callRecord(callId, chatId, who, io ? "grok-voice" : (env.VOICE_MODEL || "gpt-realtime-2.1"), io ? "grok" : "webrtc");
+        const rec = callRecord(callId, chatId, who, io ? "grok-voice" : model, io ? "grok" : "webrtc");
         const lines: Line[] = [];
         const ws = io ? io.open() : new WebSocket(`wss://api.openai.com/v1/realtime?call_id=${encodeURIComponent(callId)}`, {
             headers: { Authorization: `Bearer ${env.OPENAI_API_KEY || ""}` },
@@ -1553,4 +1571,4 @@ export function runCall(callId: string, chatId: string, who: { author: string; l
     });
 }
 
-export default { askedCallOpening, takeAskedReason, decideCallThem, canCallThem, callThem, ASKED_CALL_TTL_MS, mayHangUp, realtimeIdFor, TURN_DETECTION, SILENCE_LADDER_MS, stillThereLine, silentByeLine, CHAT_MARK, splitForChat, spokenAfterSend, wrapUpInstructions, holdLine, releaseLine, runCall, MALE_VOICES, LIVE_MODEL, LIVE_VOICE, isLiveModel, phoneUsesLive, liveSession, liveSessionBody, liveAcceptBody, isGoodbye, asksToEndCall, toThem, GOODBYE_GRACE_MS, webhookRoute, delegatedRequest, addDelta, hangUp, progressInstructions, Narrator, transcriptionHint, transcriptionLanguages, writtenName, firstName, silentLine, CALLBACK_WAIT_MS, liveCall, sessionConfig, callIdFromLocation, markTest, startBrowserCall, enabled, normalizeNumber, callerDigits, decide, instructions, greeting, transcript, askNote, handleWebhook, callbackSig, callbackFor, callbackTwiml, callbackConfigured, decideCallback, callBack, ASK_TOOL, END_TOOL };
+export default { askedCallOpening, takeAskedReason, decideCallThem, canCallThem, callThem, ASKED_CALL_TTL_MS, mayHangUp, realtimeIdFor, TURN_DETECTION, SILENCE_LADDER_MS, stillThereLine, silentByeLine, CHAT_MARK, splitForChat, spokenAfterSend, wrapUpInstructions, holdLine, releaseLine, runCall, MALE_VOICES, LIVE_MODEL, LIVE_MODELS, LIVE_VOICE, isLiveModel, liveModel, realtimeModel, phoneUsesLive, liveSession, liveSessionBody, liveAcceptBody, isGoodbye, asksToEndCall, toThem, GOODBYE_GRACE_MS, webhookRoute, delegatedRequest, addDelta, hangUp, progressInstructions, Narrator, transcriptionHint, transcriptionLanguages, writtenName, firstName, silentLine, CALLBACK_WAIT_MS, liveCall, sessionConfig, callIdFromLocation, markTest, startBrowserCall, enabled, normalizeNumber, callerDigits, decide, instructions, greeting, transcript, askNote, handleWebhook, callbackSig, callbackFor, callbackTwiml, callbackConfigured, decideCallback, callBack, ASK_TOOL, END_TOOL };
