@@ -29,8 +29,9 @@ const alertSchema = new mongoose.Schema({
 }, { versionKey: false });
 export const ModelAlert = mongoose.models.ModelAlert || mongoose.model("ModelAlert", alertSchema);
 
-/** `callStart`: OpenAI refused to start a phone call (GEP-317). */
-export type Failure = { api?: string; site?: string; source?: string; callStart?: boolean };
+/** `callStart`: OpenAI refused to start a phone call (GEP-317).
+ *  `event`: the error came in an event during a call, not as an HTTP answer (GEP-318). */
+export type Failure = { api?: string; site?: string; source?: string; callStart?: boolean; event?: boolean };
 
 const textOf = (e: any) => String(e?.message || e?.error?.message || "");
 
@@ -51,6 +52,13 @@ export function isModelGone(e: any, callStart = false): boolean {
     return callStart && (has("invalid_model") || has("model_not_found")) && status >= 400 && status < 500 && status !== 429;
 }
 
+/** The same question for an error in an event during a call: it has no HTTP status.
+ *  Its text counts only when it names the model, since nothing else narrows it down. Pure. */
+export function isModelGoneEvent(model: string, e: any): boolean {
+    const text = textOf(e);
+    return e?.code === "model_not_found" || e?.code === "invalid_model" || (text.includes(model) && GONE.test(text));
+}
+
 export function goneMessage(model: string, f: Failure, at: Date, error: string): string {
     const what = [f.site || "unknown", f.api && f.api !== "responses" ? `(${f.api})` : ""].filter(Boolean).join(" ");
     return `🪦 *OpenAI no longer has the model ${tg.escapeMarkdown(model)}* — calls to it fail until it is replaced.\n`
@@ -65,7 +73,7 @@ const seen = new WeakSet<object>();
 /** A model call failed. Never throws; resolves when any message is out. */
 export async function failure(model: string, e: any, f: Failure = {}): Promise<void> {
     try {
-        if ((f.source && f.source !== "relay") || !isModelGone(e, f.callStart)) return;
+        if ((f.source && f.source !== "relay") || !(f.event ? isModelGoneEvent(model, e) : isModelGone(e, f.callStart))) return;
         if (mongoose.connection.readyState !== 1) return;
         if (seen.has(e)) return;
         seen.add(e);
@@ -90,4 +98,4 @@ export async function failure(model: string, e: any, f: Failure = {}): Promise<v
     }
 }
 
-export default { failure, isModelGone, goneMessage, ModelAlert, CLAIM_MS };
+export default { failure, isModelGone, isModelGoneEvent, goneMessage, ModelAlert, CLAIM_MS };

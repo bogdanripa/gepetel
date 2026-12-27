@@ -78,7 +78,8 @@ test("a model with no price is not quietly free: the row says so", () => {
 test("a picture: text and image tokens in, image tokens out", () => {
   const items = usage.imageItems({ usage: { input_tokens: 1_050, input_tokens_details: { text_tokens: 50, image_tokens: 1_000 }, output_tokens: 4_000 } });
   assert.deepEqual(items, { text_in: 50, image_in: 1_000, image_out: 4_000 });
-  close(usage.usdOf("gpt-image-2", items), (50 * 5 + 1_000 * 8 + 4_000 * 30) / 1e6);
+  // The model asked for now, and the one its old rows name.
+  for (const model of ["gpt-image-2.6-flare", "gpt-image-2"]) close(usage.usdOf(model, items), (50 * 5 + 1_000 * 8 + 4_000 * 30) / 1e6);
 });
 
 test("a voice note written down is billed by the minute, however the answer counts it", () => {
@@ -88,6 +89,9 @@ test("a voice note written down is billed by the minute, however the answer coun
   close(usage.usdOf("gpt-transcribe", { minutes: 2 }), 0.009);
   assert.equal(usage.byMinute("gpt-transcribe"), true);
   assert.equal(usage.byMinute("gpt-4o-transcribe"), false);
+  // What a call's caller said, as it came back in the trial of 2026-12-27 (GEP-348).
+  const heard = { type: "conversation.item.input_audio_transcription.completed", content_index: 0, transcript: "Alo? Da, bună.", languages: [{ code: "ro" }], usage: { type: "duration", seconds: 4 } };
+  close(usage.usdOf("gpt-transcribe", usage.transcriptionItems(heard, true)), 4 / 60 * 0.0045);
   // A model billed by the token keeps its tokens.
   assert.deepEqual(usage.transcriptionItems({ usage: { type: "tokens", input_tokens: 620, input_token_details: { audio_tokens: 600, text_tokens: 20 }, output_tokens: 40 } }), { audio_in: 600, text_in: 20, text_out: 40 });
 });
@@ -152,13 +156,13 @@ test("every kind of call a client makes is counted once, with its cost", async (
   async function answerSomeone() { return client.responses.create({ model: "gpt-5.6-luna", input: "x" }); }
   const got = await rowsOf(async () => {
     await answerSomeone();
-    await client.images.generate({ model: "gpt-image-2", prompt: "a cat" });
+    await client.images.generate({ model: "gpt-image-2.6-flare", prompt: "a cat" });
     await client.audio.transcriptions.create({ model: "gpt-transcribe", file: {} });
   });
   assert.equal(got.calls, 3);
   close(got.usd, (1_000 * 0.2 + 100 * 1.2) / 1e6 + (20 * 5 + 1_000 * 30) / 1e6 + 0.0045);
   assert.match(got.lines[0], /responses model=gpt-5\.6-luna in=1000 .* out=100 usd=0\.00032 for=llmUsage\.test:answerSomeone/);
-  assert.match(got.lines[1], /^\[usage\] image model=gpt-image-2/);
+  assert.match(got.lines[1], /^\[usage\] image model=gpt-image-2\.6-flare/);
   assert.match(got.lines[2], /^\[usage\] transcription model=gpt-transcribe .*minutes=1\.00 usd=0\.00450/);
 });
 

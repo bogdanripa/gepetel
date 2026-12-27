@@ -31,7 +31,7 @@ export type Items = Partial<Record<Item, number>>;
 type Rates = Items & { long?: Items };
 
 /** The day the list below was read off OpenAI's pricing page. */
-export const PRICED_ON = "2026-12-17";
+export const PRICED_ON = "2026-12-27";
 /** More input than this in one request and the whole request is billed at the `long` rates. */
 export const LONG_CONTEXT = 272_000;
 /** One web search call, whatever the model; the pages it reads are input tokens. */
@@ -44,9 +44,11 @@ export const PRICES: Record<string, Rates> = {
     "gpt-5.6-luna": { text_in: 0.2, text_cached: 0.02, write_30m: 0.25, write_12h: 0.5, text_out: 1.2, long: { text_in: 0.4, text_cached: 0.04, write_30m: 0.5, write_12h: 1, text_out: 1.8 } },
     // No longer on the price list; the last rates it had.
     "gpt-5-nano": { text_in: 0.05, text_cached: 0.005, text_out: 0.4 },
+    "gpt-image-2.6-flare": { text_in: 5, text_cached: 1.25, image_in: 8, image_cached: 2, image_out: 30 },
+    // Not asked for since GEP-318; kept for the rows they left.
     "gpt-image-2": { text_in: 5, text_cached: 1.25, image_in: 8, image_cached: 2, image_out: 30 },
-    "gpt-transcribe": { minutes: 0.0045 },
     "gpt-4o-transcribe": { audio_in: 6, text_in: 2.5, text_out: 10 },
+    "gpt-transcribe": { minutes: 0.0045 },
     "gpt-realtime-2.1": { text_in: 4, text_cached: 0.4, text_out: 24, audio_in: 32, audio_cached: 0.4, audio_out: 64, image_in: 5, image_cached: 0.5 },
     "gpt-realtime-2.1-mini": { text_in: 0.6, text_cached: 0.06, text_out: 2.4, audio_in: 10, audio_cached: 0.3, audio_out: 20, image_in: 0.8, image_cached: 0.08 },
     // By the minute, and this is the rate while someone is talking; a minute
@@ -266,7 +268,7 @@ export type Call = {
     at: Date; api: string; model: string; site: string; chatId: string; source: string; ok: boolean; error: string;
     items: Items; input: number; output: number; reasoning: number; usd: number; unpriced: boolean; tier: string; ms: number; ref: string;
 };
-type Facts = { api?: string; site?: string; chatId?: string; source?: string; ms?: number; ref?: string; tier?: string; reasoning?: number; error?: string; at?: Date; callStart?: boolean };
+type Facts = { api?: string; site?: string; chatId?: string; source?: string; ms?: number; ref?: string; tier?: string; reasoning?: number; error?: string; at?: Date; callStart?: boolean; event?: boolean };
 
 const INPUTS: Item[] = ["text_in", "text_cached", "write_30m", "write_12h", "audio_in", "audio_cached", "image_in", "image_cached"];
 const OUTPUTS: Item[] = ["text_out", "audio_out", "image_out"];
