@@ -32,6 +32,7 @@ import calls from "./callLog.js";
 import type { Step } from "./steps.js";
 import { voiceTestPage } from "./voiceTestPage.js";
 import memory from "./memory.js";
+import groupHistory from "./groupHistory.js";
 import callSummary from "./callSummary.js";
 import usage from "./llmUsage.js";
 import OpenAI from "openai";
@@ -41,7 +42,7 @@ import appleCal, { AppleError } from "./appleCal.js";
 import appleDav from "./appleDav.js";
 import appleStore from "./appleStore.js";
 import applePage from "./applePage.js";
-import type { WaGroupEvent, WaIncomingMessage } from "./watypes.js";
+import type { WaGroupEvent, WaHistoryEvent, WaIncomingMessage } from "./watypes.js";
 
 // app
 const app = express();
@@ -52,7 +53,10 @@ const app = express();
 // ran while this one read the body first.
 // The phone-call webhook (voice.ts) is read raw too: its signature is over the
 // exact bytes OpenAI sent.
-app.use((req, res, next) => req.path === "/device/llm" || req.path.startsWith("/s/") || req.path === "/voice/openai" ? next() : express.json()(req, res, next));
+// 1 MB: a group's shared history comes in parts of tens of KB, and one long
+// message can make a part larger than the 100 KB default.
+const json = express.json({ limit: "1mb" });
+app.use((req, res, next) => req.path === "/device/llm" || req.path.startsWith("/s/") || req.path === "/voice/openai" ? next() : json(req, res, next));
 
 // Container healthcheck. Must answer 200 without auth: the Pi probes this path to
 // decide whether a new deploy is healthy or should be rolled back, so it must not
@@ -766,8 +770,47 @@ async function considerFollowUp(
     console.log(`Follow-up set for ${chatId} at ${decision.at.toISOString()} (${decision.about})`);
 }
 
+// Part of a group's past, shared by a member (groupHistory.ts). Kept before the
+// delivery is acknowledged; read by the model after, all parts at once.
+async function takeHistory(ev: WaHistoryEvent): Promise<void> {
+    const { chatId } = ev;
+    for (const p of new Map(ev.messages.filter(x => x.fromName && !u.isPlaceholderName(x.fromName)).map(x => [x.from, x.fromName]))) {
+        // Only a name nobody had: an old message may carry an old name.
+        try { if (!(await m.getPersonName(p[0]))) await m.updatePeople({ phoneNumber: p[0], name: p[1] }); } catch (e) { /* a nicety */ }
+    }
+    const lines = await groupHistory.linesOf(ev,
+        async phone => (await m.getPersonName(phone).catch(() => null)) || "",
+        text => m.resolveMentionNames(text).catch(() => text));
+    const fresh = await m.archiveShared(chatId, lines);
+    console.log(`History shared in ${chatId}: ${lines.length} message(s), ${fresh.size} new${ev.last ? "" : ", more to come"}.`);
+    void groupHistory.addPart(chatId, lines.filter(l => fresh.has(l.id)), ev.last, all => usage.inChat(chatId, async () => {
+        const learned = await memory.learnFromHistory(chatId, groupHistory.transcriptOf(all));
+        console.log(`History of ${chatId} read: ${all.length} message(s), ${learned.kept} note(s) kept.`);
+        return learned;
+    }));
+}
+
+// The hello itself, once the wait is over (groupHistory.holdGreeting).
+async function greetGroup(chatId: string, name: string, language: string, timezone: string, addedAt: number, learned: { about: string; language: string } | null): Promise<void> {
+    if (await m.botLeftGroup(chatId)) return;
+    // Somebody called him while he waited: he has already spoken, or is about to.
+    const group: any = await m.getGroupByChatId(chatId);
+    if (turns.hasLiveTurn(chatId) || (group?.lastReplyAt && new Date(group.lastReplyAt).getTime() > addedAt)) {
+        console.log(`No greeting for ${chatId}: he was spoken to first.`);
+        return;
+    }
+    console.log(`Greeting group ${chatId} ("${name}")${learned ? ", history read" : ""}.`);
+    const reply = await oai.generateGroupGreeting(name, learned?.language || language, timezone, learned?.about || "");
+    // Empty when the model wrote nothing but a credit (GEP-296).
+    if (reply.answer) {
+        await sayAndRemember(chatId, reply.answer);
+        await m.markGroupReplied(chatId, reply.answer);
+    }
+    await m.logInteraction({ chatId, groupName: name, isGroup: true, author: "", incoming: learned ? "(added to group, history shared)" : "(added to group)", action: "greeting", reply: reply.answer });
+}
+
 // Membership/name changes for the groups Gepetel is in. Returns true when it
-// greeted a group, which ends the webhook (as it always has: a fresh join is the
+// is about to greet a group, which ends the webhook (as it always has: a fresh join is the
 // only thing worth doing in that delivery).
 async function handleGroupEvents(groups: WaGroupEvent[]): Promise<boolean> {
     for (const group of groups) {
@@ -792,6 +835,7 @@ async function handleGroupEvents(groups: WaGroupEvent[]): Promise<boolean> {
                 // His own removal (remove_self, GEP-213), or an authoritative
                 // roster without him: remember it so the next add greets again
                 // and nothing scheduled is posted there.
+                groupHistory.dropGreeting(chatId);
                 if (existing) await m.setBotPresent(chatId, false);
                 // No row to mark, but there may be pointers to its files (GEP-297).
                 else await m.forgetGroupFiles(chatId).catch(e => console.error(`forgetGroupFiles ${chatId} failed:`, e?.message || e));
@@ -815,7 +859,8 @@ async function handleGroupEvents(groups: WaGroupEvent[]): Promise<boolean> {
         if (!shouldGreet && group.change) console.log(`Group event for ${chatId}: ${group.change.action}${group.change.participants.length ? " " + group.change.participants.length + " member(s)" : ""} — no greeting.`);
 
         if (shouldGreet) {
-            console.log(`Greeting group ${chatId} ("${resolvedName}").`);
+            // Already waiting to: the add can be announced more than once.
+            if (groupHistory.isWaiting(chatId)) return true;
             const members = u.stripBot(participantIds);
             const language = u.inferLanguage(members);
 
@@ -830,14 +875,13 @@ async function handleGroupEvents(groups: WaGroupEvent[]): Promise<boolean> {
                 ).catch(() => {});   // never let a notification break the greeting
             }
 
-            const reply = await oai.generateGroupGreeting(resolvedName, language, u.groupZone({ participants: participantIds, location: existing?.location }).timezone);
-            // Empty when the model wrote nothing but a credit (GEP-296).
-            if (reply.answer) {
-                await sayAndRemember(chatId, reply.answer);
-                await m.markGroupReplied(chatId, reply.answer);
-            }
             await m.setBotPresent(chatId, true);
-            await m.logInteraction({ chatId, groupName: resolvedName, isGroup: true, author: "", incoming: "(added to group)", action: "greeting", reply: reply.answer });
+            // Not at once: whoever added him may be sending the group's recent
+            // messages, and he reads those first. Not awaited either: the
+            // gateway sends one delivery at a time, and the history is the next.
+            const addedAt = Date.now(), timezone = u.groupZone({ participants: participantIds, location: existing?.location }).timezone;
+            console.log(`Added to ${chatId} ("${resolvedName}"): greeting in ${groupHistory.greetingWaitMs() / 1000}s, or once its history is read.`);
+            groupHistory.holdGreeting(chatId, learned => usage.inChat(chatId, () => greetGroup(chatId, resolvedName, language, timezone, addedAt, learned)));
             return true;
         }
         // Routine membership/name change — roster already refreshed above.
@@ -1362,6 +1406,8 @@ async function handleWebhook(req: express.Request, res: express.Response) {
     }
 
     const events = wa.parseWebhook(req.body);
+
+    for (const ev of events.history || []) await takeHistory(ev);
 
     if (await handleGroupEvents(events.groups)) {
         res.status(200).json({ status: 'success' });

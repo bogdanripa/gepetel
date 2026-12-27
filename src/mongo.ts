@@ -2216,6 +2216,22 @@ async function archiveMessage(chatId: string, messageId: string, from: string, t
     }
 }
 
+// Messages from before he was in the group, shared by a member (groupHistory.ts),
+// under their own dates. Insert only: a history is one member's copy, and must
+// never rewrite a message he saw himself. Returns the ids that were not here
+// yet. Older than the archive keeps: not stored, and returned as new.
+async function archiveShared(chatId: string, lines: { id: string; from: string; text: string; at: Date }[]): Promise<Set<string>> {
+    const oldest = Date.now() - 30 * 86_400_000;
+    const fits = lines.filter(l => l.at.getTime() > oldest);
+    const fresh = new Set(lines.filter(l => l.at.getTime() <= oldest).map(l => l.id));
+    if (!fits.length) return fresh;
+    const r = await MessageArchive.bulkWrite(fits.map(l => ({
+        updateOne: { filter: { messageId: l.id }, update: { $setOnInsert: { chatId, from: l.from, ...u.archivedText(l.text), createdAt: l.at } }, upsert: true },
+    })), { ordered: false });
+    for (const i of Object.keys(r.upsertedIds || {})) fresh.add(fits[Number(i)].id);
+    return fresh;
+}
+
 // Record something Gepetel sent, whatever the send path. A provider that took
 // the message without handing back its id still gets it remembered, under a
 // local id: what he said must be in his window either way, and only a reply
@@ -4106,6 +4122,7 @@ export default {
     claimInjectionAlert,
     claimDmMessage,
     archiveMessage,
+    archiveShared,
     archiveSent,
     getArchivedMessage,
     getRecentMessages,

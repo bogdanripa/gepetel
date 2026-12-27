@@ -314,6 +314,27 @@ function parseWebhook(body: any): WaEvents {
                     }
                     break;
                 }
+                case "history": {
+                    // What a member shared of the group's past (groupHistory.ts).
+                    const nameByWaId = new Map<string, string>();
+                    for (const c of value.contacts || []) if (c?.wa_id) nameByWaId.set(u.phoneDigits(c.wa_id), c?.profile?.name || "");
+                    for (const h of value.history || []) {
+                        for (const t of h?.threads || []) {
+                            if (!u.isGroupChatId(String(t?.id || ""))) continue;
+                            events.history = [...(events.history || []), {
+                                chatId: String(t.id),
+                                last: Number(h?.metadata?.progress ?? 100) >= 100,
+                                messages: (t.messages || []).map((msg: any) => ({
+                                    id: String(msg?.id || ""), from: String(msg?.from || ""),
+                                    fromName: nameByWaId.get(u.phoneDigits(msg?.from)) || "",
+                                    text: pastText(msg),
+                                    at: new Date((Number(msg?.timestamp) || Date.now() / 1000) * 1000),
+                                })),
+                            }];
+                        }
+                    }
+                    break;
+                }
                 case "contacts": {
                     for (const c of value.contacts || []) {
                         if (c?.wa_id) events.contacts.push({ id: c.wa_id, name: c?.profile?.name || c?.name || "" });
@@ -408,6 +429,19 @@ function normalizeMessage(msg: any, nameByWaId: Map<string, string>): WaIncoming
         };
     }
     return out;
+}
+
+/** A message from a shared history, in the words the archive uses for one that
+ *  came while he was asleep: media has a caption and nothing to open. */
+export function pastText(msg: any): string {
+    const withCaption = (caption: unknown, what: string) => caption ? `${caption}\n${what}` : what;
+    const text = msg?.type === "text" ? String(msg.text?.body || "")
+        : msg?.type === "image" ? withCaption(msg.image?.caption, "a photo")
+        : msg?.type === "video" ? withCaption(msg.video?.caption, "a GIF")
+        : msg?.type === "audio" ? "a voice message"
+        : msg?.type === "document" ? `${u.unreadMark(msg.document?.filename || "un fișier")}${msg.document?.caption ? ` ${msg.document.caption}` : ""}`
+        : msg?.type === "contacts" && msg.contacts?.length ? contactCardText(msg.contacts) : "";
+    return text && msg.context?.forwarded ? u.markForwarded(text, !!msg.context.frequently_forwarded) : text;
 }
 
 /** Shared contact cards (Meta's `contacts` message) as one line each. */

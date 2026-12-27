@@ -559,9 +559,29 @@ Even when Gepetel decides to reply, the group-reply model may still return `"no 
   the members concerned) and `util.shouldGreetGroup` decides. The 12-hour
   fallback survives only for an `upsert` (a group newly visible again, i.e. a
   re-add whose removal was missed) or for a backend that reports no change.
+- Not sent at once: he waits 20 seconds (`GREETING_WAIT_MS`), because whoever adds
+  him can send along the group's recent messages. If they come, he reads them,
+  greets as soon as he has, and says he has read them. If somebody calls him
+  during the wait, he answers and skips the hello. See "A group's past" below.
 - One short sentence (two at most), friendly and slightly ironic.
 - May nod lightly to the group name if it hints at a topic.
 - Hard rules: no offers, no capability hints, no participant count, no instructions on how to summon Gepetel.
+
+### A group's past (`groupHistory.ts`)
+
+WhatsApp lets a member share a group's recent messages with someone just added,
+at the add or later. wa-gateway decrypts them and delivers a `history` change, in
+parts, never as live messages: nothing in them is answered. Two things are kept,
+whenever they arrive (after the greeting they are read silently):
+
+- every message goes into the archive under its own date (`mongo.archiveShared`,
+  insert only, 30 days as usual). No model, and replies and `search_memory` see
+  them right away;
+- one `gpt-5.6-luna` call (`memory.learnFromHistory`) reads the newest ~40,000
+  characters and keeps at most 8 notes, plus the group's card if it has none. So
+  the cost is the same for a hundred messages or ten thousand.
+
+Whapi has no such event: there he just waits and greets.
 
 ---
 

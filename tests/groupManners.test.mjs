@@ -173,7 +173,7 @@ test("the group prompt lets him say nothing, which it never used to mention", ()
 });
 
 test("the greeting says what he is, and leaves a group's own dark joke alone", () => {
-  const p = prompts.loadPrompt("group-greeting", { groupname: "x", language: "Hebrew" });
+  const p = prompts.loadPrompt("group-greeting", { groupname: "x", language: "Hebrew", history: "" });
   assert.match(p, /an AI assistant/);
   assert.match(p, /war, alarms, illness/);
   assert.match(p, /No emoji/);
