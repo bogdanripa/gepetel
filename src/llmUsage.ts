@@ -57,7 +57,7 @@ export const PRICES: Record<string, Rates> = {
     // By the minute, and this is the rate while someone is talking; a minute
     // on standby is 0.02. We are not told the split, so a Live call is priced
     // as if all of it were active: never under what the bill will say.
-    "gpt-live-1": { minutes: 0.05 },
+    "gpt-live-1": { minutes: 0.05 },   // not asked for since GEP-356; kept for the rows it left
     "gpt-live-1.1": { minutes: 0.05 },
     "gpt-live-1.2": { minutes: 0.05 },   // audio only; 0.07 with video, which we don't send
 };
