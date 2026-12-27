@@ -37,6 +37,8 @@ locally — see `.env.example`):
 - `WA_GATEWAY_URL` / `WA_GATEWAY_TOKEN` / `WA_GATEWAY_PHONE_NUMBER_ID` — wa-gateway
   base URL and the number's token from its console
 - `OPENAI_API_KEY` — OpenAI API key
+- `OPENAI_TEST_API_KEY` — optional: used by replays and one-off scripts instead of the key above, never by
+  real chats and calls. Either way they share a $2-a-day budget (`src/agentBudget.ts`; rules in `CLAUDE.md`, *Costs*)
 - `GEPETEL_DATABASE_URL` — MongoDB Atlas connection string
 - `ASKED_ONLY_HOURS` — optional, default 24: how long "only when asked" mode lasts in a group
   after he commits to it (the `only_reply_when_asked` tool). While it is on, the reply

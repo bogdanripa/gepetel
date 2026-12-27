@@ -164,12 +164,14 @@ test("repeating the whole file, or too many live runs, needs --i-know-it-costs",
   assert.equal(costGuard({ only: "", cases: 80, runs: 3, confirmed: true }), null, "the flag lets it through");
 });
 
-test("all replays together share one daily budget", async () => {
-  const { budgetGuard, DAILY_RUNS } = await import("../dist/replay.js");
-  assert.equal(budgetGuard({ usedToday: 0, planned: 80, confirmed: false }), null);
-  assert.equal(budgetGuard({ usedToday: DAILY_RUNS - 10, planned: 10, confirmed: false }), null, "up to the ceiling exactly");
-  assert.match(budgetGuard({ usedToday: DAILY_RUNS - 10, planned: 11, confirmed: false }), /last 24 hours/);
-  assert.equal(budgetGuard({ usedToday: DAILY_RUNS, planned: 50, confirmed: true }), null, "the owner's flag lets it through");
+test("a replay's plan names every model it calls, and what it should cost", async () => {
+  const { modelsOf, estimateUsd } = await import("../dist/replay.js");
+  const kit = { group: [], dm: [], dmGroups: [] };
+  assert.deepEqual(modelsOf([{ kind: "group" }, { kind: "dm" }, { kind: "gate" }], ""), ["gpt-5.6-sol", "gpt-5.6-luna"]);
+  assert.deepEqual(modelsOf([{ kind: "group" }, { kind: "gate" }], "gpt-9"), ["gpt-9", "gpt-5.6-luna"], "--model is for replies; the checks stay");
+  for (const c of cases) assert.ok(estimateUsd(c, kit, "") > 0, c.name);
+  const group = cases.find(c => c.kind === "group" && !c.web);
+  assert.ok(estimateUsd(group, kit, "") > estimateUsd(group, kit, "gpt-5.6-luna"), "a dearer model is a dearer plan");
 });
 
 test("the pushback cases are the four --only pushback runs, each with a post and a yes or no (GEP-309)", () => {

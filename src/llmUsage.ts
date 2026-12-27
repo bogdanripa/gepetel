@@ -68,6 +68,9 @@ function ratesFor(model: string): Rates | null {
     return PRICES[name] || PRICES[name.replace(/-\d{4}-\d{2}-\d{2}$/, "")] || null;
 }
 
+/** Is there a price for this model? */
+export const priced = (model: string) => ratesFor(model) !== null;
+
 /** What these items cost in dollars, or null when there is something in them we have no price for. */
 export function usdOf(model: string, items: Items, tier = ""): number | null {
     const rates = ratesFor(model);
@@ -161,7 +164,9 @@ export function realtimeItems(usage: any): Items {
 // What a call was for, and whose it was
 // ---------------------------------------------------------------------------
 
-type Scope = { chatId?: string; site?: string; source?: string };
+/** What an agent's run puts in front of every call (agentBudget.ts). `key`: its own OpenAI key, "" when it has none. */
+export type Gate = { key: string; around: <T>(model: string, call: () => Promise<T>) => Promise<T> };
+type Scope = { chatId?: string; site?: string; source?: string; gate?: Gate };
 const scope = new AsyncLocalStorage<Scope>();
 
 /** Run fn with every call it makes, and everything it starts, counted on this chat. */
@@ -172,7 +177,17 @@ export function inChat<T>(chatId: string, fn: () => T): T {
 export function at<T>(site: string, fn: () => T): T {
     return scope.run({ ...scope.getStore(), site }, fn);
 }
-/** Run fn with its calls marked as coming from somewhere other than the relay ("replay"). */
+/** Run fn with every metered call it makes going through this gate, whichever client makes it. */
+export function gated<T>(gate: Gate, fn: () => T): T {
+    return scope.run({ ...scope.getStore(), gate }, fn);
+}
+/** Request options under a gate: no retries, and the agents' own key when there is one. The production
+ *  project is left out with it, because a key and a project that don't match are refused. */
+const gatedOptions = (gate: Gate, options: any = {}) => ({
+    ...options, maxRetries: 0,
+    ...(gate.key ? { headers: { ...options?.headers, Authorization: `Bearer ${gate.key}`, "OpenAI-Project": null } } : {}),
+});
+/** Run fn with its calls marked as coming from somewhere other than the relay ("replay", "script"). */
 export function from<T>(source: string, fn: () => T): T {
     return scope.run({ ...scope.getStore(), source }, fn);
 }
@@ -232,7 +247,7 @@ const callSchema = new mongoose.Schema({
     model: { type: String, default: "" },
     site: { type: String, default: "" },           // what it was for: "oai:generateReply"
     chatId: { type: String, default: "" },         // whose turn it was; "" for the relay's own work
-    source: { type: String, default: "relay" },    // relay | replay
+    source: { type: String, default: "relay" },    // relay | replay | script
     ok: { type: Boolean, default: true },
     error: { type: String, default: "" },
     items: { type: Object, default: {} },          // what was billed, by kind (ITEMS)
@@ -336,7 +351,7 @@ export function recordMinutes(model: string, seconds: number, f: Facts = {}): vo
 
 /** fn, counted: `items` reads what it returned. The site is read before the call, not after. */
 function counted(api: string, modelOf: (req: any) => string, items: (res: any, model: string) => Items, raw: (...a: any[]) => any) {
-    return (req: any, ...rest: any[]) => {
+    const send = (req: any, ...rest: any[]) => {
         const where = here(), started = Date.now(), model = modelOf(req);
         if (req?.stream) {
             // Not counted here, but one refused before it starts still names its model.
@@ -362,6 +377,13 @@ function counted(api: string, modelOf: (req: any) => string, items: (res: any, m
                 throw e;
             });
     };
+    return (req: any, ...rest: any[]) => {
+        const gate = scope.getStore()?.gate;
+        if (!gate) return send(req, ...rest);
+        // Named now: behind the gate's wait the stack no longer says.
+        const site = here().site || "";
+        return gate.around(modelOf(req), () => at(site, () => send(req, gatedOptions(gate, rest[0]), ...rest.slice(1))));
+    };
 }
 
 /**
@@ -373,7 +395,9 @@ export function meter<T extends { responses: { create: any } }>(client: T): T {
     const c: any = client;
     const model = (req: any) => String(req?.model || "?");
     // Failures and successes also feed the out-of-credits alert (GEP-271).
-    c.responses.create = counted("responses", model, responseItems, outage.watch(c.responses.create.bind(c.responses)));
+    // Not calls on the agents' own key: its balance is not the one real chats use.
+    const create = c.responses.create.bind(c.responses), watched = outage.watch(create);
+    c.responses.create = counted("responses", model, responseItems, (...a: any[]) => (scope.getStore()?.gate?.key ? create : watched)(...a));
     if (c.images?.generate) c.images.generate = counted("image", model, imageItems, c.images.generate.bind(c.images));
     if (c.images?.edit) c.images.edit = counted("image", model, imageItems, c.images.edit.bind(c.images));
     if (c.audio?.transcriptions?.create) c.audio.transcriptions.create = counted("transcription", model, (res, name) => transcriptionItems(res, byMinute(name)), c.audio.transcriptions.create.bind(c.audio.transcriptions));
@@ -381,6 +405,6 @@ export function meter<T extends { responses: { create: any } }>(client: T): T {
 }
 
 export default {
-    meter, record, failed, recordRealtime, recordTranscription, recordMinutes, byMinute, write, flush, callOf, usdOf, spent, here, siteFrom, inChat, at, from,
+    meter, record, failed, recordRealtime, recordTranscription, recordMinutes, byMinute, write, flush, callOf, usdOf, priced, spent, here, siteFrom, inChat, at, from, gated,
     responseItems, imageItems, transcriptionItems, realtimeItems, PRICES, PRICED_ON, LONG_CONTEXT, SEARCH_USD, ITEMS, LlmUsage, LlmCall,
 };
