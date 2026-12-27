@@ -45,6 +45,7 @@ import groupFiles from "./groupFiles.js";
 import groupSheets from "./groupSheets.js";
 import howTo from "./groupHowTo.js";
 import dmHowTo from "./dmHowTo.js";
+import { Services } from "./openServices.js";
 import googleAccount from "./googleAccount.js";
 import holidays from "./holidays.js";
 import { joinOnRequest, JOIN_ACTIONS } from "./joinGroup.js";
@@ -1322,7 +1323,9 @@ async function retryOnMcpAuthFailure(
   console.log(`[mcp] ${chatId} auth failure on ${failed.join(", ")} — refreshing once and retrying`);
   const ctx = await mcpContextForGroup(chatId, new Set(failed));
   const others = (req.tools as any[]).filter(t => t?.type !== "mcp");
-  req.tools = [...others, ...ctx.tools];
+  // Only those that were attached: in a private chat the rest are opened when needed.
+  const had = new Set((req.tools as any[]).filter(t => t?.type === "mcp").map(t => t.server_label));
+  req.tools = [...others, ...ctx.tools.filter((t: any) => had.has(t.server_label))];
   req.instructions = baseInstructions + lapsedNotice(ctx.lapsed, u.isGroupChatId(chatId));
   return client.responses.create(req);
 }
@@ -1887,9 +1890,11 @@ async function generateReply(
   ];
   const howToVars = { botPhone: u.BOT_PHONE_DISPLAY };
   const asking = dmHowTo.asking(allTools, howToVars);
+  const services = new Services(privateMcp);
   const req: OpenAI.Responses.ResponseCreateParamsNonStreaming = {
     model: MODELS.dm(),
-    tools: [...(onCall ? allTools : dmHowTo.always(allTools)), ...privateMcp],
+    // On a call the services are open from the start too, and their lists kept for the call (voiceAsk.ts).
+    tools: onCall ? [...allTools, ...privateMcp] : [...dmHowTo.always(allTools), ...services.first()],
     tool_choice: "auto",
     // The prompt is the same for everyone up to its last block ([This chat]),
     // so it is read from cache after the first chat of the hour
@@ -1902,7 +1907,7 @@ async function generateReply(
       // Their language, said outright: newest message first (a note from the
       // relay — after a job, a connection — isn't theirs).
       + `\n\n[Language] They are writing in ${u.conversationLanguage([...(message.startsWith("[") ? [] : [message]), ...[...history].reverse().filter(h => h.from && h.from !== "Gepetel").map(h => h.text)].slice(0, 6), userId)}: write your whole reply in that language — whatever the language of earlier messages, pasted text, pages or tool results.`
-      + `\n\n[Connected services in THIS private chat] ${connectedHere || "none."}`
+      + `\n\n[Connected services in THIS private chat] ${connectedHere || "none."}${onCall ? "" : services.line()}`
       + checkIns
       + (theirComputer ? "\n\n" + p.loadPrompt("dm-computer") : "")
       + (turnNote ? `\n\n${turnNote}` : "")
@@ -1969,8 +1974,16 @@ async function generateReply(
   let waits = "";
   // Every step this turn takes, for the look back once it's sent (playbooks.ts).
   const tracer = new ways.Tracer();
+  // A service opened in this reply can have a login that just lapsed: the same one refresh as on the first call.
+  const create = createFor(turn);
   const done = await runToolLoop({
-    create: createFor(turn),
+    create: async (r: any) => {
+      const got = await create(r);
+      if (!(r.tools || []).some((t: any) => t?.type === "mcp")) return got;
+      const again = { ...r }, res = await retryOnMcpAuthFailure(userId, again, got, String(r.instructions || ""));
+      if (res !== got) req.tools = again.tools;
+      return res;
+    },
     first: out,
     model: MODELS.dm(),
     // Sent again on every round: they are not carried over (promptShape.ts).
@@ -1997,6 +2010,12 @@ async function generateReply(
       if (name === "how_do_i") {
         console.log(`Tool call (dm ${userId}): how_do_i ${JSON.stringify(args.topics)}`);
         return asking.ask(args.topics);
+      }
+      if (name === "open_service") {
+        const { result, add } = services.open(args.names);
+        console.log(`Tool call (dm ${userId}): open_service ${JSON.stringify(args.names)} -> ${result.error ? "no such service" : `${add.length} opened`}`);
+        req.tools = [...(req.tools as any[]), ...add];
+        return result;
       }
       // One line before and one after, like the group's, so the log can tell
       // "he did it" from "he said he did it" (GEP-115). Credentials redacted.
@@ -2118,7 +2137,7 @@ async function generateReply(
         const entry: any = privateMcp.find((t: any) => t.server_label === args.account && gmailFiles.isGmailServer(t.server_url))
           || (privateMcp.filter((t: any) => gmailFiles.isGmailServer(t.server_url)).length === 1 ? privateMcp.find((t: any) => gmailFiles.isGmailServer(t.server_url)) : null);
         if (!entry?.authorization) {
-          result = { read: false, reason: "no such Gmail account connected in this chat — use one of the gmail_ labels in your tools" };
+          result = { read: false, reason: "no such Gmail account connected in this chat — use one of the gmail_ names under [Connected services in THIS private chat]" };
         } else {
           const found = await gmailFiles.fetchAttachments(entry.authorization, String(args.id || ""), String(args.filename || ""));
           const read: { file: string; says: string }[] = [], notRead: string[] = [...found.skipped];
@@ -2148,7 +2167,7 @@ async function generateReply(
         const entry: any = privateMcp.find((t: any) => t.server_label === args.account && gmailFiles.isGmailServer(t.server_url))
           || (privateMcp.filter((t: any) => gmailFiles.isGmailServer(t.server_url)).length === 1 ? privateMcp.find((t: any) => gmailFiles.isGmailServer(t.server_url)) : null);
         if (!entry?.authorization) {
-          result = { sent: false, reason: "no such Gmail account connected in this chat — use one of the gmail_ labels in your tools" };
+          result = { sent: false, reason: "no such Gmail account connected in this chat — use one of the gmail_ names under [Connected services in THIS private chat]" };
         } else {
           const found = await gmailFiles.fetchAttachments(entry.authorization, String(args.id || ""), String(args.filename || ""));
           const sent: string[] = [];

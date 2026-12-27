@@ -141,9 +141,9 @@ export const STALL_NOTE = "[note from the system — the person did not write th
 export const CLAIM_NOTE = "[note from the system — the person did not write this and cannot see it] Your draft has NOT been sent; they never saw it. It says you have done something — set, changed, corrected, cancelled, added, sent or saved it — but you called no tool in this turn, so nothing of the kind has happened. Do it now with your tools, then say what the tool actually returned. If you cannot, say plainly that it is not done yet and why. The one exception: if those words are inside a text you wrote FOR them to send to someone else, it is their sentence, not your claim — send your draft again exactly as it was. Write the message for THEM, in their language. Do not reply to this note, do not apologise for it, and do not mention a draft or a note.";
 
 // Did this response do anything — a function, a hosted connector, a search?
-// Asking how a thing is done (groupHowTo.ts) is not doing it.
+// Asking how a thing is done (groupHowTo.ts), or opening a service (openServices.ts), is not doing it.
 function didWork(out: any): boolean {
-    return (out?.output || []).some((i: any) => i?.name !== "how_do_i" && ["function_call", "mcp_call", "web_search_call", "computer_call"].includes(i?.type));
+    return (out?.output || []).some((i: any) => !["how_do_i", "open_service"].includes(i?.name) && ["function_call", "mcp_call", "web_search_call", "computer_call"].includes(i?.type));
 }
 
 /**

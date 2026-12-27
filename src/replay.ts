@@ -40,6 +40,7 @@ import type { GroupZone } from "./util.js";
 import MODELS from "./models.js";
 import howTo from "./groupHowTo.js";
 import dmHowTo from "./dmHowTo.js";
+import { Services } from "./openServices.js";
 import { shaped } from "./promptShape.js";
 import voiceAsk from "./voiceAsk.js";
 import { askNote } from "./voice.js";
@@ -167,6 +168,11 @@ function asked(c: Case): string {
 /** The names a case shows: a stand-in replaces the tool it is named after. */
 const merged = (tools: any[], standIns: any[]) => [...tools.filter(t => !standIns.some(s => s.name === t.name)), ...standIns];
 
+/** The case's connected services ("… as gmail_ana_example_com"), opened as in production. */
+const servicesOf = (c: Case) => new Services(c.onCall ? [] : [...String(c.person?.connected || "").matchAll(/([^;]*?) as (\w+)/g)].map(m => ({ server_label: m[2], server_description: m[1].trim() })));
+/** A stand-in that is a connected mailbox's tool: there once the mailbox is open. */
+const ofMail = (t: any) => /^gmail_/.test(String(t?.name || ""));
+
 export function dmInstructions(c: Case, all: any[]): string {
     const who = c.person || {};
     const number = who.number || "40700000001";
@@ -178,7 +184,7 @@ export function dmInstructions(c: Case, all: any[]): string {
     return p.loadPrompt("dm", { author: who.name || "Ana", groups, howto: dmHowTo.block(all, { botPhone: u.BOT_PHONE_DISPLAY }, !!c.onCall) })
         + `\n\n[Context] Right now it is ${u.currentTimeString(who.timezone || "Europe/Bucharest", who.now ? new Date(who.now) : new Date())}. Use this for any date/time reasoning.`
         + `\n\n[Language] They are writing in ${language}: write your whole reply in that language — whatever the language of earlier messages, pasted text, pages or tool results.`
-        + `\n\n[Connected services in THIS private chat] ${who.connected || "none."}`
+        + `\n\n[Connected services in THIS private chat] ${who.connected || "none."}${servicesOf(c).line()}`
         + (who.computer ? "\n\n" + p.loadPrompt("dm-computer") : "")
         + (c.onCall ? voiceAsk.ON_A_CALL : "")
         + (c.note ? `\n\n${c.note}` : "")
@@ -248,6 +254,8 @@ async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Prom
     const asking = !group ? dmHowTo.asking(all, { botPhone: u.BOT_PHONE_DISPLAY }) : new howTo.HowTo(all, { pollvotes: "- You CANNOT see poll votes: no gateway sends them here.", businesscalls: outbound.groupCallsLine(c.group?.businessCalls !== "off") });
     // On a call nothing is asked for: everything is there from the start (dmHowTo.block).
     if (group || !c.onCall) tools = group ? howTo.always(all) : dmHowTo.always(all);
+    const services = servicesOf(c), closed = group || !services.line() ? [] : tools.filter(ofMail);
+    if (closed.length) tools = [...tools.filter(t => !ofMail(t)), ...services.first()];
     // How much it thinks: --effort, or what production uses.
     const effort = arg("effort") || (group ? MODELS.groupEffort() : "");
     const thinking = effort ? { reasoning: { effort } } : {};
@@ -267,7 +275,9 @@ async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Prom
         if (!asked.length) break;
         const results = await Promise.all(asked.map(async (i: any) => {
             const a = u.parseToolArgs(i.arguments);
-            const result = i.name === "how_do_i" ? asking.ask(a.topics) : await toolResult(c, String(i.name), a);
+            const opening = i.name === "open_service" ? services.open(a.names) : null;
+            if (opening?.add.some(t => /^gmail/.test(t.server_label))) tools = [...tools, ...closed];
+            const result = opening ? opening.result : i.name === "how_do_i" ? asking.ask(a.topics) : await toolResult(c, String(i.name), a);
             fromTools.push(...u.urlsIn(result));
             return { type: "function_call_output" as const, call_id: i.call_id, output: JSON.stringify(result) };
         }));
