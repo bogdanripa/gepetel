@@ -85,6 +85,10 @@ test("the store: every read and write is one group's, behind the wall too", { sk
   assert.deepEqual(await S.store.list(B), []);
   await S.store.set(B, "ida", { title: "furat" });
   await S.store.remove(B, "ida");
+  await S.hold(A, true); await S.hold(A, true);
+  assert.deepEqual([await wall.inGroup(A, () => S.store.held(A)), await S.store.held(B)], [true, false]);
+  await S.hold(A, false);
+  assert.equal(await S.store.held(A), false);
   assert.equal((await wall.inGroup(A, () => S.store.list(A)))[0].title, "Lista A");
   await assert.rejects(wall.inGroup(B, () => S.store.list(A)));
   await clean();

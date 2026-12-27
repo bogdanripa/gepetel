@@ -470,6 +470,8 @@ view it; `edit` lets anyone with the link change it, `nobody` closes the link; i
 searchable. Rows can be added blind, but changing, deleting or rewriting needs contents
 read in the same turn and unchanged since, so what people typed isn't lost. Everything
 goes in as text or numbers, never a formula, and bank, card and ID numbers are refused.
+`node dist/sheetReview.js hold <group id>` keeps sheets out of one group's chat while the
+owner reviews one made with `… run`; `… release` hands it over.
 
 **A group's files can be posted again** (`src/groupFiles.ts`, GEP-297). For every
 document posted in a group, awake or asleep, a pointer is stored in `groupfiles`:

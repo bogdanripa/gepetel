@@ -9,7 +9,9 @@ const A = "120363000000000001@g.us", B = "120363000000000002@g.us";
 const LIST = { title: "Revelion: ce aducem", columns: ["Categorie", "Ce", "Cine"], rows: [["Mâncare", "zacuscă", "Ana"], ["Băutură", "țuică", "Dan"]] };
 function world() {
   const g = fakeGoogle(), rows = [];
+  const held = new Set();
   const store = {
+    held: async c => held.has(c),
     list: async c => rows.filter(r => r.chat === c).map(({ chat, at, ...r }) => ({ ...r })),
     madeSince: async (c, since) => rows.filter(r => r.chat === c && r.at > since).length,
     add: async (c, s) => { rows.unshift({ chat: c, at: new Date(), ...s }); },
@@ -18,7 +20,7 @@ function world() {
   };
   const d = { store, google: S.googleWith(g.fetch, async fresh => fresh ? "at-fresh" : "at-1", async () => "bot@example.com") };
   let state = S.newState();
-  return { g, rows, d, turn: () => { state = S.newState(); }, run: (chat, name, args) => S.run(chat, name, args, state, d), file: () => Object.values(g.files)[0] };
+  return { g, rows, d, held, turn: () => { state = S.newState(); }, run: (chat, name, args) => S.run(chat, name, args, state, d), file: () => Object.values(g.files)[0] };
 }
 
 test("a new sheet holds the list, is view-only for anyone with the link, and is not searchable", async () => {
@@ -89,6 +91,22 @@ test("rows are added without reading first; what is there changes only over what
   assert.equal((await w.run(A, "update_sheet", { replace_all: { columns: ["x"], rows: [] } })).updated, false);
   assert.equal((await w.run(A, "update_sheet", { replace_all: { columns: ["Cine", "Ce"], rows: [["Dan", 3]] }, new_title: "Lista" })).updated, true);
   assert.deepEqual([f.rows, f.title, w.rows[0].title], [[["Cine", "Ce"], ["Dan", "3"]], "Lista", "Lista"]);
+});
+
+test("held for review: the chat can't make, read, change or link anything; the owner can, and it is all there once released", async () => {
+  const w = world(); w.held.add(A);
+  const made = await S.run(A, "create_sheet", LIST, S.newState(), { ...w.d, review: true });
+  assert.equal(made.created, true);
+  w.g.calls.length = 0;
+  for (const [n, a] of [["create_sheet", { ...LIST, title: "alt" }], ["read_sheet", {}], ["update_sheet", { add_rows: [["x"]] }], ["share_sheet", { access: "edit" }]]) {
+    const r = await w.run(A, n, a);
+    assert.ok(r.error && !/http|SHEETID|Revelion/.test(JSON.stringify(r)), n);
+  }
+  assert.equal(w.g.calls.length, 0);
+  assert.ok(!/http|Revelion/.test(await S.block(A, w.d.store)));
+  assert.equal((await w.run(B, "create_sheet", LIST)).created, true, "other groups go on");
+  w.held.clear();
+  assert.ok((await S.block(A, w.d.store)).includes(made.link));
 });
 
 test("a new column, and a new layout: the same sheet and link, everything kept, the header bold", async () => {

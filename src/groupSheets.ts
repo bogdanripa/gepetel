@@ -41,7 +41,17 @@ const schema = new mongoose.Schema({
 });
 const GroupSheet: mongoose.Model<any> = (mongoose.models.GroupSheet as any) || mongoose.model("GroupSheet", schema);
 
+// A group whose sheet the owner is still looking at (sheetReview.ts): until it
+// is released, nothing about sheets can be made, changed or linked from its chat.
+const holdSchema = new mongoose.Schema({ chat_id: { type: String, required: true, unique: true }, at: { type: Date, default: Date.now } });
+const SheetHold: mongoose.Model<any> = (mongoose.models.SheetHold as any) || mongoose.model("SheetHold", holdSchema);
+export async function hold(chat_id: string, on: boolean): Promise<void> {
+    if (on) await SheetHold.updateOne({ chat_id }, { $setOnInsert: { at: new Date() } }, { upsert: true });
+    else await SheetHold.deleteOne({ chat_id });
+}
+
 export type Store = {
+    held(chatId: string): Promise<boolean>;
     list(chatId: string): Promise<SheetRow[]>;
     madeSince(chatId: string, since: Date): Promise<number>;
     add(chatId: string, s: SheetRow): Promise<void>;
@@ -49,6 +59,7 @@ export type Store = {
     remove(chatId: string, sheetId: string): Promise<void>;
 };
 export const store: Store = {
+    held: async chat_id => !!(await SheetHold.findOne({ chat_id }).lean()),
     async list(chat_id) {
         if (!u.isGroupChatId(chat_id)) return [];
         const rows: any[] = await GroupSheet.find({ chat_id }).sort({ updated_at: -1 }).lean();
@@ -156,8 +167,9 @@ const titleOf = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim().slic
 /** What one turn carries: the sheets it has read, as they were. */
 export type State = { read: Map<string, string> };
 export const newState = (): State => ({ read: new Map() });
-export type Deps = { store: Store; google: Google; log?: (line: string) => void };
-const live: Deps = { store, google, log: l => console.log(l) };
+/** review: the owner's own hand, which the hold doesn't stop. Never set for a chat's turn. */
+export type Deps = { store: Store; google: Google; log?: (line: string) => void; review?: boolean };
+export const live: Deps = { store, google, log: l => console.log(l) };
 
 const accessWords: Record<Access, string> = { view: "anyone with the link can view it, only you can change it", edit: "anyone with the link can view AND edit it, no login needed", nobody: "closed: the link opens for nobody" };
 const describe = (s: SheetRow) => ({ sheet: s.title, link: linkOf(s), access: accessWords[s.access] });
@@ -284,6 +296,7 @@ export async function run(chatId: string, name: string, args: any, state: State,
     if (!u.isGroupChatId(chatId)) return { error: "sheets are for groups only" };
     const a = args || {};
     try {
+        if (!d.review && await d.store.held(chatId)) return { error: HELD };
         if (name === "create_sheet") return await create(chatId, a, d);
         if (name === "read_sheet") return await read(chatId, a, state, d);
         if (name === "update_sheet") return await update(chatId, a, state, d);
@@ -296,8 +309,11 @@ export async function run(chatId: string, name: string, args: any, state: State,
     }
 }
 
+const HELD = "A sheet for this group is being put together and will be posted here when it's ready. Nothing was made or changed now. If they asked for one, say in one line that it's on its way, with no link and no time promised; give the list in the chat if they need it now. Don't use start_mcp_setup for it.";
+
 /** This group's sheets, for the end of its prompt. "" when there are none. */
 export async function block(chatId: string, s: Store = store): Promise<string> {
+    if (await s.held(chatId)) return `\n\n[This group's sheets]\n${HELD}`;
     const mine = await s.list(chatId);
     if (!mine.length) return "";
     return `\n\n[This group's sheets]\n${mine.slice(0, LISTED).map(x => `- "${x.title}" — ${x.access === "nobody" ? "closed, no link to give" : linkOf(x)} — ${accessWords[x.access]}`).join("\n")}`;
