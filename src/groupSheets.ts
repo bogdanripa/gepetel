@@ -328,7 +328,7 @@ const fn = (name: string, description: string, properties: any, required: string
 export const TOOLS: any[] = [
     fn("create_sheet", "Make a Google Sheet for THIS group, in your own Google account, and get its link to post. For a list or table the group keeps coming back to: who brings what, who is coming, a shopping list, a plan, a roster, sign-ups. Put in it everything the chat already says, complete, in this one call. Anyone with the link can view it; with everyone_can_edit, anyone with the link can change it too. Check [This group's sheets] first: one about the same thing is updated, not made again.", {
         title: { type: "string", description: "Short, in the group's language: \"Revelion: ce aduce fiecare\"." },
-        columns: { type: "array", items: { type: "string" }, description: "The header row, in the group's language." },
+        columns: { type: "array", items: { type: "string" }, description: "The header row, in the group's language. Almost always with a \"who\" column (\"Cine\"): who brings it, took it on, asked for it or added the line." },
         rows: rowsSchema("The rows under it, one entry per row, cells in the order of the columns. Numbers as numbers. Grouped or sorted the way they asked."),
         everyone_can_edit: { type: "boolean", description: "True only when people are to fill it in or change it themselves (\"let everyone add theirs\", \"to sign up\", \"so we can edit it\"). Otherwise leave out: people look, you write." },
     }, ["title", "columns", "rows"]),

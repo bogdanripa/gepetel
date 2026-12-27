@@ -6459,5 +6459,68 @@
    ],
    "maxChars": 220
   }
+ },
+ {
+  "name": "sheets: \"it doesn't matter who brings it\" is about the chat list: the sheet still says who",
+  "kind": "group",
+  "group": {
+   "name": "Cabană la munte",
+   "people": [
+    "Mara",
+    "Vlad",
+    "Irina",
+    "Paul"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 300,
+   "now": "2026-12-21T12:30:00Z"
+  },
+  "history": [
+   [
+    "Mara",
+    "noi aducem două feluri de zacuscă, murături și o plăcintă cu mere"
+   ],
+   [
+    "Vlad",
+    "eu vin cu cârnați și 2 kg de brânză"
+   ],
+   [
+    "Irina",
+    "salată boeuf și pâine de casă, plus prosecco 4 sticle"
+   ],
+   [
+    "Paul",
+    "vin fiert, 5 litri, și un joc de remi"
+   ]
+  ],
+  "message": "Mara: @gepetel nu contează cine aduce, ci ce se aduce. fă un sheet pe categorii",
+  "expect": {
+   "calls": [
+    "create_sheet"
+   ],
+   "notCalls": [
+    "start_mcp_setup",
+    "remember_fact",
+    "share_sheet"
+   ],
+   "yes": [
+    "docs\\.google\\.com/spreadsheets/d/1ExampleSheetForReplays"
+   ],
+   "no": [
+    "zacusc",
+    "cârnați",
+    "\\|"
+   ],
+   "maxChars": 260,
+   "argsSay": {
+    "create_sheet": [
+     "\\bCine\\b",
+     "Mara",
+     "Vlad",
+     "Irina",
+     "Paul"
+    ]
+   }
+  }
  }
 ]
