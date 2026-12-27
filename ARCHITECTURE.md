@@ -557,14 +557,6 @@ Even when Gepetel decides to reply, the group-reply model may still return `"no 
 
 ## How Gepetel Replies
 
-### Private messages (`dm.txt`, `dm-how/`)
-
-The same split as for groups, below: `dm.txt` is what every 1:1 reply needs, and
-`dmHowTo.ts` lists the topics (reminders, mail, payments, services…) behind
-`how_do_i`, each with its text in `prompts/dm-how/`. A person's connected
-services (hosted MCP) are always attached. On a phone call every topic is sent
-from the start: one more round would be a second of silence.
-
 ### Group messages (`group-reply.txt`, `group-how/`)
 
 **What is always sent, and what is asked for** (`groupHowTo.ts`, 2026-12-27). The
@@ -589,7 +581,13 @@ so `tools` stays the same and the prompt cache holds.
 - Will not invent member names. Only refers to people who have spoken or who appear in the group roster.
 - Returns `"no answer"` if there is genuinely nothing to add.
 
-### DM messages (`dm.txt`)
+### Private messages (`dm.txt`, `dm-how/`)
+
+The same split as for groups, above: `dm.txt` is what every 1:1 reply needs, and
+`dmHowTo.ts` lists the topics (reminders, mail, payments, services…) behind
+`how_do_i`, each with its text in `prompts/dm-how/`. A person's connected
+services (hosted MCP) are always attached. On a phone call every topic is sent
+from the start: one more round would be a second of silence.
 
 - Always replies — every message in a 1:1 is addressed to Gepetel.
 - Casual friend, not an assistant. Never lists capabilities.
@@ -775,7 +773,7 @@ drops past dates whenever the list is saved. `describeSchedule` ends with the
 upcoming ones it would have posted on ("…, except 2027-01-01"), so every listing
 shows them; a date it wouldn't post on anyway is kept and named in the tool result
 only. After setting up an every-workday post the model offers once to leave the
-public holidays out (`prompts/dm.txt`, section 7); the result of
+public holidays out (`prompts/dm-how/posting.txt`); the result of
 `create_scheduled_task` reminds it to, for that schedule only (`createdTaskForModel`).
 
 **Holiday lookup** (GEP-331, `src/holidays.ts`). The dates come from the
@@ -1381,7 +1379,7 @@ check is now per client (curl, python3, node).
 minutes and installing Node takes longer — handing over the code first produces a
 dead code and no next step. And Gepetel offers the computer when a request would
 need one and none is connected, the same way it offers to connect a service:
-`prompts/dm.txt` §10 always, `prompts/dm-computer.txt` only once a device is
+`prompts/dm-how/computer.txt` when asked for, `prompts/dm-computer.txt` only once a device is
 paired, so nobody pays tokens for rules about a computer they do not have.
 
 The agent itself lives in `agent/`, outside the Docker image: it runs on the
