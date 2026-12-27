@@ -3660,8 +3660,9 @@ async function generateDailyLimitMessage(language: string, timezone: string = "U
  *  code and never by the model, which mixes up similar rows (sheet.ts), in a
  *  process of its own (sheetProcess.ts). */
 async function readDocument(data: Buffer, filename: string, kind: DocumentKind): Promise<DocumentRead | null> {
-    if (readable.hopeless(data, kind)) return null;
+    // Before the check: that one saves a paid call, and refuses a workbook that isn't under xl/ (GEP-344).
     if (kind === "xlsx") return readWorkbookApart(data);
+    if (readable.hopeless(data, kind)) return null;
     const response = await client.responses.create({
         model: "gpt-5.6-luna",
         input: [{
