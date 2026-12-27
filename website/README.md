@@ -71,8 +71,11 @@ once a day; a feature commit doesn't have to touch it.
 - **Users' words.** Describe a fix by what they saw ("Late reminders"), not by its
   cause. One or two short sentences, "it" for Gepetel, an example of what to say where
   that helps. Several commits about one thing are one entry.
-- **It is public.** No names of people or groups, no real conversation or incident that
-  could be recognised, no security details, no task numbers.
+- **It is public: never leak a conversation.** Commit messages often quote or retell
+  what a real person said. None of that goes in: no names, no quotes, no group, place,
+  date, amount, health, family or money detail, not even reworded. If an entry needs an
+  example, make up a different everyday situation, and check that it isn't the one in
+  the commit. No security details and no task numbers either.
 - Format: copy an existing `<li>`. The tag is `new`, `better` or `fixed`; the date is
   the commit's. Newest first; a new month gets its own `<h2 class="month">` and list.
 
