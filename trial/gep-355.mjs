@@ -98,5 +98,18 @@ const reader = async S => { for (const [l, t] of [["Romanian", RO], ["English", 
 const [mode, ...a] = process.argv.slice(2);
 if (mode === "tts") { for (const k of Object.keys(LINES)) await tts(k); console.log("tts ok", spent()); }
 if (mode === "read") await Promise.all(a.map(x => { const [m, v] = x.split(":"); return call({ model: m, voice: v, name: `read_${m}_${v}`, drive: reader, greet: false, maxS: 60 }).catch(e => console.log(x, clean(e.message))); }));
-if (mode === "dialog") { const runs = a[0].split(",").map(Number); for (const r of runs) await Promise.all(a.slice(1).map(m => call({ model: m, name: `dialog_${m}_${r}`, attach: r === 1, drive: dialog(r === 3) }).catch(e => console.log(m, clean(e.message))))); }
+if (mode === "dialog") { const runs = a[0].split(",").map(Number); for (const r of runs) await Promise.all(a.slice(1).map(x => { const [m, eag] = x.split("@"); return call({ model: m, extra: eag ? { speech_eagerness: eag } : {}, name: `dialog_${x}_${r}`, attach: r === 1, drive: dialog(r % 3 === 0) }).catch(e => console.log(x, clean(e.message))); })); }
+// Replay each call's transcript deltas through runLiveCall's own hang-up logic; `fix` ignores caller deltas with no letter or digit.
+function sim(log, fix) { const lines = []; let bye = -1, due = 0; const cuts = [];
+  const fire = t => { if (due && t >= due) { due = 0; const mine = lines.findLast(l => l.who === "gepetel"), i = mine ? lines.lastIndexOf(mine) : -1; if (mine && (V.isGoodbye(mine.text) || (bye >= 0 && i > bye))) cuts.push(t); } };
+  for (const [t, k, v] of log) { if (due && t > due) fire(due);
+    if (k === "in" && v) { if (fix && !/[\p{L}\p{N}]/u.test(v)) { const l = lines.findLast(l => l.who === "them"); if (l) l.text += v; continue; }
+      V.addDelta(lines, "them", v); due = 0; const n = lines.length - 1; bye = V.isGoodbye(lines[n].text) ? n : (bye === n ? -1 : bye); }
+    else if (k === "out" && v) { V.addDelta(lines, "gepetel", v); due = t + 2.5; } }
+  if (due) fire(due); return cuts.map(x => +x.toFixed(1)); }
+if (mode === "sim") for (const f of fs.readdirSync(D).filter(f => /^dialog.*json$/.test(f)).sort()) { const R = JSON.parse(fs.readFileSync(D + f)); const bye = R.log.find(x => x[1] === "caller>" && /^[gh]$/.test(x[2]))?.[0];
+  const outs = R.log.filter(x => x[1] === "out"), last = R.log.filter(x => x[1] === "in" || x[1] === "out").slice(-4).map(x => x[1] + JSON.stringify(x[2])).join(" ");
+  console.log(f, "goodbye line at", bye, "| hangs up now:", sim(R.log, false), "| with fix:", sim(R.log, true), "|", last); }
+if (mode === "stt") await Promise.all(fs.readdirSync(D).filter(f => /^read_.*wav$/.test(f)).map(async f => { const w = fs.readFileSync(D + f), n = (w.length - 44) / 4, o = Buffer.alloc(44 + n * 2); w.copy(o, 0, 0, 44); o.writeUInt16LE(1, 22); o.writeUInt32LE(48000, 28); o.writeUInt16LE(2, 32); o.writeUInt32LE(36 + n * 2, 4); o.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) o.writeInt16LE(w.readInt16LE(46 + i * 4), 44 + i * 2);
+  const fd = new FormData(); fd.append("model", "gpt-transcribe"); fd.append("file", new Blob([o]), "a.wav"); const r = await fetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { Authorization: "Bearer " + KEY }, body: fd }); pay(n / RATE / 60 * 0.0045); console.log(f, r.status, clean(await r.text()).slice(0, 400)); }));
 console.log("END"); process.exit(0);
