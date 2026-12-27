@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-1VRFW5ZL84"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag("js",new Date());gtag("config","G-1VRFW5ZL84");</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What's new in Gepetel</title>
+<meta name="description" content="What changed in Gepetel and when: new things it can do, what works better, and what got fixed. In plain words.">
+<meta property="og:title" content="What's new in Gepetel">
+<meta property="og:description" content="What changed in Gepetel and when: new things it can do, what works better, and what got fixed. In plain words.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="assets/gepetel.png">
+<meta name="theme-color" content="#F1E7D6">
+<link rel="icon" href="assets/gepetel.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700;12..96,800&family=Hanken+Grotesk:wght@400;500;600;700&family=Caveat:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: 'Hanken Grotesk', system-ui, sans-serif;
+    color: #2A2620;
+    background-color: #F1E7D6;
+    background-image:
+      radial-gradient(circle at 18% 8%, rgba(155,190,200,0.22), transparent 36%),
+      radial-gradient(circle at 92% 70%, rgba(204,107,78,0.09), transparent 42%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; }
+  .month { font-family: 'Bricolage Grotesque', sans-serif; font-weight: 800; font-size: 28px; letter-spacing: -0.02em; margin: 44px 0 14px; }
+  .changes { list-style: none; margin: 0; padding: 4px 24px; background: #FBF6EC; border: 2.5px solid #2A2620; border-radius: 18px; box-shadow: 4px 4px 0 #2A2620; }
+  .changes li { display: grid; grid-template-columns: 62px 74px 1fr; gap: 4px 12px; padding: 18px 0; align-items: baseline; }
+  .changes li + li { border-top: 1px solid rgba(42,38,32,0.14); }
+  .changes time { font-size: 14.5px; font-weight: 600; color: #6b6355; }
+  .tag { justify-self: start; font-size: 13px; font-weight: 700; line-height: 1; padding: 5px 10px; border-radius: 999px; color: #fff; }
+  .tag.new { background: #356E78; }
+  .tag.better { background: #2A2620; }
+  .tag.fixed { background: #AD5036; }
+  .changes h3 { font-family: 'Bricolage Grotesque', sans-serif; font-weight: 700; font-size: 19px; line-height: 1.25; margin: 0 0 4px; }
+  .changes p { font-size: 16px; line-height: 1.55; margin: 0; opacity: 0.85; }
+  @media (max-width: 640px) {
+    .changes { padding: 2px 18px; }
+    .changes li { grid-template-columns: auto 1fr; }
+    .changes li > div { grid-column: 1 / -1; margin-top: 4px; }
+  }
+  @media (max-width: 640px) {
+    .gp-navlink { display: none !important; }
+    .gp-cta-tight { padding-left: 16px !important; padding-right: 16px !important; font-size: 14px !important; }
+  }
+</style>
+</head>
+<body>
+
+<div style="overflow-x: clip; min-height: 100vh; display: flex; flex-direction: column;">
+
+  <header style="position: sticky; top: 0; z-index: 50; backdrop-filter: blur(8px); background: rgba(241,231,214,0.82); border-bottom: 1px solid rgba(42,38,32,0.08);">
+    <nav style="max-width: 1140px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; gap: 20px;">
+      <a href="/" class="gp-logo" style="display: flex; align-items: center; gap: 10px; text-decoration: none;">
+        <span style="width: 38px; height: 38px; border-radius: 50%; border: 2px solid #2A2620; display: block; background: #cdd9dd url('assets/gepetel.png') 50% 11% / 188% no-repeat;">
+          
+        </span>
+        <span style="font-family: 'Bricolage Grotesque', sans-serif; font-weight: 800; font-size: 22px; letter-spacing: -0.02em;">Gepetel</span>
+      </a>
+      <div style="flex: 1;"></div>
+      <a href="/#features" class="gp-navlink" style="text-decoration: none; font-weight: 600; font-size: 15px; opacity: 0.85;">Features</a>
+      <a href="/#how" class="gp-navlink" style="text-decoration: none; font-weight: 600; font-size: 15px; opacity: 0.85;">How it works</a>
+      <a href="/#pricing" class="gp-navlink" style="text-decoration: none; font-weight: 600; font-size: 15px; opacity: 0.85;">Pricing</a>
+      <a href="faq.html" class="gp-navlink" style="text-decoration: none; font-weight: 600; font-size: 15px; opacity: 0.85;">FAQ</a>
+      <a href="https://wa.me/40750271099?text=Hi!%20I'm%20new%20here%20%E2%80%94%20how%20do%20I%20add%20you%20to%20a%20group%3F" target="_blank" rel="noopener" class="gp-cta-tight" style="display: inline-flex; align-items: center; gap: 8px; background: #25D366; color: #07301a; text-decoration: none; font-weight: 700; font-size: 15px; padding: 10px 18px; border-radius: 999px; border: 2px solid #2A2620; box-shadow: 2px 2px 0 #2A2620;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="#07301a"><path d="M12 2a10 10 0 0 0-8.6 15l-1.3 4.7 4.8-1.3A10 10 0 1 0 12 2Zm5.6 14.1c-.2.6-1.4 1.2-1.9 1.2-.5.1-1.1.1-1.8-.1-.4-.1-1-.3-1.6-.6-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.1-1.5-1.1-2.8 0-1.3.7-2 .9-2.2.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 1.9c.1.2.1.4 0 .5l-.4.5-.3.3c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.4 1.5.3.1.4.1.6-.1l.8-1c.2-.2.4-.2.6-.1l1.8.9c.3.1.5.2.5.3.1.2.1.6-.1 1.2Z"/></svg>
+        Add to a group
+      </a>
+    </nav>
+  </header>
+
+  <main style="flex: 1; max-width: 820px; margin: 0 auto; padding: 60px 24px 30px; width: 100%;">
+    <span style="font-family: 'Caveat', cursive; font-size: 26px; color: #CC6B4E; transform: rotate(-1.5deg); display: inline-block;">it won't tell you itself</span>
+    <h1 style="font-family: 'Bricolage Grotesque', sans-serif; font-weight: 800; font-size: clamp(36px, 6vw, 58px); letter-spacing: -0.03em; line-height: 1.0; margin: 6px 0 8px;">What's new</h1>
+    <p style="font-size: 18px; opacity: 0.82; margin: 0; max-width: 36em;">What Gepetel learned, what works better and what got fixed.</p>
+
+    <!-- Updated once a week from the commit messages; rules in website/README.md ("What's new").
+         Newest first, one <h2 class="month"> + <ul class="changes"> per month.
+         covered-through: 35680674d5878696078be570a68f4117f1bfe1f1 -->
+    <h2 class="month">December 2026</h2>
+    <ul class="changes">
+      <li><time datetime="2026-12-27">27 Dec</time><span class="tag new">New</span><div><h3>Google Sheets for your group</h3><p>When a list outgrows the chat (who brings what, who sleeps where), Gepetel makes a Google Sheet, fills it in, posts the link and keeps it up to date. Anyone with the link can view it, or edit it if the group is meant to fill it in together.</p></div></li>
+      <li><time datetime="2026-12-27">27 Dec</time><span class="tag better">Better</span><div><h3>A calmer first hello</h3><p>Added to a new group, Gepetel waits a few seconds before saying hi, instead of jumping in the instant it joins.</p></div></li>
+      <li><time datetime="2026-12-26">26 Dec</time><span class="tag new">New</span><div><h3>Reads Word, PowerPoint and Excel files</h3><p>Send one in a chat, or ask about one attached to an email. Before, it could only read PDFs.</p></div></li>
+      <li><time datetime="2026-12-26">26 Dec</time><span class="tag better">Better</span><div><h3>Ask about a file someone posted earlier</h3><p>"What does the contract say about the deposit?" works even if nobody was talking to Gepetel when the file was posted.</p></div></li>
+      <li><time datetime="2026-12-25">25 Dec</time><span class="tag new">New</span><div><h3>Scheduled posts can skip days</h3><p>Tell it to leave out certain dates, or all public holidays, so the Monday poll doesn't go out on Christmas.</p></div></li>
+      <li><time datetime="2026-12-25">25 Dec</time><span class="tag fixed">Fixed</span><div><h3>Public holiday dates</h3><p>It now looks them up instead of working them out, so it doesn't get a movable one wrong.</p></div></li>
+      <li><time datetime="2026-12-23">23 Dec</time><span class="tag fixed">Fixed</span><div><h3>Long messages were only half read</h3><p>Gepetel could miss the end of a very long message. Now it reads the whole thing before answering.</p></div></li>
+      <li><time datetime="2026-12-22">22 Dec</time><span class="tag new">New</span><div><h3>"Can you send that PDF again?"</h3><p>It finds a file posted earlier in the group and posts it again.</p></div></li>
+      <li><time datetime="2026-12-22">22 Dec</time><span class="tag fixed">Fixed</span><div><h3>Answering when nobody was talking to it</h3><p>Replying to a message Gepetel had passed on for someone else no longer counts as talking to Gepetel.</p></div></li>
+      <li><time datetime="2026-12-21">21 Dec</time><span class="tag fixed">Fixed</span><div><h3>Double reminders</h3><p>Adding a detail to a group reminder you had just set used to create a second one. Now it updates the first.</p></div></li>
+      <li><time datetime="2026-12-17">17 Dec</time><span class="tag new">New</span><div><h3>Add it with an invite link</h3><p>Send Gepetel your group's invite link in a private chat and it joins by itself.</p></div></li>
+      <li><time datetime="2026-12-17">17 Dec</time><span class="tag better">Better</span><div><h3>No more lost requests</h3><p>If Gepetel is temporarily unable to answer, it comes back to what you asked once it's running again.</p></div></li>
+      <li><time datetime="2026-12-15">15 Dec</time><span class="tag new">New</span><div><h3>"Write me privately"</h3><p>Say it in a group and Gepetel opens a private chat with you.</p></div></li>
+      <li><time datetime="2026-12-14">14 Dec</time><span class="tag better">Better</span><div><h3>Answers to its name in more alphabets</h3><p>It now notices when you call it in Hebrew or Cyrillic letters.</p></div></li>
+      <li><time datetime="2026-12-13">13 Dec</time><span class="tag fixed">Fixed</span><div><h3>Broken shopping links</h3><p>It no longer sends links to products that don't exist. If it isn't sure of the exact page, you get a search on that shop instead.</p></div></li>
+      <li><time datetime="2026-12-13">13 Dec</time><span class="tag fixed">Fixed</span><div><h3>Going quiet in the middle of a chat</h3><p>If you were the only one talking to it in a group, it could stop answering after a few replies. It doesn't any more.</p></div></li>
+      <li><time datetime="2026-12-12">12 Dec</time><span class="tag new">New</span><div><h3>Works with your iPhone calendar</h3><p>Connect your Apple (iCloud) Calendar in a private chat, and Gepetel can check it, add events and move them.</p></div></li>
+      <li><time datetime="2026-12-11">11 Dec</time><span class="tag better">Better</span><div><h3>Reminders that say who does what</h3><p>A group reminder about shared tasks now lists each person and what they took on.</p></div></li>
+      <li><time datetime="2026-12-10">10 Dec</time><span class="tag fixed">Fixed</span><div><h3>Tags that weren't tags</h3><p>People could show up under a made-up name instead of being properly tagged. Fixed.</p></div></li>
+      <li><time datetime="2026-12-10">10 Dec</time><span class="tag better">Better</span><div><h3>Typos in its name are fine</h3><p>"Gepettel", "Gepeteeel": it still knows you mean it.</p></div></li>
+      <li><time datetime="2026-12-08">8 Dec</time><span class="tag new">New</span><div><h3>Ask it to leave</h3><p>Tell Gepetel to leave a group and it says goodbye and goes. If it isn't clear that's what you meant, it asks first.</p></div></li>
+      <li><time datetime="2026-12-06">6 Dec</time><span class="tag fixed">Fixed</span><div><h3>The same post twice</h3><p>A scheduled message could occasionally be posted to a group a second time. Now repeats are caught.</p></div></li>
+    </ul>
+
+    <h2 class="month">November 2026</h2>
+    <ul class="changes">
+      <li><time datetime="2026-11-30">30 Nov</time><span class="tag new">New</span><div><h3>Name day wishes</h3><p>On big name days, groups with someone celebrating get one short, funny note.</p></div></li>
+      <li><time datetime="2026-11-27">27 Nov</time><span class="tag new">New</span><div><h3>"No filter" mode</h3><p>Want it ruder? Anyone in a group can switch this on for that group from their private chat, and off again. It is off unless you ask.</p></div></li>
+      <li><time datetime="2026-11-26">26 Nov</time><span class="tag better">Better</span><div><h3>Tells you when a connection stops working</h3><p>If your email or calendar login expires, you get one message with a link to sign in again, instead of silence.</p></div></li>
+      <li><time datetime="2026-11-24">24 Nov</time><span class="tag new">New</span><div><h3>Reads email attachments</h3><p>"How much is the invoice from the electrician?" It opens the file and tells you.</p></div></li>
+      <li><time datetime="2026-11-24">24 Nov</time><span class="tag better">Better</span><div><h3>Several reminders at once</h3><p>Ask for a whole list of reminders in one message and it sets them all.</p></div></li>
+      <li><time datetime="2026-11-23">23 Nov</time><span class="tag new">New</span><div><h3>"Call me"</h3><p>"Call me at 9 to remind me about the pills", or just "call me now". Your phone rings.</p></div></li>
+      <li><time datetime="2026-11-23">23 Nov</time><span class="tag fixed">Fixed</span><div><h3>Late reminders</h3><p>Reminders are now checked every minute, so they arrive on time, and only once.</p></div></li>
+      <li><time datetime="2026-11-22">22 Nov</time><span class="tag better">Better</span><div><h3>Talks less in groups</h3><p>Shorter answers, and in private chats it stopped asking "how did it go?" about everything.</p></div></li>
+      <li><time datetime="2026-11-22">22 Nov</time><span class="tag fixed">Fixed</span><div><h3>Saying "done" when it wasn't</h3><p>It now checks that something really happened before telling you it did.</p></div></li>
+      <li><time datetime="2026-11-21">21 Nov</time><span class="tag new">New</span><div><h3>Phones businesses for you</h3><p>Ask it to call a restaurant or a salon to book or ask something. It says it's an AI, makes the call and tells you how it went.</p></div></li>
+      <li><time datetime="2026-11-17">17 Nov</time><span class="tag new">New</span><div><h3>Talk to Gepetel on the phone</h3><p>Call it and have a normal conversation, with a few minutes free every day. It can look things up while you talk.</p></div></li>
+      <li><time datetime="2026-11-15">15 Nov</time><span class="tag fixed">Fixed</span><div><h3>Duplicate calendar events</h3><p>Before adding an event it checks whether it's already there, and updates it instead of making a copy.</p></div></li>
+      <li><time datetime="2026-11-12">12 Nov</time><span class="tag new">New</span><div><h3>Remembers your people</h3><p>"Anca is my wife, here's her number." Next time, "write to my wife" is enough.</p></div></li>
+      <li><time datetime="2026-11-12">12 Nov</time><span class="tag better">Better</span><div><h3>Actually sends the email</h3><p>Ask it to send an email and it sends it, from the right address, rather than leaving you a draft.</p></div></li>
+      <li><time datetime="2026-11-09">9 Nov</time><span class="tag new">New</span><div><h3>Email attachments on WhatsApp</h3><p>"Send me the tickets from that email" and the file arrives in the chat.</p></div></li>
+      <li><time datetime="2026-11-09">9 Nov</time><span class="tag better">Better</span><div><h3>What's private stays private</h3><p>Extra checks make sure nothing from your private chat ends up in a group, and that Gepetel only posts in a group when you asked it to.</p></div></li>
+      <li><time datetime="2026-11-08">8 Nov</time><span class="tag new">New</span><div><h3>Texts you first when it matters</h3><p>With your email or calendar connected, it lets you know when a plan changes or someone is waiting for you. Say "stop the check-ins" and it stops.</p></div></li>
+      <li><time datetime="2026-11-08">8 Nov</time><span class="tag new">New</span><div><h3>Keeps an eye on things for you</h3><p>A parcel, a refund, an application: ask it to keep you posted and it follows it until it's settled.</p></div></li>
+      <li><time datetime="2026-11-08">8 Nov</time><span class="tag new">New</span><div><h3>More than one account</h3><p>Connect both your work and your personal Gmail to your private chat.</p></div></li>
+      <li><time datetime="2026-11-08">8 Nov</time><span class="tag better">Better</span><div><h3>Waits until you've finished typing</h3><p>Send three short messages in a row and you get one answer to all of them.</p></div></li>
+      <li><time datetime="2026-11-08">8 Nov</time><span class="tag new">New</span><div><h3>Understands contact cards</h3><p>Share a contact and it can read the name, numbers and email on it.</p></div></li>
+      <li><time datetime="2026-11-07">7 Nov</time><span class="tag new">New</span><div><h3>Use it from Claude and other AI apps</h3><p>Connect Gepetel to your AI app, signing in with your WhatsApp number, and post or set reminders from there.</p></div></li>
+      <li><time datetime="2026-11-02">2 Nov</time><span class="tag new">New</span><div><h3>Reminders in private chats</h3><p>Not just for groups any more.</p></div></li>
+      <li><time datetime="2026-11-02">2 Nov</time><span class="tag better">Better</span><div><h3>Knows a forwarded message when it sees one</h3><p>It no longer treats something you passed on as if you had written it.</p></div></li>
+      <li><time datetime="2026-11-01">1 Nov</time><span class="tag fixed">Fixed</span><div><h3>Answering in the wrong language</h3><p>It now replies in the language you write in, not the one it guessed from your phone number.</p></div></li>
+    </ul>
+
+    <h2 class="month">October 2026</h2>
+    <ul class="changes">
+      <li><time datetime="2026-10-31">31 Oct</time><span class="tag better">Better</span><div><h3>Comes back to a conversation</h3><p>If something you talked about is worth following up, it checks back, once.</p></div></li>
+      <li><time datetime="2026-10-31">31 Oct</time><span class="tag fixed">Fixed</span><div><h3>Messy-looking messages</h3><p>No more stray symbols in place of bold text or formulas.</p></div></li>
+      <li><time datetime="2026-10-25">25 Oct</time><span class="tag new">New</span><div><h3>"What did I miss?"</h3><p>Ask in private about a busy group you're both in: the decisions, the plans, and anything that concerns you.</p></div></li>
+      <li><time datetime="2026-10-19">19 Oct</time><span class="tag new">New</span><div><h3>Reads PDFs</h3><p>Send one in the chat and ask about it.</p></div></li>
+      <li><time datetime="2026-10-16">16 Oct</time><span class="tag better">Better</span><div><h3>Sees things through</h3><p>In a private chat, it keeps working on what you asked until it's really finished.</p></div></li>
+      <li><time datetime="2026-10-12">12 Oct</time><span class="tag new">New</span><div><h3>Gepetel for Mac</h3><p>Install the app and Gepetel can do things in your own browser: look something up on a site you're signed in to, fill in a form, make a booking.</p></div></li>
+      <li><time datetime="2026-10-07">7 Oct</time><span class="tag better">Better</span><div><h3>Fewer messages out of the blue</h3><p>It speaks up by itself in groups half as often, and only when it has something to say.</p></div></li>
+      <li><time datetime="2026-10-05">5 Oct</time><span class="tag fixed">Fixed</span><div><h3>Missing what you wrote while it was answering</h3><p>A message you send while it's replying is now part of the answer.</p></div></li>
+    </ul>
+
+    <h2 class="month">September 2026</h2>
+    <ul class="changes">
+      <li><time datetime="2026-09-30">30 Sep</time><span class="tag better">Better</span><div><h3>Uses the name people really use</h3><p>It greets you by your everyday name, not your full contact name.</p></div></li>
+      <li><time datetime="2026-09-06">6 Sep</time><span class="tag new">New</span><div><h3>Trello, Jira, Notion and more</h3><p>Connect the tools your group uses and ask about them right in the chat.</p></div></li>
+      <li><time datetime="2026-09-02">2 Sep</time><span class="tag new">New</span><div><h3>Posts in a group for you</h3><p>Ask in private and it posts in the group right away, tagging the people you name.</p></div></li>
+    </ul>
+
+    <h2 class="month">August 2026</h2>
+    <ul class="changes">
+      <li><time datetime="2026-08-23">23 Aug</time><span class="tag new">New</span><div><h3>Keeps the group's tab</h3><p>"Dinner was 340, Dan paid." It writes it down and works out who owes whom, even in different currencies.</p></div></li>
+      <li><time datetime="2026-08-22">22 Aug</time><span class="tag fixed">Fixed</span><div><h3>Ignoring you when you tagged it</h3><p>Some @mentions didn't reach Gepetel. Now they do.</p></div></li>
+      <li><time datetime="2026-08-19">19 Aug</time><span class="tag better">Better</span><div><h3>Understands replies</h3><p>Reply to an older message and it knows which one you mean.</p></div></li>
+      <li><time datetime="2026-08-18">18 Aug</time><span class="tag new">New</span><div><h3>Every other week</h3><p>Scheduled posts can now repeat every two weeks. Monthly came a few days earlier.</p></div></li>
+      <li><time datetime="2026-08-16">16 Aug</time><span class="tag better">Better</span><div><h3>More useful in private</h3><p>You can chat with it one on one about anything, not only about your groups.</p></div></li>
+      <li><time datetime="2026-08-04">4 Aug</time><span class="tag new">New</span><div><h3>Scheduled posts and polls</h3><p>Set them up in a private chat and Gepetel posts them in your group at the right time.</p></div></li>
+    </ul>
+
+    <h2 class="month">July 2026</h2>
+    <ul class="changes">
+      <li><time datetime="2026-07-09">9 Jul</time><span class="tag better">Better</span><div><h3>Gossip that fits the group</h3><p>When it livens up a quiet chat, it talks about things your group cares about.</p></div></li>
+    </ul>
+
+    <h2 class="month">June 2026</h2>
+    <ul class="changes">
+      <li><time datetime="2026-06-28">28 Jun</time><span class="tag new">New</span><div><h3>Voice messages</h3><p>It listens to voice notes and answers them like any other message.</p></div></li>
+      <li><time datetime="2026-06-28">28 Jun</time><span class="tag new">New</span><div><h3>Makes and edits pictures</h3><p>Describe one, or ask it to change the last photo someone sent.</p></div></li>
+      <li><time datetime="2026-06-28">28 Jun</time><span class="tag new">New</span><div><h3>Splits bills, finds places, repeats reminders</h3><p>Three things groups ask for most, in plain language.</p></div></li>
+    </ul>
+  </main>
+
+  <footer style="background: #211e19; color: #d9d1c2; margin-top: 50px;">
+    <div style="max-width: 1140px; margin: 0 auto; padding: 36px 24px; display: flex; flex-wrap: wrap; gap: 20px; align-items: center; justify-content: space-between;">
+      <a href="/" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit;">
+        <span style="width: 34px; height: 34px; border-radius: 50%; border: 2px solid #d9d1c2; display: block; background: #cdd9dd url('assets/gepetel.png') 50% 11% / 188% no-repeat;">
+          
+        </span>
+        <span style="font-family: 'Bricolage Grotesque', sans-serif; font-weight: 800; font-size: 18px;">Gepetel</span>
+      </a>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px 22px; font-size: 14.5px; font-weight: 600; white-space: nowrap;">
+        <a href="/#features" style="text-decoration: none;">Features</a>
+        <a href="/#pricing" style="text-decoration: none;">Pricing</a>
+        <a href="faq.html" style="text-decoration: none;">FAQ</a>
+        <a href="/changelog" style="text-decoration: none;">What's new</a>
+        <a href="privacy.html" style="text-decoration: none;">Privacy</a>
+        <a href="/tos" style="text-decoration: none;">Terms</a>
+      </div>
+    </div>
+    <div style="border-top: 1px solid rgba(217,209,194,0.15);">
+      <div style="max-width: 1140px; margin: 0 auto; padding: 14px 24px; font-size: 12.5px; opacity: 0.5;">© 2026 Gepetel · gepetel.com</div>
+    </div>
+  </footer>
+
+</div>
+<script>
+  // Progressive enhancement: clicking the logo while already on the homepage
+  // smooth-scrolls to top instead of reloading. All content is in the markup;
+  // this only affects scroll behavior.
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a.gp-logo');
+    if (!a) return;
+    var onHome = location.pathname === '/' || /\/(index\.html)?$/.test(location.pathname);
+    if (!onHome) return;
+    e.preventDefault();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  });
+</script>
+</body>
+</html>
