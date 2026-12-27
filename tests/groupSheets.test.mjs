@@ -91,6 +91,19 @@ test("rows are added without reading first; what is there changes only over what
   assert.deepEqual([f.rows, f.title, w.rows[0].title], [[["Cine", "Ce"], ["Dan", "3"]], "Lista", "Lista"]);
 });
 
+test("a new column, and a new layout: the same sheet and link, everything kept, the header bold", async () => {
+  const w = world(), made = await w.run(A, "create_sheet", LIST), f = w.file();
+  await w.run(A, "read_sheet", {});
+  const r = await w.run(A, "update_sheet", { change_cells: [{ cell: "D1", value: "Cât" }, { cell: "D2", value: "6 borcane" }] });
+  assert.equal(r.link, made.link);
+  assert.deepEqual(f.rows.slice(0, 2), [["Categorie", "Ce", "Cine", "Cât"], ["Mâncare", "zacuscă", "Ana", "6 borcane"]]);
+  await w.run(A, "read_sheet", {});
+  assert.equal((await w.run(A, "update_sheet", { replace_all: { columns: ["Cine", "Ce", "Cât", "Când"], rows: [["Ana", "zacuscă", "6 borcane", ""], ["Dan", "țuică", "", ""]] } })).link, made.link);
+  assert.equal(f.rows.length, 3);
+  const batches = w.g.calls.filter(c => /batchUpdate/.test(c[1])).slice(-2).map(c => c[2].requests);
+  for (const b of batches) assert.equal(b.filter(q => q.repeatCell).length, 1);
+});
+
 test("a sheet too long to be seen whole is not rewritten whole", async () => {
   const w = world();
   await w.run(A, "create_sheet", LIST);

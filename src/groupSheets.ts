@@ -256,6 +256,9 @@ async function update(chatId: string, a: any, state: State, d: Deps): Promise<an
     // From the bottom, so the numbers of the others still hold.
     for (const n of drop.sort((x, y) => y - x)) requests.push({ deleteDimension: { range: { sheetId, dimension: "ROWS", startIndex: n - 1, endIndex: n } } });
     if (add.length) requests.push({ appendCells: { sheetId, rows: add.map(r => rowData(r)), fields: "userEnteredValue" } });
+    // A header row that changed still looks like one, and the columns fit what is in them.
+    if (whole || cells.some((x: any) => x.at.row === 0)) requests.push({ repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true } } }, fields: "userEnteredFormat.textFormat.bold" } });
+    if (whole) requests.push({ autoResizeDimensions: { dimensions: { sheetId, dimension: "COLUMNS", startIndex: 0, endIndex: Math.max(...whole.map(r => r.length)) } } });
     if (rename) requests.push({ updateSpreadsheetProperties: { properties: { title: rename }, fields: "title" } });
     // One batch: it all goes in or none of it does.
     await d.google.call("POST", `${SHEETS}/${enc(s.sheet_id)}:batchUpdate`, { requests });
@@ -317,9 +320,9 @@ export const TOOLS: any[] = [
     fn("update_sheet", "Change one of this group's sheets. add_rows needs no reading first; for everything else call read_sheet in this same turn. All of one call goes in together.", {
         sheet: which,
         add_rows: rowsSchema("New rows at the end, cells in the order of the sheet's columns."),
-        change_cells: { type: "array", items: { type: "object", properties: { cell: { type: "string", description: "Like \"B3\": row numbers as read_sheet gives them." }, value: cellSchema }, required: ["cell", "value"], additionalProperties: false }, description: "Single cells to set. An empty string clears one." },
+        change_cells: { type: "array", items: { type: "object", properties: { cell: { type: "string", description: "Like \"B3\": row numbers as read_sheet gives them." }, value: cellSchema }, required: ["cell", "value"], additionalProperties: false }, description: "Single cells to set. An empty string clears one. A new column is its header in the first free column of row 1, plus its cells." },
         delete_rows: { type: "array", items: { type: "integer" }, description: "Row numbers, as read_sheet gives them, before anything in this call changes." },
-        replace_all: { type: "object", properties: { columns: { type: "array", items: { type: "string" } }, rows: rowsSchema("Every row") }, required: ["columns", "rows"], additionalProperties: false, description: "The whole sheet again, for a new layout (regrouped, other columns). Everything not in it is gone, so carry over every entry, the ones people typed included." },
+        replace_all: { type: "object", properties: { columns: { type: "array", items: { type: "string" } }, rows: rowsSchema("Every row") }, required: ["columns", "rows"], additionalProperties: false, description: "The whole sheet again, for a new layout: regrouped, other columns, rows in other places. Everything not in it is gone, so carry over every entry, the ones people typed included." },
         new_title: { type: "string" },
     }, []),
     fn("share_sheet", "Change who can open one of this group's sheets: view (anyone with the link looks, only you change it), edit (anyone with the link can change it too), nobody (the link stops working). Edit when they want to fill it in themselves; view when they want it locked; nobody when they want it taken down.", {
