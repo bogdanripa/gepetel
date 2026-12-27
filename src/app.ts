@@ -30,7 +30,7 @@ import voiceGrok from "./voiceGrok.js";
 import quality from "./voiceQuality.js";
 import calls from "./callLog.js";
 import type { Step } from "./steps.js";
-import { voiceTestPage } from "./voiceTestPage.js";
+import { voiceTestPage, TEST_MODELS } from "./voiceTestPage.js";
 import memory from "./memory.js";
 import groupHistory from "./groupHistory.js";
 import callSummary from "./callSummary.js";
@@ -1608,7 +1608,7 @@ app.post('/voice/test/session', express.text({ type: "application/sdp", limit: "
         const model = String(req.query.model || "");
         const env: Record<string, string | undefined> = { ...process.env };
         if (voice.MALE_VOICES.includes(asked)) env.VOICE_VOICE = asked;
-        if (["gpt-realtime-2.1", "gpt-realtime-2.1-mini", voice.LIVE_MODEL].includes(model)) env.VOICE_MODEL = model;
+        if (TEST_MODELS.includes(model)) env.VOICE_MODEL = model;
         const speed = Number(req.query.speed);
         if (speed >= 0.8 && speed <= 1.5) env.VOICE_SPEED = String(speed);
         // The outbound test: the creator plays the business (POST /voice/test/mission first).

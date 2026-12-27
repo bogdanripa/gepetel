@@ -171,6 +171,69 @@ for (const [name, s] of Object.entries(STARTS)) {
   });
 }
 
+// --- Which Live model (GEP-354) -------------------------------------------------
+
+const LIVE_MODELS = ["gpt-live-1", "gpt-live-1.1", "gpt-live-1.2"];
+
+test("a refused Live call names the model VOICE_MODEL picked: the row, the message, the call log", { skip }, async () => {
+  for (const model of LIVE_MODELS) {
+    const env = { ...BASE, VOICE_MODEL: model };
+    for (const start of [
+      async (openai, id) => { globalThis.fetch = openai; await hook("live.call.incoming", { type: "sip", session_id: id, sip_headers: from("40722123456") }, deps(openai), env); },
+      async openai => { await v.startBrowserCall("v=0", OWNER, deps(openai), env, openai); },
+    ]) {
+      sent = [];
+      await wipe();
+      const id = `live_${++n}`, asked = [];
+      await start(async (url, init) => { asked.push(JSON.parse(init.body).session.model); return REFUSED.live(); }, id);
+      await until("a row", async () => (await rows()).length > 0);
+      assert.deepEqual(asked, [model]);
+      assert.deepEqual((await rows()).map(r => [r.model, r.ok]), [[model, false]]);
+      assert.equal(sent.length, 1);
+      assert.ok(sent[0].includes(`the model ${model}*`), sent[0]);
+      if (calls.byId(id)) assert.equal(calls.byId(id).model, model);
+    }
+  }
+});
+
+test("a leg we dialled runs on a Realtime model while VOICE_MODEL names a Live one", { skip }, async () => {
+  const asked = [];
+  const openai = async (url, init) => { asked.push([new URL(String(url)).pathname, JSON.parse(init.body).model]); return REFUSED.realtime(); };
+  globalThis.fetch = async () => new Response("{}", { status: 201 });   // Twilio
+  const id = `rtc_${++n}`;
+  await hook("realtime.call.incoming", { type: "sip", call_id: id, sip_headers: signed(mission()) }, deps(openai), { ...BASE, VOICE_MODEL: "gpt-live-1.2" });
+  await until("a row", async () => (await rows()).length > 0);
+  assert.deepEqual(asked, [[`/v1/realtime/calls/${id}/accept`, "gpt-realtime-2.1"]]);
+  assert.equal((await rows())[0].model, "gpt-realtime-2.1");
+});
+
+test("a phone call that ran: the session, the call log and the priced row name the model used", { skip }, async () => {
+  const server = http.createServer(), wss = new WebSocketServer({ server });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  https.request = o => http.request({ ...o, host: "127.0.0.1", port: server.address().port, createConnection: undefined });
+  wss.on("connection", ws => { ws.send(JSON.stringify({ type: "session.input_transcript.delta", event_id: `t${++n}`, delta: "Salut." })); setTimeout(() => ws.close(), 50); });
+  try {
+    for (const [picked, model] of [...LIVE_MODELS.map(m => [m, m]), [undefined, "gpt-live-1"]]) {
+      await wipe();
+      const asked = [], id = `live_${++n}`;
+      const openai = async (url, init) => { asked.push([String(url).split("/").pop(), JSON.parse(init.body).session?.model]); return new Response("{}", { status: 200 }); };
+      await v.takeLiveCall(id, from("40722123456"), deps(openai), { ...BASE, VOICE_MODEL: picked }, openai);
+      assert.deepEqual(asked[0], ["accept", model]);
+      await until("the minutes", async () => (await rows()).length > 0);
+      const [row, ...more] = await rows();
+      assert.deepEqual(more, []);
+      assert.deepEqual([row.model, row.ref, row.ok, !!row.unpriced], [model, id, true, false]);
+      assert.ok(row.usd > 0);
+      await until("the call log", async () => (await calls.CallLog.findOne({ model }).lean())?.quality);
+      const logged = await calls.CallLog.findOne({ model }).lean();
+      assert.equal(logged.quality.model, model);
+    }
+  } finally {
+    https.request = real.request;
+    wss.close(); server.close();
+  }
+});
+
 test("a call we turn down ourselves writes nothing", { skip }, async () => {
   let rejected = 0;
   const openai = async url => { assert.match(String(url), /\/reject$/); rejected++; return new Response("{}", { status: 200 }); };

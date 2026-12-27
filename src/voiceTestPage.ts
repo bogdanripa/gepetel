@@ -3,6 +3,10 @@
 // from the call's own events on the data channel; the time each ask_gepetel
 // took is measured here, from the tool call to its output appearing.
 import { rtcWindow, gradeNet, netLine, micLevel, grokChunk } from "./voiceQuality.js";
+import { LIVE_MODEL, LIVE_MODELS } from "./voice.js";
+
+/** The OpenAI models the page offers, and the only ones /voice/test/session takes. */
+export const TEST_MODELS = [...LIVE_MODELS, "gpt-realtime-2.1", "gpt-realtime-2.1-mini"];
 
 export function voiceTestPage(who: string): string {
     return `<!DOCTYPE html>
@@ -22,11 +26,11 @@ button:disabled{opacity:.5;cursor:default}
 </style></head><body>
 <h1>Call Gepetel <small style="font-weight:normal;color:#888">test</small></h1>
 <p>Talks to live Gepetel as <b>${who}</b>, with the same instructions and tools as a phone call. The call is saved into that chat's history, marked as a test call.</p>
-<label>Model <select id="model"><option selected>gpt-live-1</option><option>gpt-realtime-2.1</option><option>gpt-realtime-2.1-mini</option><option value="grok-voice">grok-voice (xAI)</option></select></label>
+<label>Model <select id="model">${TEST_MODELS.map(m => `<option${m === LIVE_MODEL ? " selected" : ""}>${m}</option>`).join("")}<option value="grok-voice">grok-voice (xAI)</option></select></label>
 <label>Voice <select id="voice"><option>ballad</option><option>verse</option><option>cedar</option><option>ash</option><option>echo</option></select></label>
 <label>Speed <select id="speed"><option>1.0</option><option>1.1</option><option>1.15</option><option selected>1.2</option><option>1.3</option></select></label>
 <button id="btn">Call</button>
-<p style="color:#888;font-size:.9em">gpt-live-1 is OpenAI's newer Live API: speed doesn't apply to it, and it can't hang up by itself (use Hang up). grok-voice is xAI's: its audio goes through the relay, with its own voices, and a cheekier tone.</p>
+<p style="color:#888;font-size:.9em">The gpt-live models are OpenAI's newer Live API: speed doesn't apply to them, and they can't hang up by themselves (use Hang up). grok-voice is xAI's: its audio goes through the relay, with its own voices, and a cheekier tone.</p>
 <details id="ob" style="margin:.8rem 0"><summary><b>Outbound test</b> — Gepetel calls a business; you play the business</summary>
 <p style="color:#888;font-size:.9em">Runs the same brief a real call_business would, but the line comes to this browser. Afterwards your chat gets the "how it went" note, marked as a test (nothing is added to the calendar).</p>
 <p><label>Business <input id="ob_name" value="Restaurant Bun" size="24"></label> <label>Language <input id="ob_lang" value="Romanian" size="10"></label></p>
@@ -100,7 +104,7 @@ function stopQuality(model) {
 }
 const btn = document.getElementById("btn"), statusEl = document.getElementById("status"), log = document.getElementById("log");
 let pc = null, mic = null, asks = {}, cur = null, curWho = "", handoff = 0;
-// gpt-live-1 sends captions as deltas: one growing line per turn of talk.
+// The Live models send captions as deltas: one growing line per turn of talk.
 function delta(cls, who, text) {
   if (!cur || curWho !== who) {
     cur = document.createElement("div"); cur.className = "l " + cls; curWho = who;
@@ -136,7 +140,7 @@ function onEvent(ev) {
 let missionId = "";
 async function playBusiness() {
   const g = id => document.getElementById(id).value;
-  if (modelSel.value === "grok-voice") { modelSel.value = "gpt-live-1"; modelSel.onchange && modelSel.onchange(); }
+  if (modelSel.value === "grok-voice") { modelSel.value = ${JSON.stringify(LIVE_MODEL)}; modelSel.onchange && modelSel.onchange(); }
   const r = await fetch("/voice/test/mission", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
     business_name: g("ob_name"), goal: g("ob_goal"), must_have: g("ob_must"), acceptable_range: g("ob_range"), language: g("ob_lang"),
     may_share: { name: g("ob_share") }, questions_to_ask: g("ob_q").split(";").map(s => s.trim()).filter(Boolean) }) });
@@ -182,12 +186,13 @@ function done() {
 // --- Grok: no WebRTC, so the microphone streams to the relay as 24 kHz PCM16
 // and Grok's voice comes back the same way (voiceGrok.ts).
 const OAI_VOICES = ["verse", "cedar", "ash", "echo", "ballad"], GROK_VOICES = ["rex", "leo", "sal", "cosmo", "lux", "helix", "orion", "castor", "atlas", "kepler"];
+const LIVE_MODELS = ${JSON.stringify(LIVE_MODELS)}, isLive = () => LIVE_MODELS.includes(modelSel.value);
 const modelSel = document.getElementById("model"), voiceSel = document.getElementById("voice");
 function fillVoices() {
-  const list = modelSel.value === "grok-voice" ? GROK_VOICES : modelSel.value === "gpt-live-1" ? ["ballad", ...OAI_VOICES.filter(v => v !== "ballad")] : OAI_VOICES;
+  const list = modelSel.value === "grok-voice" ? GROK_VOICES : isLive() ? ["ballad", ...OAI_VOICES.filter(v => v !== "ballad")] : OAI_VOICES;
   voiceSel.innerHTML = ""; list.forEach(v => { const o = document.createElement("option"); o.textContent = v; voiceSel.appendChild(o); });
 }
-function syncSpeed() { const s = document.getElementById("speed"); s.disabled = modelSel.value === "gpt-live-1"; s.title = s.disabled ? "gpt-live-1 ignores speed" : ""; }
+function syncSpeed() { const s = document.getElementById("speed"); s.disabled = isLive(); s.title = s.disabled ? modelSel.value + " ignores speed" : ""; }
 modelSel.onchange = () => { fillVoices(); syncSpeed(); };
 syncSpeed();
 let gws = null, actx = null, node = null, src = null, playAt = 0, playing = [], gLines = {};
