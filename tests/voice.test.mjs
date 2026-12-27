@@ -285,6 +285,25 @@ test("phone calls: gpt-live-1 by default, Realtime only when VOICE_MODEL says so
   assert.equal(v.webhookRoute("live.transport.incoming", "sip", { VOICE_MODEL: "gpt-realtime-2.1" }), null);
 });
 
+test("VOICE_MODEL picks among the Live models: the phone goes to Live, and the session asks for that model", () => {
+  const who = { author: "Bogdan", language: "Romanian", timezone: "Europe/Bucharest", aboutThem: "" };
+  for (const model of ["gpt-live-1", "gpt-live-1.1", "gpt-live-1.2"]) {
+    const env = { VOICE_MODEL: model };
+    assert.equal(v.phoneUsesLive(env), true, model);
+    assert.equal(v.webhookRoute("live.transport.incoming", "sip", env), "live", model);
+    assert.equal(v.webhookRoute("realtime.call.incoming", "sip", env), "realtime-fallback", model);
+    assert.equal(v.liveAcceptBody(who, env).session.model, model);
+    assert.equal(v.liveSessionBody(who, "v=0", env).session.model, model);
+    // Legs we dial still run on Realtime, which has no Live models.
+    assert.equal(v.sessionConfig(who, env).model, "gpt-realtime-2.1", model);
+  }
+  for (const env of [{}, { VOICE_MODEL: "" }]) {
+    assert.equal(v.liveAcceptBody(who, env).session.model, "gpt-live-1");
+    assert.equal(v.sessionConfig(who, env).model, "gpt-realtime-2.1");
+  }
+  assert.equal(v.sessionConfig(who, { VOICE_MODEL: "gpt-realtime-2.1-mini" }).model, "gpt-realtime-2.1-mini");
+});
+
 test("phone calls: the Live accept carries the call instructions, ballad, client delegation, no audio format", () => {
   const who = { author: "Bogdan", language: "Romanian", timezone: "Europe/Bucharest", aboutThem: "" };
   const b = v.liveAcceptBody(who, {});

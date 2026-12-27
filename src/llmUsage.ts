@@ -54,6 +54,7 @@ export const PRICES: Record<string, Rates> = {
     // as if all of it were active: never under what the bill will say.
     "gpt-live-1": { minutes: 0.05 },
     "gpt-live-1.1": { minutes: 0.05 },
+    "gpt-live-1.2": { minutes: 0.05 },   // audio only; 0.07 with video, which we don't send
 };
 
 /** Flex and batch are half the standard rate, fast (once "priority") twice it. */
