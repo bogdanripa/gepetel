@@ -277,7 +277,8 @@ export async function learnFromHistory(chatId: string, transcript: string): Prom
     // Least useful first: the block a reply gets shows the newest notes.
     for (const n of (out.notes || []).slice(0, HISTORY_NOTES).reverse()) {
         if (!String(n.summary || "").trim()) continue;
-        const r = await remember(chatId, { summary: n.summary, details: n.details, tags: ["history"], until: n.until || undefined });
+        // Through the end of that day: a bare date is its first minute, and "pay by the 28th" still matters on the 28th.
+        const r = await remember(chatId, { summary: n.summary, details: n.details, tags: ["history"], until: /^\d{4}-\d\d-\d\d$/.test(n.until) ? `${n.until}T23:59:59Z` : undefined });
         if (r.kept) kept++;
     }
     const card = String(out.card || "").trim().slice(0, CARD_CHARS.group + 200);
