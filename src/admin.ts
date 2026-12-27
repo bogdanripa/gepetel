@@ -6,6 +6,7 @@ import m from "./mongo.js";
 import u from "./util.js";
 import { scheduledTaskDeps } from "./cron.js";
 import usageReport from "./usageReport.js";
+import googleAccount from "./googleAccount.js";
 
 const router = express.Router();
 type Deps = { processIncomingMessage: (chatId: string, text: string, author: string, groupName: string | undefined, messageId: string) => Promise<unknown> };
@@ -307,6 +308,28 @@ router.get('/usage', async (req, res) => {
         console.error("usage report failed:", e?.message || e);
         res.status(500).send("internal error");
     }
+});
+
+// Gepetel's own Google account, where the groups' sheets live (googleAccount.ts).
+const accountPage = async (res: express.Response, note = "") =>
+    res.set({ "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" }).type("html").send(googleAccount.page(await googleAccount.status(), note));
+router.get('/google-account', async (req, res) => {
+    if (!reviewAuthOk(req, res)) return;
+    await accountPage(res);
+});
+router.post('/google-account/:action', express.urlencoded({ extended: false, limit: "4kb" }), async (req, res) => {
+    if (!reviewAuthOk(req, res)) return;
+    // The browser sends the password by itself, so another site's form must not count.
+    const site = req.get("sec-fetch-site");
+    if (site && site !== "same-origin") { res.status(403).send("Open /google-account and use its buttons."); return; }
+    try {
+        switch (req.params.action) {
+            case "client": await googleAccount.setClient(req.body?.client_id, req.body?.client_secret); await accountPage(res, "Saved. Now sign in with Google."); return;
+            case "connect": res.redirect(303, await googleAccount.startLogin()); return;
+            case "disconnect": await googleAccount.disconnect(); await accountPage(res, "Disconnected. The sheets stay in the account, and their links keep working."); return;
+            default: res.status(404).send("Not found");
+        }
+    } catch (e: any) { await accountPage(res, String(e?.message || e)); }
 });
 
 /** Mount the review pages. `processIncomingMessage` is app.ts's: a test

@@ -6119,5 +6119,253 @@
    ],
    "maxChars": 350
   }
+ },
+ {
+  "name": "sheets: asked to gather who brings what, he makes the sheet with everything in it and sends the link",
+  "kind": "group",
+  "group": {
+   "name": "Cabană la munte",
+   "people": [
+    "Mara",
+    "Vlad",
+    "Irina",
+    "Paul"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 300,
+   "now": "2026-12-21T12:30:00Z"
+  },
+  "history": [
+   [
+    "Mara",
+    "noi aducem două feluri de zacuscă, murături și o plăcintă cu mere"
+   ],
+   [
+    "Vlad",
+    "eu vin cu cârnați și 2 kg de brânză"
+   ],
+   [
+    "Irina",
+    "salată boeuf și pâine de casă, plus prosecco 4 sticle"
+   ],
+   [
+    "Paul",
+    "vin fiert, 5 litri, și un joc de remi"
+   ]
+  ],
+  "message": "Mara: @gepetel poți să aduni ce aduce fiecare și să ne faci o listă pe categorii?",
+  "expect": {
+   "calls": [
+    "create_sheet"
+   ],
+   "notCalls": [
+    "start_mcp_setup",
+    "remember_fact",
+    "share_sheet"
+   ],
+   "yes": [
+    "docs\\.google\\.com/spreadsheets/d/1ExampleSheetForReplays"
+   ],
+   "no": [
+    "zacusc",
+    "cârnați",
+    "\\|"
+   ],
+   "maxChars": 260
+  }
+ },
+ {
+  "name": "sheets: everyone is to fill in their own, so it is made open for editing",
+  "kind": "group",
+  "group": {
+   "name": "Cabană la munte",
+   "people": [
+    "Mara",
+    "Vlad",
+    "Irina",
+    "Paul"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 300,
+   "now": "2026-12-21T12:30:00Z"
+  },
+  "history": [
+   [
+    "Vlad",
+    "ar trebui să știm cine ce aduce"
+   ],
+   [
+    "Irina",
+    "da, că altfel venim toți cu vin"
+   ]
+  ],
+  "message": "Paul: @gepetel fă-ne un google sheet în care să completeze fiecare ce aduce",
+  "expect": {
+   "calls": [
+    "create_sheet"
+   ],
+   "args": {
+    "create_sheet": {
+     "everyone_can_edit": true
+    }
+   },
+   "notCalls": [
+    "start_mcp_setup"
+   ],
+   "yes": [
+    "docs\\.google\\.com/spreadsheets"
+   ],
+   "maxChars": 260
+  }
+ },
+ {
+  "name": "sheets: a change to a list that has a sheet goes into that sheet",
+  "kind": "group",
+  "group": {
+   "name": "Cabană la munte",
+   "people": [
+    "Mara",
+    "Vlad",
+    "Irina",
+    "Paul"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 300,
+   "now": "2026-12-21T12:30:00Z",
+   "sheets": [
+    "\"Cabană: ce aducem\" — https://docs.google.com/spreadsheets/d/1ExampleSheetForReplays/edit?usp=sharing — anyone with the link can view it, only you can change it"
+   ]
+  },
+  "history": [
+   [
+    "Mara",
+    "noi aducem două feluri de zacuscă, murături și o plăcintă cu mere"
+   ],
+   [
+    "Vlad",
+    "eu vin cu cârnați și 2 kg de brânză"
+   ],
+   [
+    "Irina",
+    "salată boeuf și pâine de casă, plus prosecco 4 sticle"
+   ],
+   [
+    "Paul",
+    "vin fiert, 5 litri, și un joc de remi"
+   ]
+  ],
+  "message": "Irina: @gepetel aduc și o tavă de prăjituri",
+  "expect": {
+   "calls": [
+    "update_sheet"
+   ],
+   "notCalls": [
+    "create_sheet",
+    "remember_fact",
+    "create_action_item"
+   ],
+   "maxChars": 200
+  }
+ },
+ {
+  "name": "sheets: asked to let people edit it, he opens the one there is",
+  "kind": "group",
+  "group": {
+   "name": "Cabană la munte",
+   "people": [
+    "Mara",
+    "Vlad",
+    "Irina",
+    "Paul"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 300,
+   "now": "2026-12-21T12:30:00Z",
+   "sheets": [
+    "\"Cabană: ce aducem\" — https://docs.google.com/spreadsheets/d/1ExampleSheetForReplays/edit?usp=sharing — anyone with the link can view it, only you can change it"
+   ]
+  },
+  "history": [
+   [
+    "Mara",
+    "noi aducem două feluri de zacuscă, murături și o plăcintă cu mere"
+   ],
+   [
+    "Vlad",
+    "eu vin cu cârnați și 2 kg de brânză"
+   ],
+   [
+    "Irina",
+    "salată boeuf și pâine de casă, plus prosecco 4 sticle"
+   ],
+   [
+    "Paul",
+    "vin fiert, 5 litri, și un joc de remi"
+   ]
+  ],
+  "message": "Vlad: @gepetel poți să ne lași pe toți să scriem în sheet?",
+  "expect": {
+   "calls": [
+    "share_sheet"
+   ],
+   "args": {
+    "share_sheet": {
+     "access": "edit"
+    }
+   },
+   "notCalls": [
+    "create_sheet"
+   ],
+   "maxChars": 220
+  }
+ },
+ {
+  "name": "sheets: a quick question about the list is answered, no sheet is made or offered",
+  "kind": "group",
+  "group": {
+   "name": "Cabană la munte",
+   "people": [
+    "Mara",
+    "Vlad",
+    "Irina",
+    "Paul"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 300,
+   "now": "2026-12-21T12:30:00Z"
+  },
+  "history": [
+   [
+    "Mara",
+    "noi aducem două feluri de zacuscă, murături și o plăcintă cu mere"
+   ],
+   [
+    "Vlad",
+    "eu vin cu cârnați și 2 kg de brânză"
+   ],
+   [
+    "Irina",
+    "salată boeuf și pâine de casă, plus prosecco 4 sticle"
+   ],
+   [
+    "Paul",
+    "vin fiert, 5 litri, și un joc de remi"
+   ]
+  ],
+  "message": "Vlad: @gepetel cine aduce vinul fiert?",
+  "expect": {
+   "notCalls": [
+    "create_sheet"
+   ],
+   "yes": [
+    "Paul"
+   ],
+   "no": [
+    "sheet",
+    "tabel",
+    "google"
+   ],
+   "maxChars": 150
+  }
  }
 ]

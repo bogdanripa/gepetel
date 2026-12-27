@@ -453,6 +453,24 @@ variables, and `ulimit -c 0`, or each abort would leave a core file of about 700
 container. Not a worker thread: V8 reaching a worker's memory limit can abort the whole
 app, and nothing can catch that.
 
+**A group can have Google Sheets** (`src/groupSheets.ts`), in Gepetel's own Google
+account (`src/googleAccount.ts`), not a member's connector. The owner signs the
+account in once on `/google-account` (admin password), with an OAuth client from a
+Cloud project of its own: the client in `MCP_OAUTH_CLIENTS` is verified for Gmail and
+Calendar only and must not ask for more. The one scope is `drive.file`, files this app
+made. Client secret and refresh token are sealed in `botaccounts`. A service account
+can't be used: it has no Drive storage. Until the account is signed in, or once Google
+refuses the login (Telegram says so), the tools and `prompts/group-sheets.txt` are left
+out of the group prompt.
+
+`create_sheet`, `read_sheet`, `update_sheet` and `share_sheet` are group-only. A sheet
+belongs to the group it was made in (`groupsheets`, by chat id); the model names it by
+title, and a link or id of another group's sheet finds nothing. Anyone with the link can
+view it; `edit` lets anyone with the link change it, `nobody` closes the link; it is never
+searchable. Rows can be added blind, but changing, deleting or rewriting needs contents
+read in the same turn and unchanged since, so what people typed isn't lost. Everything
+goes in as text or numbers, never a formula, and bank, card and ID numbers are refused.
+
 **A group's files can be posted again** (`src/groupFiles.ts`, GEP-297). For every
 document posted in a group, awake or asleep, a pointer is stored in `groupfiles`:
 chat id, message id, `mediaId`, filename, mime type, size, the sender's name (or

@@ -84,6 +84,7 @@
           <li><strong>A note of files posted in a group</strong> — the file's name, type and size, who posted it (the name, not the phone number) and when, and a reference for fetching it, so it can post the file in that same group again, or read it, when someone there asks. Not the file itself. Deleted automatically after 7 days, or as soon as Gepetel leaves the group.</li>
           <li><strong>Things you ask it to keep</strong> — reminders, tasks, polls, and the occasional fact or decision you tell it to remember. You can ask it to delete these anytime.</li>
           <li><strong>Connections you set up</strong> — when you connect a service like Trello to a group, the login token that service gives Gepetel. It's stored encrypted, opened only for the moment a request to that service is made, used only in that group, and deleted the moment anyone in the group disconnects the service.</li>
+          <li><strong>Sheets it makes for a group</strong> — when a group organises a list, Gepetel may put it in a Google Sheet in its own Google account and post the link. Anyone who has the link can open it, and change it if it was opened for editing; it doesn't come up in searches. Gepetel uses a sheet only in the group it was made for. It stays online until someone in the group asks Gepetel to close the link.</li>
           <li><strong>An activity log</strong> — a short record of what it did or chose not to do, which <strong>auto-deletes after 14 days</strong>.</li>
         </ul>
       </section>
@@ -95,6 +96,7 @@
           <li>A WhatsApp messaging gateway, to send and receive messages.</li>
           <li>An AI model provider, to understand messages and write replies.</li>
           <li>A managed database and cloud host, to store the data above and run the service.</li>
+          <li>Google Sheets, for the lists Gepetel keeps for a group in its own Google account.</li>
           <li>Any service a group chooses to connect (Trello, Jira, Notion…) — only that service, only for that group, and only when someone in it asks for something the service does.</li>
         </ul>
         <p style="font-size: 16px; line-height: 1.6; opacity: 0.85; margin: 12px 0 0;">Your data is used to run Gepetel — nothing more. It is never sold, and it isn't used to advertise to you.</p>

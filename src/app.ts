@@ -38,6 +38,7 @@ import usage from "./llmUsage.js";
 import OpenAI from "openai";
 import cron, { sendGrowthOpener } from "./cron.js";
 import googleRest from "./googleRest.js";
+import googleAccount from "./googleAccount.js";
 import appleCal, { AppleError } from "./appleCal.js";
 import appleDav from "./appleDav.js";
 import appleStore from "./appleStore.js";
@@ -1329,6 +1330,18 @@ app.get("/r/:token", async (req, res) => {
 app.get("/oauth/callback", async (req, res) => {
     const q: any = req.query || {};
     const state = String(q.state || "");
+    // Gepetel's own account, signed in from the admin page: no chat is part of it.
+    if (googleAccount.isOwnLogin(state)) {
+        try {
+            if (q.error || !q.code) throw new Error("The login was not completed.");
+            const { email } = await googleAccount.finishLogin(state, String(q.code));
+            res.send(oauthPage(true, "Gepetel's Google account is connected", `Signed in as ${admin.escapeHtml(email)}. Groups can have sheets from now on.`));
+        } catch (e: any) {
+            console.error("Gepetel's own Google login failed:", e?.message || e);
+            res.status(200).send(oauthPage(false, "Not connected", `${admin.escapeHtml(e?.message || "Something went wrong.")} Go back to /google-account to try again.`));
+        }
+        return;
+    }
     if (q.error) {
         // Refused or failed at the provider. Claim the pending row so it can't
         // be replayed, and let the person know in the 1:1.
