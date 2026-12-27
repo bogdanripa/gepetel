@@ -154,6 +154,19 @@ export async function buildMcpContext(chatId: string, deps: HealthDeps, forceRef
     return { tools, lapsed };
 }
 
+/**
+ * One tool call at a time when gpt-6-luna has connected services.
+ *
+ * Asked about a day with two calendars connected, it wanted both at once and
+ * sent the pair of calls to other tools, over and over: search_memory, how_do_i,
+ * once forget_about_them (2026-12-27, 2 of 3 runs, 20 seconds each). One at a
+ * time: 4 of 4 right, in half the time.
+ */
+export function oneAtATime<T extends { model?: any; tools?: any }>(req: T): T {
+    const connected = Array.isArray(req?.tools) && req.tools.some((t: any) => t?.type === "mcp");
+    return connected && /^gpt-6-luna/.test(String(req.model)) ? { ...req, parallel_tool_calls: false } : req;
+}
+
 /** The line appended to the model's instructions when connectors have lapsed. */
 export function lapsedNotice(lapsed: string[], isGroup: boolean): string {
     if (!lapsed.length) return "";

@@ -408,3 +408,9 @@ describe("the moments a dead login is found out", () => {
     assert.deepEqual(res, { ok: true });
   });
 });
+
+test("one call at a time on gpt-6-luna with a service attached, and nowhere else", () => {
+  const mcp = { type: "mcp", server_label: "gmail" }, fn = { type: "function", name: "x" };
+  assert.equal(h.oneAtATime({ model: "gpt-6-luna", tools: [fn, mcp] }).parallel_tool_calls, false);
+  for (const req of [{ model: "gpt-6-luna", tools: [fn] }, { model: "gpt-5.6-luna", tools: [mcp] }, { model: "gpt-6-luna" }]) assert.equal(h.oneAtATime(req), req);
+});

@@ -586,8 +586,9 @@ so `tools` stays the same and the prompt cache holds.
 The same split as for groups, above: `dm.txt` is what every 1:1 reply needs, and
 `dmHowTo.ts` lists the topics (reminders, mail, payments, services…) behind
 `how_do_i`, each with its text in `prompts/dm-how/`. A person's connected
-services (hosted MCP) are always attached. On a phone call every topic is sent
-from the start: one more round would be a second of silence.
+services (hosted MCP) are attached once the model calls `open_service`
+(`openServices.ts`); only their own computer is always there. On a phone call
+every topic and service is sent from the start: one more round would be a second of silence.
 
 - Always replies — every message in a 1:1 is addressed to Gepetel.
 - Casual friend, not an assistant. Never lists capabilities.
