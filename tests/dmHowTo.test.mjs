@@ -38,3 +38,13 @@ test("asking brings a topic's text and tools; a phone call has them all from the
   assert.ok(!call.includes("how_do_i(") && !call.includes("{{"));
   for (const t of ["set_reminder", "send_email", "join_group", "call_business"]) assert.ok(call.includes(t), t);
 });
+
+test("pictures are made without their computer, and what must be exactly right is not a picture (GEP-364)", () => {
+  const h = dm.asking(all, vars), text = h.ask(["pictures"]).instructions.pictures, tools = h.items()[0].tools;
+  assert.deepEqual(names(tools), ["generate_image", "edit_image"]);
+  assert.match(tools[1].description, /one you made/);
+  assert.match(kit.group.find(t => t.name === "edit_image").description, /someone sent/, "a group's own is unchanged");
+  assert.match(text, /never use it, mention it or offer to pair one/);
+  assert.match(text, /exactly right/);
+  assert.match(p.loadPrompt("dm-computer"), /never made here: that is `how_do_i`, topic `pictures`/);
+});

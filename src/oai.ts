@@ -554,6 +554,44 @@ const SEND_ATTACHMENT_TOOL = {
   strict: false,
 };
 
+// Pictures, made and changed: in groups, and in private chats (GEP-364).
+const PICTURE_TOOLS: any[] = [
+  {
+    type: "function",
+    name: "generate_image",
+    description: "Create a brand-new image from a text description and send it to the chat. Use when someone asks you to draw/generate/make an image.",
+    parameters: {
+      type: "object",
+      properties: {
+        prompt: { type: "string", description: "Detailed description of the image to create." },
+        caption: { type: "string", description: "Optional short caption to send with the image." }
+      },
+      required: ["prompt"],
+      additionalProperties: false
+    },
+    strict: false
+  },
+  {
+    type: "function",
+    name: "edit_image",
+    description: "Modify the most recent image someone sent in this chat and send the edited version back. Use when someone shares an image and asks for a change (e.g. 'make the sky blue', 'remove the background').",
+    parameters: {
+      type: "object",
+      properties: {
+        prompt: { type: "string", description: "What to change in the image." },
+        caption: { type: "string", description: "Optional short caption to send with the edited image." }
+      },
+      required: ["prompt"],
+      additionalProperties: false
+    },
+    strict: false
+  }
+];
+// In private his own pictures count as the chat's last one (makePicture).
+const DM_PICTURE_TOOLS: any[] = PICTURE_TOOLS.map(t => t.name === "edit_image"
+  ? { ...t, description: "Modify the most recent picture in this chat, one they sent or one you made, and send the changed version. Use when they ask for a change to it (e.g. 'make the sky blue', 'now make the table red')." }
+  : t);
+
 const DM_HELPER_TOOLS: any[] = [
   // What Gepetel knows about the person, kept from their 1:1 (the "About you"
   // tab of Manage Memories). Groups had these; a 1:1 had none — what the
@@ -1885,6 +1923,8 @@ async function generateReply(
     // Nobody reads out an invite link on a call.
     ...(!onCall && wa.canJoinGroups() ? [JOIN_GROUP_TOOL] : []),
     LOOK_TOOL,
+    // A call has no picture to show.
+    ...(onCall ? [] : DM_PICTURE_TOOLS),
     ...MCP_DM_TOOLS,
     ...(privateMcp.some((t: any) => gmailFiles.isGmailServer(t.server_url)) ? [SEND_ATTACHMENT_TOOL, READ_ATTACHMENT_TOOL] : []),
   ];
@@ -2291,6 +2331,8 @@ async function generateReply(
           },
           botPhone: u.BOT_PHONE_DISPLAY,
         });
+      } else if (name === "generate_image" || name === "edit_image") {
+        result = await makePicture(userId, name, args, true);
       } else if (name === "public_holidays") {
         result = await holidays.publicHolidays(args);
       } else if (name === "list_group_members") {
@@ -3193,36 +3235,7 @@ const ALL_TOOLS: OpenAI.Responses.Tool[] = [
     },
     strict: false
   },
-  {
-    type: "function",
-    name: "generate_image",
-    description: "Create a brand-new image from a text description and send it to the chat. Use when someone asks you to draw/generate/make an image.",
-    parameters: {
-      type: "object",
-      properties: {
-        prompt: { type: "string", description: "Detailed description of the image to create." },
-        caption: { type: "string", description: "Optional short caption to send with the image." }
-      },
-      required: ["prompt"],
-      additionalProperties: false
-    },
-    strict: false
-  },
-  {
-    type: "function",
-    name: "edit_image",
-    description: "Modify the most recent image someone sent in this chat and send the edited version back. Use when someone shares an image and asks for a change (e.g. 'make the sky blue', 'remove the background').",
-    parameters: {
-      type: "object",
-      properties: {
-        prompt: { type: "string", description: "What to change in the image." },
-        caption: { type: "string", description: "Optional short caption to send with the edited image." }
-      },
-      required: ["prompt"],
-      additionalProperties: false
-    },
-    strict: false
-  }
+  ...PICTURE_TOOLS,
 ];
 
 /** Gepetel at work in a group: everything it does — the reply, its tools, what
@@ -3529,18 +3542,8 @@ async function groupReplyBehindWall(
       } else if (name === "read_url") {
         // Fetch a specific URL and return its readable text.
         result = await wa.readUrl(args.url);
-      } else if (name === "generate_image") {
-        const b64 = await generateImage(args.prompt);
-        if (b64) { await say.showAndRemember(chatId, b64, args.caption || "", "generated image"); result = "Image generated and sent to the chat."; }
-        else result = "Image generation failed.";
-      } else if (name === "edit_image") {
-        const src = await m.getLastImage(chatId);
-        if (!src) { result = "There's no recent image in this chat to edit."; }
-        else {
-          const b64 = await editImage(src, args.prompt);
-          if (b64) { await say.showAndRemember(chatId, b64, args.caption || "", "edited image"); result = "Edited image sent to the chat."; }
-          else result = "Image edit failed.";
-        }
+      } else if (name === "generate_image" || name === "edit_image") {
+        result = await makePicture(chatId, name, args);
       } else {
         if (!m.toolFunctions[name as keyof typeof m.toolFunctions]) {
           throw new Error(`Function not implemented: ${name}`);
@@ -3838,6 +3841,24 @@ async function editImage(imageSrc: string, prompt: string): Promise<string | nul
     }
 }
 
+/** generate_image and edit_image, for a group and a private chat: make the
+ *  picture, send it, and tell the model what really happened — a picture
+ *  WhatsApp refused was not sent. `keep`: it becomes the chat's last picture,
+ *  so the next change is made to it (private chats, GEP-364). */
+async function makePicture(chatId: string, name: "generate_image" | "edit_image", args: any, keep = false): Promise<any> {
+    const editing = name === "edit_image";
+    const src = editing ? await m.getLastImage(chatId) : "";
+    if (editing && !src) return { error: "There's no recent picture in this chat to change. Ask them to send it." };
+    const prompt = String(args.prompt || "");
+    const b64 = editing ? await editImage(src, prompt) : await generateImage(prompt);
+    if (!b64) return { error: `The picture could not be ${editing ? "changed" : "made"}, so nothing was sent. Say so in one line.` };
+    if (!await say.showAndRemember(chatId, b64, args.caption || "", editing ? "edited image" : "generated image"))
+        return { error: "WhatsApp did not accept the picture, so they did NOT get it. Say so in one line." };
+    if (keep) await m.setLastImage(chatId, `data:image/png;base64,${b64}`)
+        .catch((e: any) => console.error("the picture he made was not kept as the last one:", e?.message || e));
+    return editing ? "Edited image sent to the chat." : "Image generated and sent to the chat.";
+}
+
 // What someone is actually called, from the name their phone saved.
 //
 // u.firstName() took the first token, which is the SURNAME whenever a contact is
@@ -3895,7 +3916,7 @@ export function replayKit(): { group: any[]; dm: any[]; dmGroups: any[] } {
   // SCHEDULE_TOOLS (send_message_now, create_scheduled_task, …) are offered in
   // every real 1:1 reply; without them a case about posting to a group could
   // only ever answer "I can't post from here" (GEP-169).
-  return { dmGroups: [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL], group: groupTools(true, true).filter((t: any) => t?.type === "function"), dm: [CONTACT_CREATOR_TOOL, outbound.CALL_BUSINESS_TOOL, CONNECT_COMPUTER_TOOL, FOLLOW_TOOL, ...MCP_DM_TOOLS, CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, JOIN_GROUP_TOOL, LOOK_TOOL, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS, ...SCHEDULE_TOOLS].filter((t: any) => t?.type === "function") };
+  return { dmGroups: [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL], group: groupTools(true, true).filter((t: any) => t?.type === "function"), dm: [CONTACT_CREATOR_TOOL, outbound.CALL_BUSINESS_TOOL, CONNECT_COMPUTER_TOOL, FOLLOW_TOOL, ...MCP_DM_TOOLS, CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, JOIN_GROUP_TOOL, LOOK_TOOL, ...DM_PICTURE_TOOLS, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS, ...SCHEDULE_TOOLS].filter((t: any) => t?.type === "function") };
 }
 
 export default { readAttachedFile, replayKit, verifyBusinessPhone, generateCallLimitMessage, generateCallsExtendedConfirmation, completeMcpOAuth, completeAppleCalendar, startReconnect, failedAgain, generateNameDayNote, mcpContextForGroup, generateReply, goalCheck, decideFollowUp, answersFollowUp, generateCapabilityNudge, firstNameOf, dmHelperTools, generateGroupGreeting, generateGroupReply, getImageDescription, readDocument, shouldRespondToGroup, detectPushback, generateGossip, generateDailyLimitMessage, generateGrowthOpener, generateOutreachFollowUp, generateFollowUp, summariseOutreach, generatePaymentGroupMessage, generatePaymentDmConfirmation, transcribeVoice, generateScheduledContent };

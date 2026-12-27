@@ -18,6 +18,7 @@ export const TOPICS: Topics = {
     mail: { when: "write, send or answer an email, what an email asks for, what is in a file attached to one, putting something in their calendar or inviting someone", tools: ["send_email", "reply_to_email", "read_email_attachment", "send_email_attachment"] },
     payments: { when: "anything about an invoice, a bill, a payment or its proof, and the sender's reply about one; ask for it together with `mail`", tools: [] },
     contacts: { when: "someone's number, address or who they are (\"my wife\", \"the plumber\"), keeping or deleting a contact, a shared contact card", tools: ["save_contact", "find_contacts", "delete_contact"] },
+    pictures: { when: "draw, make or generate a picture; change the last one in this chat, theirs or yours. No computer needed", tools: ["generate_image", "edit_image"] },
     places: { when: "a restaurant or venue: phone, address, hours, what it offers", tools: ["get_place_info"] },
     business_call: { when: "phone a business for them, to book or ask (ringing THEM is `reminders`)", tools: ["call_business"] },
     follow: { when: "\"keep me posted\", track a parcel, an order or a refund, watch something; their answer about a plan your check-ins asked about; stop or start your check-ins", tools: ["follow_for_them", "track_plan", "set_check_ins"] },

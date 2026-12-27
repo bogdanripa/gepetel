@@ -1,0 +1,120 @@
+// GEP-364: pictures made and changed in a private chat, through the real reply
+// loop and a real database, with the model, the image API and WhatsApp stubbed.
+import { test, before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { testDbUrl } from "./helpers/testDb.mjs";
+import { nextCall, offered } from "./helpers/howDoI.mjs";
+const TEST_DB = testDbUrl(); // throws on a URL that is not a throwaway
+const skip = TEST_DB ? false : "set TEST_DATABASE_URL (a throwaway DB) to run";
+const DM = "40711364364@s.whatsapp.net", G = "120363364000000001@g.us";
+const b64 = s => Buffer.from(s).toString("base64"), uri = s => `data:image/png;base64,${b64(s)}`;
+let m, oai, whapi, mongoose, db, api, send, seq = 0;
+let script, outputs, tools, paid, sent, imageFails, refused;
+
+before(async () => {
+  if (skip) return;
+  api = http.createServer((req, res) => {
+    const chunks = [];
+    req.on("data", d => chunks.push(d));
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks), json = (code, o) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
+      if (req.url.includes("/images/")) {
+        paid.push({ url: req.url, raw: raw.toString("latin1") });
+        return imageFails ? json(400, { error: { message: "refused by the safety system" } }) : json(200, { data: [{ b64_json: b64(`picture ${paid.length}`) }] });
+      }
+      const q = JSON.parse(raw.toString() || "{}");
+      for (const i of Array.isArray(q.input) ? q.input : []) if (i.type === "function_call_output") outputs.push(JSON.parse(i.output));
+      tools.push(...offered(q));
+      const next = script.length ? nextCall(q, ...script[0]) : null;
+      if (next?.name === script[0]?.[0]) script.shift();
+      json(200, {
+        id: `resp-${++seq}`, object: "response", status: "completed", model: "stub", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+        output: [next ? { type: "function_call", id: `fc-${seq}`, call_id: `call-${seq}`, ...next }
+          : { type: "message", id: `msg-${seq}`, role: "assistant", content: [{ type: "output_text", text: "ok", annotations: [] }] }],
+      });
+    });
+  });
+  await new Promise(r => api.listen(0, "127.0.0.1", r));
+  process.env.GEPETEL_DATABASE_URL = TEST_DB;
+  process.env.OPENAI_API_KEY = "stub";
+  process.env.OPENAI_BASE_URL = `http://127.0.0.1:${api.address().port}`;
+  delete process.env.TELEGRAM_BOT_TOKEN;
+  delete process.env.WA_PROVIDER;   // whapi, whose send is stubbed below
+  mongoose = (await import("mongoose")).default;
+  m = (await import("../dist/mongo.js")).default;
+  oai = (await import("../dist/oai.js")).default;
+  whapi = (await import("../dist/whapi.js")).default;
+  send = whapi.sendWhatsAppImage;
+  whapi.sendWhatsAppImage = async (to, image, caption) => { sent.push({ to, image, caption }); return refused ? null : `img-${sent.length}`; };
+  for (let i = 0; i < 100 && mongoose.connection.readyState !== 1; i++) await new Promise(r => setTimeout(r, 100));
+  db = mongoose.connection.db;
+});
+const clean = async () => { for (const c of ["groups", "messagearchives"]) await db.collection(c).deleteMany({ chatId: { $in: [DM, G] } }); };
+beforeEach(async () => { if (skip) return; script = []; outputs = []; tools = []; paid = []; sent = []; imageFails = refused = false; await clean(); });
+after(async () => {
+  if (skip) return;
+  await clean();
+  whapi.sendWhatsAppImage = send;
+  api.close(); api.closeAllConnections();
+  await mongoose.disconnect();
+  setTimeout(() => process.exit(process.exitCode || 0), 200).unref();
+});
+const ask = (message, ...calls) => { script = calls; return oai.generateReply("Ana", message, [], "Europe/Bucharest", DM); };
+const last = () => outputs.at(-1);
+
+test("a new picture is sent and becomes the last one: the next change is made to it, not to their older photo", { skip }, async () => {
+  await m.setLastImage(DM, uri("their old photo"));
+  await ask("Make me a picture of a chessboard", ["generate_image", { prompt: "a chessboard on a table" }]);
+  assert.match(last(), /sent to the chat/);
+  assert.deepEqual(sent.map(s => [s.to, s.image]), [[DM, b64("picture 1")]]);
+  assert.equal(await m.getLastImage(DM), uri("picture 1"));
+  await ask("now make the table red", ["edit_image", { prompt: "make the table red" }]);
+  assert.match(paid[1].url, /images\/edits/);
+  assert.ok(paid[1].raw.includes("picture 1") && !paid[1].raw.includes("their old photo"));
+  assert.equal(sent.length, 2);
+  assert.equal(await m.getLastImage(DM), uri("picture 2"), "and the changed one is the last now");
+});
+
+test("a photo they sent is changed", { skip }, async () => {
+  await m.setLastImage(DM, uri("their photo"));
+  await ask("make the sky blue", ["edit_image", { prompt: "make the sky blue" }]);
+  assert.ok(paid[0].raw.includes("their photo"));
+  assert.equal(sent.length, 1);
+});
+
+test("nothing to change: he is told to ask for it, and no image call is paid for", { skip }, async () => {
+  await ask("make the sky blue", ["edit_image", { prompt: "make the sky blue" }]);
+  assert.match(last().error, /Ask them to send it/);
+  assert.equal(paid.length + sent.length, 0);
+});
+
+for (const [tool, what] of [["generate_image", "made"], ["edit_image", "changed"]]) {
+  test(`${tool}: a failed image call and a refused send both reach the model as failures, and the last picture stays`, { skip }, async () => {
+    await m.setLastImage(DM, uri("their photo"));
+    imageFails = true;
+    await ask("please", [tool, { prompt: "x" }]);
+    assert.match(last().error, new RegExp(`could not be ${what}`));
+    assert.equal(sent.length, 0);
+    imageFails = false; refused = true;
+    await ask("please", [tool, { prompt: "x" }]);
+    assert.equal(sent.length, 1);
+    assert.match(last().error, /did not accept/);
+    assert.equal(await m.getLastImage(DM), uri("their photo"));
+  });
+}
+
+test("on a phone call the picture tools are not there", { skip }, async () => {
+  await oai.generateReply("Ana", "hi", [], "Europe/Bucharest", DM, [], null, { chatId: DM, pending: [], pendingAddressed: [], merged: [], mergedAddressed: [], sawMention: false, quotedIds: [], closed: false, voice: true });
+  assert.ok(tools.includes("set_reminder"));
+  assert.ok(!tools.includes("generate_image") && !tools.includes("edit_image"));
+});
+
+test("in a group a picture is made as before, and the last picture stays the one a member sent", { skip }, async () => {
+  await m.setLastImage(G, uri("a member's photo"));
+  script = [["generate_image", { prompt: "a cat" }]];
+  await oai.generateGroupReply(G, "Office", 2, [], "Ana: @gepetel draw a cat", 0, true, undefined, "40711364364");
+  assert.deepEqual(sent.map(s => s.to), [G]);
+  assert.match(last(), /sent to the chat/);
+  assert.equal(await m.getLastImage(G), uri("a member's photo"));
+});
