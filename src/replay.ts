@@ -13,9 +13,11 @@
 //   node dist/replay.js --only family --runs 3
 //   node dist/replay.js --only gossip --verbose   what every run said
 //
-// It costs real money on the production key. The whole file repeated
-// (--runs > 1 without --only), or more than MAX_RUNS runs in all, is refused
-// unless --i-know-it-costs is passed — see costGuard.
+// It costs real money, out of the $2 a day all agents share (agentBudget.ts):
+// a run whose estimate would pass it is refused, and one that passes it stops.
+// So is the whole file repeated (--runs > 1 without --only), or more than
+// MAX_RUNS runs in all (costGuard). --i-know-it-costs lifts these; it needs
+// the owner's written yes.
 //
 // Kind "gossip" is the unprompted post (prompts/gossip.txt, sent by the cron):
 // the case's history carries minutes-ago, the transcript is built by the same
@@ -31,8 +33,7 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import OpenAI from "openai";
-import mongoose from "mongoose";
+import type OpenAI from "openai";
 import p from "./prompts.js";
 import u from "./util.js";
 import type { GroupZone } from "./util.js";
@@ -44,7 +45,8 @@ const voiceNote = { askNote };
 import { lapsedNotice } from "./mcpHealth.js";
 import outbound from "./voiceOutbound.js";
 import backlog from "./creditsBacklog.js";
-import usage from "./llmUsage.js";
+import usage, { type Items } from "./llmUsage.js";
+import budget from "./agentBudget.js";
 import holidays from "./holidays.js";
 
 /** [from, text], and for kind "gossip" how many minutes ago it was said. */
@@ -443,41 +445,23 @@ export function costGuard(o: { only: string; cases: number; runs: number; confir
     return null;
 }
 
-/** Live runs all replays together may make in 24 hours, counted in the
- *  database, so thirty agents each within MAX_RUNS still share one ceiling. */
-export const DAILY_RUNS = 600;
-/** How long a replay holds the lock before another may take it over (a crashed one). */
-const LOCK_MS = 30 * 60_000;
-
-/** Why the shared budget refuses this plan, or null. Pure. */
-export function budgetGuard(o: { usedToday: number; planned: number; confirmed: boolean }): string | null {
-    if (o.confirmed || o.usedToday + o.planned <= DAILY_RUNS) return null;
-    return `refused: replays have made ${o.usedToday} live runs in the last 24 hours; ${o.planned} more would pass the shared ${DAILY_RUNS}. Ask the owner, or wait.`;
+/** Every model a replay of these cases calls. */
+export function modelsOf(cases: Pick<Case, "kind">[], forced: string): string[] {
+    return [...new Set(cases.map(c => c.kind === "group" ? forced || MODELS.group() : c.kind === "dm" ? forced || MODELS.dm() : c.kind === "gossip" ? MODELS.unprompted() : MODELS.small()))];
 }
 
-/** One replay at a time, and every run counted, in the database the
- *  container already uses. Without a database (a laptop) there is no shared
- *  budget, and it says so. Returns a release function, or a refusal. */
-async function claim(planned: number, only: string, confirmed: boolean): Promise<{ release: () => Promise<void> } | { refused: string }> {
-    const url = process.env["GEPETEL_DATABASE_URL"] || process.env["GEPETEL_DATABASE_URL1"] || "";
-    if (!url) { console.warn("no database configured — the shared daily replay budget is not checked"); return { release: async () => {} }; }
-    if (mongoose.connection.readyState !== 1) await (mongoose.connection.readyState === 2 ? mongoose.connection.asPromise() : mongoose.connect(url));
-    const col = mongoose.connection.db!.collection<any>("replaybudget");
-    const now = new Date(), me = `${process.pid}-${now.getTime()}`;
-    try {
-        await col.findOneAndUpdate({ _id: "lock", $or: [{ until: { $lt: now } }, { until: { $exists: false } }] }, { $set: { until: new Date(now.getTime() + LOCK_MS), by: me, only, planned } }, { upsert: true });
-    } catch (e: any) {
-        if (e?.code !== 11000) throw e;
-        const held = await col.findOne({ _id: "lock" });
-        return { refused: `refused: another replay is running (${held?.planned ?? "?"} runs${held?.only ? `, --only ${held.only}` : ""}, until ${held?.until?.toISOString?.() ?? "?"}). Two at once hit 429s and get re-run — wait for it.` };
-    }
-    const release = async () => { await col.updateOne({ _id: "lock", by: me }, { $set: { until: new Date(0) } }).catch(() => {}); };
-    const [used] = await col.aggregate([{ $match: { kind: "run", at: { $gt: new Date(now.getTime() - 86_400_000) } } }, { $group: { _id: null, n: { $sum: "$runs" } } }]).toArray();
-    const refused = budgetGuard({ usedToday: used?.n || 0, planned, confirmed });
-    if (refused) { await release(); return { refused }; }
-    await col.insertOne({ kind: "run", at: now, runs: planned, only });
-    await col.createIndex({ at: 1 }, { expireAfterSeconds: 7 * 86_400 }).catch(() => {});
-    return { release };
+/** What a run of this case should cost, from the size of what it sends: a
+ *  first round written to the cache, a second read from it (tool calls), and
+ *  a thousand tokens out. A search brings pages in. Rough, and on the high
+ *  side: the budget is held to what calls really cost, before each one. */
+export function estimateUsd(c: Case, kit: { group: any[]; dm: any[]; dmGroups: any[] }, forced: string): number {
+    const [model] = modelsOf([c], forced);
+    const searches = c.web || c.kind === "gossip";
+    const full = c.kind === "group" || c.kind === "dm";
+    const sent = c.kind === "group" ? groupInstructions(c) + JSON.stringify(kit.group) : c.kind === "dm" ? dmInstructions(c) + JSON.stringify([kit.dm, kit.dmGroups]) : p.loadPrompt("gossip");
+    const tokens = Math.ceil((sent.length + JSON.stringify(c).length) / 4) + (searches ? 15_000 : 0);
+    const items: Items = { write_30m: tokens, text_cached: full ? tokens : 0, text_out: 1_000, searches: searches ? 1 : 0 };
+    return usage.usdOf(model, items) ?? 0;   // no price: refused by the guard, whatever this says
 }
 
 export async function main(): Promise<number> {
@@ -485,23 +469,25 @@ export async function main(): Promise<number> {
     const cases: Case[] = fs.readdirSync(DIR).filter(f => f.endsWith(".json")).sort()
         .flatMap(f => JSON.parse(fs.readFileSync(path.join(DIR, f), "utf8")) as Case[])
         .filter(c => !only || `${c.name} ${c.from || ""} ${c.kind}`.toLowerCase().includes(only));
-    const refused = costGuard({ only, cases: cases.length, runs, confirmed: process.argv.includes("--i-know-it-costs") });
+    if (!cases.length) { console.error(`no case matches --only ${only}`); return 2; }
+    const refused = costGuard({ only, cases: cases.length, runs, confirmed: budget.saidYes() });
     if (refused) { console.error(refused); return 2; }
-    const claimed = await claim(cases.length * runs, only, process.argv.includes("--i-know-it-costs"));
-    if ("refused" in claimed) { console.error(claimed.refused); return 2; }
-    // What it spent, said at the end and written where the relay's own calls are (llmUsage.ts).
-    try { return await usage.from("replay", () => replayAll(cases, runs, forced, min, verbose)); }
-    finally {
-        const s = usage.spent();
-        console.log(`\nthis replay made ${s.calls} model call(s): $${s.usd.toFixed(2)}${s.unpriced ? ` (and ${s.unpriced} with no price on the list)` : ""}`);
-        await usage.flush();
-        await claimed.release();
+    // oai.js builds its client when it is imported, and won't without a key.
+    process.env.OPENAI_API_KEY = budget.agentKey();
+    const kit = cases.some(c => c.kind === "group" || c.kind === "dm") ? (await import("./oai.js")).replayKit() : { group: [], dm: [], dmGroups: [] };
+    const plannedUsd = runs * cases.reduce((sum, c) => sum + estimateUsd(c, kit, forced), 0);
+    console.log(`${cases.length} case(s) × ${runs} run(s), estimated at $${plannedUsd.toFixed(2)}`);
+    try {
+        return await budget.guarded({ source: "replay", name: `replay${only ? ` --only ${only}` : ""}`, plannedUsd, models: modelsOf(cases, forced) },
+            ({ client }) => replayAll(client, kit, cases, runs, forced, min, verbose));
+    } catch (e) {
+        if (!(e instanceof budget.Refused)) throw e;
+        console.error(e.message);
+        return 2;
     }
 }
 
-async function replayAll(cases: Case[], runs: number, forced: string, min: number, verbose: boolean): Promise<number> {
-    const client = usage.meter(new OpenAI());
-    const kit = cases.some(c => c.kind === "group" || c.kind === "dm") ? (await import("./oai.js")).replayKit() : { group: [], dm: [], dmGroups: [] };
+async function replayAll(client: OpenAI, kit: { group: any[]; dm: any[]; dmGroups: any[] }, cases: Case[], runs: number, forced: string, min: number, verbose: boolean): Promise<number> {
     console.log(`${cases.length} case(s) × ${runs} run(s) = ${cases.length * runs} live run(s), each a full reply plus a check — group replies on ${forced || MODELS.group()}, 1:1 on ${forced || MODELS.dm()}, unprompted on ${MODELS.unprompted()}, checks on ${MODELS.small()}\n`);
     let passed = 0, total = 0;
     const results = await Promise.all(cases.map(async c => {

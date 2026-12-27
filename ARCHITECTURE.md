@@ -1437,7 +1437,7 @@ answers `400 invalid_model` ("Model … is not supported in realtime mode.") on
 `/v1/live/sessions` and `/v1/realtime/calls` (tried 2026-12-23); the phone line's
 `/accept` routes need a real incoming call, so theirs isn't known. On any other
 call `invalid_model` sends nothing. Every OpenAI client in `src/` is created inside `meter()`, which
-`tests/meteredClients.test.mjs` checks. Replays never alert. It is one message per model, ever: the claim is a document per model
+`tests/meteredClients.test.mjs` checks. Replays and one-off scripts never alert. It is one message per model, ever: the claim is a document per model
 in `modelalerts` (delete it to be told again). If Telegram doesn't take the
 message, the claim is given back and the next failed call tries again.
 
@@ -1555,6 +1555,7 @@ curl -X POST https://<host>/api/send \
 | `WA_GATEWAY_TOKEN` | Secret Manager / `.env` | wa-gateway number token; also verifies inbound `X-Wa-Gateway-Token` |
 | `WA_GATEWAY_PHONE_NUMBER_ID` | Env var | Path segment on sends; cosmetic (the token routes) |
 | `OPENAI_API_KEY` | Secret Manager / `.env` | OpenAI API key |
+| `OPENAI_TEST_API_KEY` | `.env` | Optional: the key replays and one-off scripts use instead (`agentBudget.ts`); real chats and calls never do |
 | `GEPETEL_DATABASE_URL` | Secret Manager / `.env` | MongoDB Atlas connection string |
 | `CRON_SECRET` | Secret Manager / `.env` | Auth token for cron endpoints and admin UI. Accepted either as the `X-Cron-Key` header (Cloud Scheduler) or as `key` in the JSON body (the Pi's cron dispatcher, which cannot send headers) |
 | `PUBLIC_BASE_URL` | Env var | Where the marketing site and checkout live. Feeds the pay link and the `{{siteurl}}` the prompts hand out. Defaults to `https://gepetel.bogdanripa.com` |

@@ -26,7 +26,10 @@ the exact content of a list argument, `expect.argsNot` what no call may carry.
 answer from the arguments he passed, as production does. A pattern with `\\?` in
 it reads the reply without its links.
 
-Nothing is sent and nothing is stored. Run them before changing a prompt or a
+Replays share a $2-a-day budget with every other agent run, and the whole file
+is estimated at more than that: see *Costs* in `CLAUDE.md`. Use `--only`.
+
+Nothing is sent and nothing is stored but what each call cost. Run them before changing a prompt or a
 model. When something goes wrong in a chat, the fix comes with a case here.
 
 Never paste a real conversation: change the names, the numbers and anything

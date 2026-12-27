@@ -65,7 +65,7 @@ const seen = new WeakSet<object>();
 /** A model call failed. Never throws; resolves when any message is out. */
 export async function failure(model: string, e: any, f: Failure = {}): Promise<void> {
     try {
-        if (f.source === "replay" || !isModelGone(e, f.callStart)) return;
+        if ((f.source && f.source !== "relay") || !isModelGone(e, f.callStart)) return;
         if (mongoose.connection.readyState !== 1) return;
         if (seen.has(e)) return;
         seen.add(e);
