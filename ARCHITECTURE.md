@@ -71,8 +71,8 @@ The Express app is still wrapped with `@google-cloud/functions-framework`, so it
 - `gpt-5.6-luna` — private replies, pictures in groups, and the small checks: the gatekeeper (`should-reply.txt`), pushback after an unprompted post (`pushback.txt`), first names (`first-name.txt`)
 - `gpt-5.6-terra` — pictures in private chats
 - `gpt-5.6-luna` for the Mac agent too, through `/device/llm`. Agents already installed still ask for the retired `gpt-5-nano` with effort `minimal`; the server runs that as luna with effort `none` (`device/llm.ts`)
-- `gpt-image-2` (quality `medium`) — image generation and editing
-- `gpt-transcribe` — voice note transcription
+- `gpt-image-2.6-flare` — new pictures (quality `high`) and edits (quality `medium`). At `medium` it drew "ş" for "ș" in new pictures
+- `gpt-transcribe` — voice notes, and what the other person says on Realtime calls (`TRANSCRIBE_MODEL`, `voice.ts`). A call sends it the name "Gepetel" and language codes as hints; a code OpenAI doesn't take makes it refuse the whole call, so a language we can't map is left out
 
 Use the exact `gpt-5.6-luna` id, never the `gpt-5.6` alias — that alias routes
 to Sol, which costs 25x as much per token.
@@ -1436,7 +1436,14 @@ call to a business and the test page: `voice.ts` records it as a failed row
 answers `400 invalid_model` ("Model … is not supported in realtime mode.") on
 `/v1/live/sessions` and `/v1/realtime/calls` (tried 2026-12-23); the phone line's
 `/accept` routes need a real incoming call, so theirs isn't known. On any other
-call `invalid_model` sends nothing. Every OpenAI client in `src/` is created inside `meter()`, which
+call `invalid_model` sends nothing. A Realtime call names a second model, the one
+that writes down what the caller says (GEP-318). A refusal that names it is
+recorded against it (api `transcription`), not the voice. When it is missing,
+`/v1/realtime/calls` answers a bare 504 (tried 2026-12-27), so after a 5xx or no
+answer the same session is sent once, in the background, to the free
+`/v1/realtime/client_secrets`, which does say `model_not_found`. A transcription
+that fails during a call is a failed row (`voice:call`), and alerts if its code or
+text says the model is gone; the call goes on. Every OpenAI client in `src/` is created inside `meter()`, which
 `tests/meteredClients.test.mjs` checks. Replays never alert. It is one message per model, ever: the claim is a document per model
 in `modelalerts` (delete it to be told again). If Telegram doesn't take the
 message, the claim is given back and the next failed call tries again.

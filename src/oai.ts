@@ -3742,10 +3742,20 @@ Start the output with a one-line tag of what it is (e.g. "Math problem:", "Scree
     return description;
 }
 
+// Pictures (GEP-318, picked in the trial of 2026-12-27). New ones are "high"
+// because at "medium" this model draws the Turkish "ş" for the Romanian "ș".
+const IMAGE_MODEL = "gpt-image-2.6-flare";
+export function newPictureRequest(prompt: string) {
+    return { model: IMAGE_MODEL, prompt, size: "1024x1024" as const, quality: "high" as const, n: 1 };
+}
+export function editPictureRequest<T>(image: T, prompt: string) {
+    return { model: IMAGE_MODEL, image, prompt, quality: "medium" as const };
+}
+
 // Generate an image from a text prompt. Returns base64 PNG (or null on failure).
 async function generateImage(prompt: string): Promise<string | null> {
     try {
-        const r: any = await client.images.generate({ model: "gpt-image-2", prompt, size: "1024x1024", quality: "medium", n: 1 });
+        const r: any = await client.images.generate(newPictureRequest(prompt));
         return r?.data?.[0]?.b64_json || null;
     } catch (e: any) {
         console.error("generateImage failed:", e?.message || e);
@@ -3776,7 +3786,7 @@ async function loadImageFile(src: string) {
 async function editImage(imageSrc: string, prompt: string): Promise<string | null> {
     try {
         const file = await loadImageFile(imageSrc);
-        const r: any = await client.images.edit({ model: "gpt-image-2", image: file, prompt, quality: "medium" });
+        const r: any = await client.images.edit(editPictureRequest(file, prompt));
         return r?.data?.[0]?.b64_json || null;
     } catch (e: any) {
         console.error("editImage failed:", e?.message || e);

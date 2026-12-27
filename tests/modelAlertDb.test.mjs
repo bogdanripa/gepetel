@@ -59,6 +59,19 @@ const REFUSED = {
   realtime: 'Model "gpt-made-up-317" is not supported in realtime mode. See https://platform.openai.com/docs/models for a list of supported models.',
 };
 
+test("an error in an event, with no HTTP status: the code, or a text that names the model as gone", () => {
+  const MODEL = "gpt-transcribe";
+  for (const e of [
+    { code: "model_not_found", message: "whatever" }, { code: "invalid_model" },
+    { type: "invalid_request_error", message: "The model `gpt-transcribe` does not exist or you do not have access to it." },
+    { code: "model_deprecated", message: "The model gpt-transcribe has been deprecated" },
+  ]) assert.equal(a.isModelGoneEvent(MODEL, e), true, JSON.stringify(e));
+  for (const e of [
+    { code: "audio_unintelligible", message: "The audio could not be transcribed." }, { message: "The model could not finish: item not found" },
+    { code: "rate_limit_exceeded", message: "Rate limit reached for model gpt-transcribe" }, { type: "server_error" }, {}, null, undefined,
+  ]) assert.equal(a.isModelGoneEvent(MODEL, e), false, JSON.stringify(e));
+});
+
 test("a call OpenAI refused to start: invalid_model and model_not_found count on any 4xx but a 429, and only there", () => {
   for (const text of Object.values(REFUSED)) {
     const e = err(400, text, "invalid_model");
