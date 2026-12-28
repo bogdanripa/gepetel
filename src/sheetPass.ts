@@ -118,7 +118,7 @@ export function allowed(answer: Answer, rows: string[][], messages: Line[], open
         const no = (why: string) => { refused.push(`cell: ${why}`); };
         if (from === undefined) { no("rests on no message"); continue; }
         if (!at || !row || at.row === 0 || at.col >= width || !row.some(c => c.trim())) { no("not a cell of an entry"); continue; }
-        if (tooPrivate([value])) { no("an account, card or ID number"); continue; }
+        if (tooPrivate([given])) { no("an account, card or ID number"); continue; }
         const was = row[at.col] ?? "";
         if (value === "" && given !== "") { no("only a phone number or a handle"); continue; }
         if (!was.trim()) {

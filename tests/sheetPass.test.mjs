@@ -44,6 +44,11 @@ test("a phone number or a handle never goes in; dates, times and amounts do", ()
 test("an account, card or ID number keeps its row out, and only its row", () => {
   const r = P.allowed(answer([add(["bani", "RO49 AAAA 1B31 0075 9384 0000", "Radu"]), add(["bere", "", "Radu"])], [set("B4", "1900101123457")]), ROWS, said(["Radu", "x"]), false);
   assert.deepEqual([r.add.length, r.cells.length, r.refused.length], [1, 0, 2]);
+  // Nor is a part of one written: what looks like a phone number inside it isn't cut out first.
+  for (const v of ["1900101123457", "RO49AAAA1B31007593840000", "4111 1111 1111 1111"]) {
+    const x = P.allowed(answer([], [set("B4", v)]), ROWS, said(["Radu", "x"]), false);
+    assert.deepEqual([x.cells, x.refused], [[], ["cell: an account, card or ID number"]], v);
+  }
 });
 
 test("an empty cell is filled in any sheet; a filled one only where nobody else could type, by someone named in the row", () => {
