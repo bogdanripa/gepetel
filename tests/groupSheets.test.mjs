@@ -184,3 +184,48 @@ test("the prompt speaks of sheets only when there is an account for them", () =>
   assert.match(new howTo.HowTo(all).ask(["sheets"]).instructions.sheets, /create_sheet/);
   assert.match(new howTo.HowTo(without).ask(["sheets"]).error, /No such topic/);
 });
+
+test("rows for a kept sheet go in only over what was just read; for any other nothing changes", async () => {
+  const w = world(); await w.run(A, "create_sheet", LIST);
+  const row = { add_rows: [["Desert", "plăcintă", "Ioana"]] }, f = w.file();
+  assert.equal((await w.run(A, "update_sheet", row)).updated, true);
+  w.rows[0].keep = true;
+  const r = await w.run(A, "update_sheet", row);
+  assert.equal(r.updated, false);
+  assert.match(JSON.stringify(r.rows), /plăcintă/);
+  assert.equal(f.rows.length, 4);
+  f.rows.push(["", "bere", "Radu"]);
+  assert.equal((await w.run(A, "update_sheet", row)).updated, false, "changed since");
+  assert.equal((await w.run(A, "update_sheet", row)).updated, true);
+});
+
+test("the compare covers the rows he isn't shown", async () => {
+  const w = world(); await w.run(A, "create_sheet", LIST);
+  w.file().rows = Array.from({ length: 900 }, (_, i) => [`${i}`, "a".repeat(60)]);
+  await w.run(A, "read_sheet", {});
+  w.file().rows.push(["nou"]);
+  assert.equal((await w.run(A, "update_sheet", { change_cells: [{ cell: "A2", value: "x" }] })).updated, false);
+});
+
+test("was_open is written down before Google opens the sheet, also when an open one is locked, and never goes back", async () => {
+  const at = async (act, prep = () => {}) => {   // what the record said when Google was asked
+    const w = world(); await prep(w); const seen = [], fetch = w.g.fetch;
+    w.d.google = S.googleWith(async (u, o) => { if (/permissions/.test(String(u)) && (o?.method || "GET") !== "GET") seen.push(!!w.rows[0].was_open); return fetch(u, o); }, async () => "at-1", async () => "b@example.com");
+    await act(w); return [seen, !!w.rows[0].was_open];
+  };
+  const share = access => w => w.run(A, "share_sheet", { access }), make = w => w.run(A, "create_sheet", LIST);
+  assert.deepEqual(await at(w => w.run(A, "create_sheet", { ...LIST, everyone_can_edit: true })), [[true], true]);
+  assert.deepEqual(await at(make), [[false], false]);
+  assert.deepEqual(await at(share("edit"), make), [[true], true]);
+  assert.deepEqual(await at(share("nobody"), make), [[false], false]);
+  assert.deepEqual(await at(share("view"), async w => { await make(w); w.rows[0].access = "edit"; }), [[true], true], "open since before this was written down");
+  assert.deepEqual(await at(share("view"), async w => { await make(w); await share("edit")(w); await share("view")(w); }), [[true], true]);
+});
+
+test("rows_at moves with rows and cells, not with a rename or a share", async () => {
+  const w = world(); await w.run(A, "create_sheet", LIST);
+  await w.run(A, "update_sheet", { new_title: "Alt nume" }); await w.run(A, "share_sheet", { access: "edit" });
+  assert.equal(w.rows[0].rows_at, undefined);
+  await w.run(A, "update_sheet", { add_rows: [["x"]] });
+  assert.ok(w.rows[0].rows_at instanceof Date);
+});

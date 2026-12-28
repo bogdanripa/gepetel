@@ -54,6 +54,7 @@ export const DB_SUITES = [
     "tests/groupFilesDb.test.mjs",
     "tests/groupHistoryDb.test.mjs",
     "tests/groupSheetsDb.test.mjs",
+    "tests/sheetPassDb.test.mjs",
     "tests/dmPicturesDb.test.mjs",
     "tests/creditsOutageDb.test.mjs",
     "tests/creditsBacklogDb.test.mjs",

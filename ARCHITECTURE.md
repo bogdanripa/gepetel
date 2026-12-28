@@ -477,6 +477,24 @@ goes in as text or numbers, never a formula, and bank, card and ID numbers are r
 `node dist/sheetReview.js hold <group id>` keeps sheets out of one group's chat while the
 owner reviews one made with `… run`; `… release` hands it over.
 
+**A sheet can be kept up to date from the chat** (`src/sheetPass.ts`, GEP-375), when its
+`keep` field is on. Nothing can turn it on yet: that is GEP-380. Every 5 minutes a sweep
+looks at the kept sheets; each gets a pass at most every 4 hours, and only when a person
+posted since the last one. A pass gives the sheet and the new messages (at most 200) to
+`MODEL_SHEET` (default `gpt-6-luna`), which has no tools and answers with rows to add and
+cells to set. `allowed()` decides what is written: it adds rows and fills empty cells, and
+changes a filled cell only in a sheet that was never open for editing, for someone named
+in that row. Nothing is said in the group.
+
+A pass is claimed on `pass_at` in the sheet's own row, so two processes never do the same
+one. The "read up to here" mark (`read_at`, `read_id`) moves when a pass has finished, or
+after 3 failures, with an error in the log. The last read, the compare and the write run
+under a per-sheet lock that `update_sheet` uses too. Each pass that changed something is an
+interaction with the action `sheet-pass`. All passes together stop at $0.50 in 24 hours,
+counted from the `sheetPass:pass` rows in `llmcalls`. The setting goes off by itself when
+Google no longer has the sheet, when it is too long to be read whole, and after 30 days
+without a change.
+
 **A group's files can be posted again** (`src/groupFiles.ts`, GEP-297). For every
 document posted in a group, awake or asleep, a pointer is stored in `groupfiles`:
 chat id, message id, `mediaId`, filename, mime type, size, the sender's name (or
