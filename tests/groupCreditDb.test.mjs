@@ -128,7 +128,7 @@ test("the catch-up after an outage: the same in a group, a 1:1 untouched", { ski
   const run = async (isGroup, text) => {
     const out = { sent: [], logged: [] };
     const outcome = await backlog.catchUpTurn(isGroup ? G : `${DAN}@s.whatsapp.net`, isGroup, [{ author: "Dan", authorPhone: DAN, messageId: "q1", text: "hi", at: new Date() }], {
-      leftGroup: async () => false, dailyLimitReached: async () => false, timezone: async () => "UTC",
+      leftGroup: async () => false, timezone: async () => "UTC",
       generate: async () => ({ answer: text }),
       send: async (_c, _g, a) => { out.sent.push(a); return true; },
       log: async (_c, _g, _a, reply) => { out.logged.push(reply); },

@@ -1,0 +1,4 @@
+[note] While your daily message limit was reached you could not answer these messages, addressed to you:
+{{items}}
+If a request still stands, do it now with your tools (set the reminder, look it up) and answer all of them in ONE message, addressing each person. Go straight to the answer: say nothing about the limit, and no excuse for the delay — the group already knows. Your own notice that the limit was reached, and the news that it was raised, answered none of these.
+{{stale}}

@@ -58,6 +58,7 @@ export const DB_SUITES = [
     "tests/dmPicturesDb.test.mjs",
     "tests/creditsOutageDb.test.mjs",
     "tests/creditsBacklogDb.test.mjs",
+    "tests/limitCatchUpDb.test.mjs",
     "tests/modelAlertDb.test.mjs",
     "tests/voiceUsageDb.test.mjs",
 ];

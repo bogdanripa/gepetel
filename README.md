@@ -78,6 +78,18 @@ with items pending and no outage open catches up 60s after boot. Logs:
 `catch-up-after-credits`, `silent:catch-up-stale`, and `catch-up in <chat>: …` lines. The
 note is `prompts/catch-up-credits.txt`.
 
+**Catch-up once the daily limit is raised** (GEP-374, same file and collection): a group
+message addressed to him that the daily reply limit blocks is saved there too, with
+`reason: "limit"` (no reason means `credits`; the latest 3 are shared). When someone raises
+the limit, that group gets **one** late turn right after the announcement, whether or not a
+credits catch-up is running. Nothing else starts one: after the UTC midnight reset or a
+restart, the next live reply in the group takes the items, and the end of an outage skips a
+chat that has only `limit` items. While a group's limit is reached nothing pending in it is
+claimed or dropped, `credits` items included (`silent:catch-up-daily-limit`). A turn that
+fails out of credits puts its items back as `credits`. Log: `catch-up-after-limit`, or
+`catch-up-after-credits` when any item is from an outage. The notes are
+`prompts/catch-up-limit.txt` and, for a chat with both kinds, `prompts/catch-up-both.txt`.
+
 ### Switching gateways
 
 `WA_PROVIDER` is already `wa-gateway`; the cutover completes itself as soon as the

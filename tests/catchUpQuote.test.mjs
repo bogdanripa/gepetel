@@ -20,7 +20,6 @@ function deps({ answer = "Reminders are set every alternate day at 6 PM.", canQu
   return {
     sent, logged,
     leftGroup: async () => false,
-    dailyLimitReached: async () => false,
     timezone: async () => "UTC",
     generate: async () => ({ answer }),
     canQuote: () => canQuote,

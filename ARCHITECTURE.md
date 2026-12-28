@@ -729,6 +729,8 @@ When the cap is reached:
 - After **two warnings**, Gepetel goes completely silent for the rest of the UTC day — no typing indicator, no reply, just a logged `silent:daily-limit` interaction.
 - Counters (`dailyReplyCount`, `dailyLimitWarningCount`) reset automatically at UTC midnight on the next incoming message.
 
+A blocked message that was addressed to him is saved and answered once the limit is raised, or in his next live reply there (README, *Catch-up once the daily limit is raised*).
+
 Unprompted gossip messages and reminder deliveries do **not** count toward the daily limit; only reactive replies do.
 
 ---
@@ -1548,6 +1550,7 @@ The payment provider POSTs with `{ groupId, userId, limit, secret }`:
 2. `dailyReplyLimit` is updated on the group document.
 3. A short announcement is generated in the group's language and sent to the group: *"X extended the daily limit. Now I have Y messages I can send every day."*
 4. A confirmation DM is sent to the user who paid.
+5. The group gets one catch-up turn for what the limit had blocked, not awaited by the response.
 
 ---
 

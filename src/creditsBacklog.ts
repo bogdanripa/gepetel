@@ -19,6 +19,14 @@
 // the same request twice. Everything in-process here (hasPending, running) is a
 // hint or a guard for this process only — never the authority.
 //
+// GEP-374: the same for a group's daily reply limit. A message addressed to him
+// that the limit blocks is saved here too, with the reason it was missed, and
+// when someone raises the limit that one group gets its late turn (catchUpChat).
+// The limit stopping any other way — the UTC midnight reset, a restart — starts
+// nothing: the next live reply there takes the items. While a group's limit is
+// reached nothing pending in it is claimed, whatever its reason: he could not
+// answer, and the raise or a live turn still can.
+//
 // The rules are pure and exported (keepLatest, fresh, catchUpNote, shouldRecord,
 // itemsFromLines, isStale) so they are unit-testable without Mongo, and the turn
 // itself takes its I/O injected (catchUpTurn) so the DB suite can run it with a
@@ -33,7 +41,11 @@ export const CATCH_UP_GAP_MS = 20_000;
 export const STARTUP_DELAY_MS = 60_000;
 const MAX_TEXT = 500;
 
-export type Item = { author: string; authorPhone: string; messageId: string; text: string; at: Date };
+/** Why a message was missed. Records from before GEP-374 have none: credits. */
+export type Reason = "limit" | "credits";
+export const reasonOf = (i: { reason?: string | null } | null | undefined): Reason => i?.reason === "limit" ? "limit" : "credits";
+
+export type Item = { author: string; authorPhone: string; messageId: string; text: string; at: Date; reason?: Reason };
 
 const itemSchema = new mongoose.Schema({
     author: { type: String, default: "" },
@@ -41,6 +53,7 @@ const itemSchema = new mongoose.Schema({
     messageId: { type: String, default: "" },
     text: { type: String, default: "" },
     at: { type: Date, required: true },
+    reason: { type: String },
 }, { _id: false });
 const backlogSchema = new mongoose.Schema({
     chatId: { type: String, required: true, unique: true },
@@ -103,7 +116,9 @@ export function whenSaid(at: Date, timezone = "UTC", now = new Date()): string {
     return `${day !== today ? "yesterday " : ""}${hhmm} ${tz}`;
 }
 
-/** The catch-up note (prompts/catch-up-credits.txt). Its last sentence says
+/** The catch-up note: prompts/catch-up-credits.txt for what an outage missed,
+ *  catch-up-limit.txt for what the daily limit blocked, catch-up-both.txt when
+ *  a chat has both, each listed under its own reason. Its last sentence says
  *  what to do with an overtaken request, and differs by where the note goes —
  *  both variants are prompt files, so every word of it lives in prompts/ and a
  *  replay renders exactly what production sends:
@@ -115,9 +130,12 @@ export function whenSaid(at: Date, timezone = "UTC", now = new Date()): string {
  *    the newest message alone would get no reply (a group's follow-up window),
  *    or the claimed items would vanish into that silence. */
 export function catchUpNote(items: Item[], timezone = "UTC", o: { live?: boolean; now?: Date } = {}): string {
-    const lines = items.map(i => `- ${i.author || "Someone"}, ${whenSaid(new Date(i.at), timezone, o.now)}: ${String(i.text || "").replace(/\s+/g, " ").trim()}`);
+    const list = (of: Item[]) => of.map(i => `- ${i.author || "Someone"}, ${whenSaid(new Date(i.at), timezone, o.now)}: ${String(i.text || "").replace(/\s+/g, " ").trim()}`).join("\n");
     const stale = prompts.loadPrompt(o.live ? "catch-up-credits-live" : "catch-up-credits-stale").trim();
-    return prompts.loadPrompt("catch-up-credits", { items: lines.join("\n"), stale }).trim();
+    const limit = items.filter(i => reasonOf(i) === "limit"), credits = items.filter(i => reasonOf(i) === "credits");
+    if (!limit.length) return prompts.loadPrompt("catch-up-credits", { items: list(items), stale }).trim();
+    if (!credits.length) return prompts.loadPrompt("catch-up-limit", { stale, items: list(items) }).trim();
+    return prompts.loadPrompt("catch-up-both", { stale, credits: list(credits), limit: list(limit) }).trim();
 }
 
 /** The model chose silence: empty, or "no answer" (the same test as groups). */
@@ -140,7 +158,7 @@ const ready = () => mongoose.connection.readyState === 1;
 export async function record(chatId: string, isGroup: boolean, items: Item[]): Promise<boolean> {
     const clean = items.filter(i => i && String(i.text || "").trim()).map(i => ({
         author: String(i.author || ""), authorPhone: String(i.authorPhone || ""), messageId: String(i.messageId || ""),
-        text: String(i.text).slice(0, MAX_TEXT), at: new Date(i.at || Date.now()),
+        text: String(i.text).slice(0, MAX_TEXT), at: new Date(i.at || Date.now()), reason: reasonOf(i),
     }));
     if (!chatId || !clean.length) return false;
     try {
@@ -166,24 +184,33 @@ async function push(chatId: string, isGroup: boolean, items: Item[]): Promise<vo
     }
 }
 
+/** Chats an outage left something in: at least one item, still young enough to
+ *  answer, that is not there because of the daily limit. */
+const missedByCredits = (now: number) => ({ items: { $elemMatch: { reason: { $ne: "limit" }, at: { $gte: new Date(now - MAX_AGE_MS) } } } });
+
 /** Take a chat's pending items: read-and-clear in one step, so exactly one
- *  caller gets them. Anything older than 24h is dropped here. */
-export async function claim(chatId: string, now = Date.now()): Promise<Item[]> {
-    hasPending.delete(chatId);
-    const doc: any = await CreditsBacklog.findOneAndDelete({ chatId }).lean();
-    const items: Item[] = (doc?.items || []).map((i: any) => ({ ...i, at: new Date(i.at) }));
+ *  caller gets them, oldest first. Anything older than 24h is dropped here.
+ *  `creditsOnly`: take them (all of them) only if an outage left one of them —
+ *  in the same step, because the items can change after the chat was listed. */
+export async function claim(chatId: string, now = Date.now(), o: { creditsOnly?: boolean } = {}): Promise<Item[]> {
+    const hinted = hasPending.delete(chatId);
+    const doc: any = await CreditsBacklog.findOneAndDelete({ chatId, ...(o.creditsOnly ? missedByCredits(now) : {}) }).lean();
+    if (!doc && o.creditsOnly && hinted) hasPending.add(chatId);   // maybe limit items, left for a live turn
+    const items: Item[] = (doc?.items || []).map((i: any) => ({ ...i, at: new Date(i.at) }))
+        .sort((a: Item, b: Item) => a.at.getTime() - b.at.getTime());
     const kept = fresh(items, now);
     if (kept.length < items.length) console.log(`[catch-up] ${items.length - kept.length} pending item(s) in ${chatId} older than 24h — dropped.`);
     return kept;
 }
 
 /** Claimed items whose turn failed out of credits again: back to pending,
- *  merged with anything recorded meanwhile, still latest 3 / 24h. */
+ *  merged with anything recorded meanwhile, still latest 3 / 24h. Whatever
+ *  blocked them first, credits do now: the end of this outage answers them. */
 export async function requeue(chatId: string, isGroup: boolean, items: Item[], now = Date.now()): Promise<void> {
     const kept = fresh(items || [], now).sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
     if (!kept.length) return;
     try {
-        await push(chatId, isGroup, keepLatest(kept));
+        await push(chatId, isGroup, keepLatest(kept).map(i => ({ ...i, reason: "credits" as const })));
         hasPending.add(chatId);
         console.log(`[catch-up] ${kept.length} item(s) in ${chatId} back to pending (out of credits again).`);
     } catch (e: any) {
@@ -191,13 +218,14 @@ export async function requeue(chatId: string, isGroup: boolean, items: Item[], n
     }
 }
 
-/** Chats with something pending, oldest first. */
-export async function backlogChats(): Promise<{ chatId: string; isGroup: boolean }[]> {
-    const docs: any[] = await CreditsBacklog.find({}, { chatId: 1, isGroup: 1 }).sort({ updatedAt: 1 }).lean();
+/** Chats with something pending, oldest first; `creditsOnly`: only those an outage left something in. */
+export async function backlogChats(o: { creditsOnly?: boolean } = {}): Promise<{ chatId: string; isGroup: boolean }[]> {
+    const docs: any[] = await CreditsBacklog.find(o.creditsOnly ? missedByCredits(Date.now()) : {}, { chatId: 1, isGroup: 1 }).sort({ updatedAt: 1 }).lean();
     return docs.map(d => ({ chatId: String(d.chatId), isGroup: !!d.isGroup }));
 }
 
-/** Fill the hasPending hint from Mongo. */
+/** Fill the hasPending hint from Mongo: every chat, limit-only ones included,
+ *  or a live reply after a restart would never look. */
 export async function loadPending(): Promise<number> {
     const chats = await backlogChats();
     for (const c of chats) hasPending.add(c.chatId);
@@ -213,8 +241,6 @@ export type Outcome = "replied" | "stale" | "dropped";
 export type TurnDeps = {
     /** Has he left this group (botPresent false)? */
     leftGroup: (chatId: string) => Promise<boolean>;
-    /** Is the group's daily reply limit reached? */
-    dailyLimitReached: (chatId: string) => Promise<boolean>;
     timezone: (chatId: string, isGroup: boolean) => Promise<string>;
     /** One turn through the normal generator. Throws as the generator does. */
     generate: (chatId: string, isGroup: boolean, note: string, items: Item[]) => Promise<{ answer: string; leftGroup?: boolean }>;
@@ -299,12 +325,8 @@ export async function catchUpTurn(chatId: string, isGroup: boolean, items: Item[
         return "dropped";
     }
     // Asked-only and cooldowns don't silence a live mention, so they don't
-    // silence this; the daily limit does — without the warning a live message
-    // would get, which would be a reply nobody asked for.
-    if (isGroup && await deps.dailyLimitReached(chatId)) {
-        await deps.log(chatId, isGroup, "silent:catch-up-daily-limit", "", items);
-        return "dropped";
-    }
+    // silence this. The daily limit does, and is checked before the items are
+    // claimed (takeChat), so they stay pending.
     const note = catchUpNote(items, await deps.timezone(chatId, isGroup));
     const r = await deps.generate(chatId, isGroup, note, items);
     if (isGroup && r.leftGroup) {
@@ -318,7 +340,7 @@ export async function catchUpTurn(chatId: string, isGroup: boolean, items: Item[
         return "stale";
     }
     const sent = await sendTied(chatId, isGroup, answer, items, deps);
-    await deps.log(chatId, isGroup, "catch-up-after-credits", sent, items);
+    await deps.log(chatId, isGroup, items.some(i => reasonOf(i) === "credits") ? "catch-up-after-credits" : "catch-up-after-limit", sent, items);
     return "replied";
 }
 
@@ -332,6 +354,11 @@ export type RunnerDeps = {
     turn: (chatId: string, isGroup: boolean, items: Item[]) => Promise<Outcome>;
     /** A turn is open in this chat right now (turns.hasLiveTurn). */
     isLive: (chatId: string) => boolean;
+    /** Is the group's daily reply limit reached? Asked before the claim: a group
+     *  at its limit keeps everything it has pending. */
+    limitReached: (chatId: string) => Promise<boolean>;
+    /** A group was left alone because its limit is reached. */
+    onLimit?: (chatId: string) => Promise<void>;
     gapMs?: number;
     /** How long to wait for a live turn to end before leaving the chat for later. */
     liveWaitMs?: number;
@@ -352,61 +379,91 @@ async function waitForQuiet(chatId: string, deps: RunnerDeps, sleep: (ms: number
     return true;
 }
 
-/** Take every chat with pending items once, one at a time. A second call
- *  while it runs is a no-op; across processes and restarts the claim is what
- *  keeps a chat to one turn.
+type Taken = Outcome | "nothing" | "live" | "limit" | "failed" | "out-of-credits";
+
+/** Give one chat its catch-up turn, if it can have one now. Never throws.
  *
  *  A chat with a turn already open is never claimed into that turn. Only a
  *  turn started by a message (processIncomingMessage) knows what to do with
  *  caught-up items — requeue them when it fails out of credits, answer them in
  *  its reply — and that turn has already claimed its chat's items itself. Any
  *  other turn (a follow-up, a link, a goal) would let them fall on the floor.
- *  So the runner waits for the turn to end and then runs its own; if it is
- *  still open after the wait, the items stay in Mongo (hasPending stays set)
- *  for the next message there, or the next close or startup. */
+ *  So this waits for the turn to end and then runs its own; if it is still
+ *  open after the wait, the items stay in Mongo (hasPending stays set) for the
+ *  next message there, or the next close or startup. */
+async function takeChat(chatId: string, isGroup: boolean, deps: RunnerDeps, sleep: (ms: number) => Promise<void>, o: { creditsOnly: boolean }): Promise<Taken> {
+    let items: Item[];
+    try {
+        // Reading the limit takes a moment, and a turn can open in it: look
+        // again before the claim. After the last look nothing awaits, so no
+        // turn can open in between in this process.
+        for (let look = 0; ; look++) {
+            if (look === 3 || !await waitForQuiet(chatId, deps, sleep)) {
+                hasPending.add(chatId);
+                console.log(`catch-up in ${chatId}: a reply is still being written there — left pending for the next message or run.`);
+                return "live";
+            }
+            if (!isGroup) break;
+            if (await deps.limitReached(chatId)) {
+                hasPending.add(chatId);
+                console.log(`catch-up in ${chatId}: the daily limit is reached — left pending until it is raised or resets.`);
+                await deps.onLimit?.(chatId);
+                return "limit";
+            }
+            if (!deps.isLive(chatId)) break;
+        }
+        items = await claim(chatId, Date.now(), o);
+    } catch (e: any) {
+        hasPending.add(chatId);
+        console.error(`[catch-up] claim failed in ${chatId}: ${e?.message || e}`);
+        return "nothing";
+    }
+    if (!items.length) return "nothing";
+    try {
+        const outcome = await deps.turn(chatId, isGroup, items);
+        console.log(`catch-up in ${chatId}: ${items.length} item(s) → ${outcome}`);
+        return outcome;
+    } catch (e: any) {
+        if (isOutOfCredits(e)) {
+            await requeue(chatId, isGroup, items);
+            return "out-of-credits";
+        }
+        console.error(`catch-up in ${chatId}: failed, ${items.length} item(s) dropped: ${e?.message || e}`);
+        return "failed";
+    }
+}
+
+const realSleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+
+/** Take every chat an outage left something in once, one at a time. A second
+ *  call while it runs is a no-op; across processes and restarts the claim is
+ *  what keeps a chat to one turn. */
 export async function runCatchUp(deps: RunnerDeps): Promise<{ replied: number; stale: number; dropped: number; deferred: number; stopped: boolean } | null> {
     if (running) return null;
     running = true;
     const tally = { replied: 0, stale: 0, dropped: 0, deferred: 0, stopped: false };
     const gap = deps.gapMs ?? CATCH_UP_GAP_MS;
-    const sleep = deps.sleep || ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
+    const sleep = deps.sleep || realSleep;
     try {
-        const chats = await backlogChats();
+        const chats = await backlogChats({ creditsOnly: true });
         if (chats.length) console.log(`[catch-up] credits are back: ${chats.length} chat(s) with requests to answer.`);
         let ranOne = false;
         for (const { chatId, isGroup } of chats) {
             // The gap comes before the claim, not after it: a chat still waiting
             // its turn keeps its items in Mongo, where a live message finds them.
             if (ranOne && gap > 0) await sleep(gap);
-            if (!await waitForQuiet(chatId, deps, sleep)) {
-                tally.deferred++;
-                hasPending.add(chatId);
-                console.log(`catch-up in ${chatId}: a reply is still being written there — left pending for the next message or run.`);
-                continue;
-            }
-            // Nothing awaits between the check and the claim, so no turn can
-            // open in between in this process.
-            let items: Item[];
-            try { items = await claim(chatId); }
-            catch (e: any) { console.error(`[catch-up] claim failed in ${chatId}: ${e?.message || e}`); continue; }
-            if (!items.length) continue;
+            const got = await takeChat(chatId, isGroup, deps, sleep, { creditsOnly: true });
+            if (got === "nothing") continue;
+            if (got === "live" || got === "limit") { tally.deferred++; continue; }
             ranOne = true;
-            try {
-                const outcome = await deps.turn(chatId, isGroup, items);
-                tally[outcome]++;
-                console.log(`catch-up in ${chatId}: ${items.length} item(s) → ${outcome}`);
-            } catch (e: any) {
-                if (isOutOfCredits(e)) {
-                    // The balance is gone again: this chat goes back, the rest
-                    // stay pending, and the next close runs it all again.
-                    await requeue(chatId, isGroup, items);
-                    tally.stopped = true;
-                    console.warn(`catch-up in ${chatId}: out of credits again — requeued, stopping.`);
-                    break;
-                }
-                tally.dropped++;
-                console.error(`catch-up in ${chatId}: failed, ${items.length} item(s) dropped: ${e?.message || e}`);
+            if (got === "out-of-credits") {
+                // The balance is gone again: this chat went back, the rest
+                // stay pending, and the next close runs it all again.
+                tally.stopped = true;
+                console.warn(`catch-up in ${chatId}: out of credits again — requeued, stopping.`);
+                break;
             }
+            tally[got === "failed" ? "dropped" : got]++;
         }
     } catch (e: any) {
         console.error(`[catch-up] run failed: ${e?.message || e}`);
@@ -416,14 +473,24 @@ export async function runCatchUp(deps: RunnerDeps): Promise<{ replied: number; s
     return tally;
 }
 
-/** At startup: if no outage is open and something is pending (a restart
- *  between the close and the end of the run), run the catch-up after a delay.
+/** One chat's catch-up, whatever its items were missed for: a group whose daily
+ *  limit was just raised (GEP-374). Not held back by a runCatchUp under way —
+ *  that run may already have passed this chat by; the claim keeps the two to
+ *  one answer. Never throws. */
+export function catchUpChat(chatId: string, isGroup: boolean, deps: RunnerDeps): Promise<Taken> {
+    return takeChat(chatId, isGroup, deps, deps.sleep || realSleep, { creditsOnly: false });
+}
+
+/** At startup: if no outage is open and an outage left something pending (a
+ *  restart between the close and the end of the run), run the catch-up after a
+ *  delay. Items the daily limit blocked start nothing: a live reply takes them.
  *  During an outage it does nothing — the close will come. */
 export async function startup(isOpen: () => Promise<boolean | null>, run: () => Promise<unknown>, delayMs = STARTUP_DELAY_MS): Promise<void> {
     for (let i = 0; i < 600 && !ready(); i++) await new Promise(r => setTimeout(r, 1000).unref());
     if (!ready()) return;
     try {
-        const n = await loadPending();
+        if (!await loadPending()) return;
+        const n = (await backlogChats({ creditsOnly: true })).length;
         if (!n) return;
         const open = await isOpen();
         if (open !== false) { console.log(`[catch-up] ${n} chat(s) pending; ${open ? "outage still open — waiting for it to close" : "outage state unknown — not starting"}.`); return; }
@@ -439,5 +506,5 @@ export function _reset(): void { hasPending.clear(); running = false; }
 
 export default {
     MAX_ITEMS, MAX_AGE_MS, CATCH_UP_GAP_MS, CreditsBacklog, shouldRecord, keepLatest, fresh, itemsFromLines, whenSaid, catchUpNote, isStale,
-    hasPending, record, claim, requeue, backlogChats, loadPending, quoteTarget, requester, namesRequester, withRequester, sendTied, catchUpTurn, runCatchUp, startup, _reset,
+    hasPending, record, claim, requeue, backlogChats, loadPending, quoteTarget, requester, namesRequester, withRequester, sendTied, catchUpTurn, runCatchUp, catchUpChat, reasonOf, startup, _reset,
 };

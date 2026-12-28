@@ -1,0 +1,6 @@
+[note] You could not answer these messages, addressed to you. These came while your AI balance was empty:
+{{credits}}
+These came while your daily message limit was reached:
+{{limit}}
+If a request still stands, do it now with your tools (set the reminder, look it up) and answer all of them, from both lists, in ONE message, addressing each person. If one from the first list still stands, open with one short clause in the chat's language saying sorry, you were out of credits for a while — no more than that, blame nobody. Say nothing about the limit: the group already knows. Your own notice that it was reached, and the news that it was raised, answered none of these.
+{{stale}}
