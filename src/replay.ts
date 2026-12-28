@@ -83,10 +83,11 @@ type Case = {
      *  with the values app.ts callOfferNote fills in — never a hand copy,
      *  which drifts (GEP-184). Goes last, where production puts it. */
     callOffer?: { lines: number; spoken: number; minutes: number };
-    /** The out-of-credits catch-up turn (GEP-272): its message is the note
-     *  creditsBacklog.catchUpNote renders from prompts/catch-up-credits.txt —
-     *  never a hand copy. Each item: who asked, what, how many minutes ago. */
-    catchUp?: { author: string; text: string; minutesAgo: number }[];
+    /** The catch-up turn (GEP-272, GEP-374): its message is the note
+     *  creditsBacklog.catchUpNote renders from prompts/catch-up-*.txt — never a
+     *  hand copy. Each item: who asked, what, how many minutes ago, and why it
+     *  was missed: "limit" (the daily limit), or an empty balance by default. */
+    catchUp?: { author: string; text: string; minutesAgo: number; reason?: "limit" | "credits" }[];
     /** Who wrote the message being answered. The history then goes through what
      *  production does to it (util.archivedText, util.windowTexts), so long
      *  messages arrive whole or cut and marked exactly as they would there. */
@@ -155,7 +156,7 @@ function asked(c: Case): string {
         const fixed = c.kind === "group" ? c.group?.now : c.person?.now;
         const now = fixed ? new Date(fixed) : new Date();
         const tz = c.kind === "group" ? (c.group?.timezone || "Europe/Bucharest") : (c.person?.timezone || "Europe/Bucharest");
-        return backlog.catchUpNote(c.catchUp.map(i => ({ author: i.author, authorPhone: "", messageId: "", text: i.text, at: new Date(now.getTime() - i.minutesAgo * 60_000) })), tz, { now });
+        return backlog.catchUpNote(c.catchUp.map(i => ({ author: i.author, authorPhone: "", messageId: "", text: i.text, at: new Date(now.getTime() - i.minutesAgo * 60_000), reason: i.reason })), tz, { now });
     }
     const message = String(c.message || "");
     if (!c.onCall) return message;

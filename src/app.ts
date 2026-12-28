@@ -124,7 +124,6 @@ async function followUpTurn(chatId: string, note: string, what: string): Promise
 // through the live generator with mentioned=true, exactly like a mention.
 const catchUpDeps: import("./creditsBacklog.js").TurnDeps = {
     leftGroup: chatId => m.botLeftGroup(chatId),
-    dailyLimitReached: async chatId => (await m.checkDailyLimit(chatId)).limitReached,
     timezone: async (chatId, isGroup) => isGroup
         ? u.groupZone({ participants: (await m.getGroupMetadata(chatId).catch(() => null) as any)?.participants || [], location: ((await m.getGroupByChatId(chatId).catch(() => null)) as any)?.location }).timezone
         : u.inferTimezone([chatId]),
@@ -172,21 +171,25 @@ const catchUpDeps: import("./creditsBacklog.js").TurnDeps = {
         return ok;
     },
     log: async (chatId, isGroup, action, reply, items) => {
-        if (action !== "catch-up-after-credits") turns.delivered(chatId);
+        if (!action.startsWith("catch-up-after-")) turns.delivered(chatId);
         const groupName = isGroup ? String(((await m.getGroupByChatId(chatId).catch(() => null)) as any)?.name || "") : "";
         await m.logInteraction({ chatId, groupName, isGroup, author: "(gepetel)", incoming: `(catch-up: ${items.length} item(s))`, action, reply });
     },
 };
 
-/** Run the catch-up: each chat with pending items, once, one at a time. */
-function runCatchUp() {
-    return backlog.runCatchUp({
-        turn: (chatId, isGroup, items) => backlog.catchUpTurn(chatId, isGroup, items, catchUpDeps),
-        // A chat with a turn open is waited for, never folded into: only a
-        // message's own turn handles caught-up items (creditsBacklog.runCatchUp).
-        isLive: chatId => turns.hasLiveTurn(chatId),
-    });
-}
+const catchUpRunner: import("./creditsBacklog.js").RunnerDeps = {
+    turn: (chatId, isGroup, items) => backlog.catchUpTurn(chatId, isGroup, items, catchUpDeps),
+    // A chat with a turn open is waited for, never folded into: only a
+    // message's own turn handles caught-up items (creditsBacklog.takeChat).
+    isLive: chatId => turns.hasLiveTurn(chatId),
+    limitReached: async chatId => (await m.checkDailyLimit(chatId)).limitReached,
+    onLimit: async chatId => {
+        const groupName = String(((await m.getGroupByChatId(chatId).catch(() => null)) as any)?.name || "");
+        await m.logInteraction({ chatId, groupName, isGroup: true, author: "(gepetel)", incoming: "(catch-up)", action: "silent:catch-up-daily-limit", reply: "" });
+    },
+};
+/** Run the catch-up: each chat an outage left something in, once, one at a time. */
+function runCatchUp() { return backlog.runCatchUp(catchUpRunner); }
 // On the one close of an outage (creditsOutage.ts) — not a second claim.
 outage.whenClosed(() => runCatchUp());
 
@@ -471,6 +474,10 @@ async function processIncoming(chatId: string, text: string, author: string, gro
     if (isGroupMessage) {
         const limitStatus = await m.checkDailyLimit(chatId);
         if (limitStatus.limitReached) {
+            // Asked of him and not answered: written down, to be done once the
+            // limit is raised (GEP-374). Before the notice, which takes seconds
+            // to write — the limit can be raised meanwhile. record never throws.
+            if (mentioned) await backlog.record(chatId, true, [{ author, authorPhone, messageId, text: incoming, at: new Date(), reason: "limit" }]);
             // Atomically claim a warning slot so we never exceed two warnings,
             // even if several messages arrive concurrently after the limit hits.
             if (await m.claimDailyLimitWarning(chatId)) {
@@ -537,7 +544,8 @@ async function processIncoming(chatId: string, text: string, author: string, gro
     // that arrives joins this reply rather than starting another.
     const turn = turns.beginTurn(chatId);
     if (quotedId) turn.quotedIds.push(quotedId);
-    // Requests this chat made of him while the balance was empty (GEP-272):
+    // Requests this chat made of him while the balance was empty (GEP-272) or
+    // its daily limit was reached (GEP-374):
     // this reply takes them and answers them too, so no separate catch-up
     // turn runs here. Only when a reply really is being written — a group
     // message the gate keeps silent claims nothing. hasPending is the
@@ -612,7 +620,7 @@ async function processIncoming(chatId: string, text: string, author: string, gro
                 const ro = u.conversationLanguage([text], chatId) === "Romanian";
                 await sayAndRemember(chatId, ro ? "Ceva n-a mers la mine — întreabă-mă din nou peste un minut." : "Something went wrong on my side — ask me again in a minute.").catch(() => {});
             }
-            // Never a retry loop: requests carried from an outage go with this turn.
+            // Never a retry loop: requests carried into this turn go with it.
             if (caughtUp.length) console.error(`catch-up in ${chatId}: the reply they were folded into failed — ${caughtUp.length} item(s) dropped.`);
             throw err;
         }
@@ -629,7 +637,8 @@ async function processIncoming(chatId: string, text: string, author: string, gro
         // message if it was addressed to him, and every addressed line the turn
         // had folded in. All of merged, not only what was still unpulled — a
         // line the failed call had already read was not answered either.
-        // Requests carried over from an earlier outage go back as well.
+        // Requests carried over from an earlier outage, or from a reached daily
+        // limit, go back as well.
         if (caughtUp.length) await backlog.requeue(chatId, isGroupMessage, caughtUp);
         const missed: BacklogItem[] = backlog.shouldRecord({ isGroup: isGroupMessage, mentioned, outOfCredits: true })
             ? [{ author, authorPhone: authorPhone || (isGroupMessage ? "" : chatId), messageId, text: incoming, at: new Date() }] : [];
@@ -1825,6 +1834,11 @@ const applyPaymentExtension: express.RequestHandler = async (req, res) => {
     } catch (err) {
         console.error('Payment callback notification error:', err);
     }
+
+    // What the limit kept him from answering there, now that the group has read
+    // the announcement (GEP-374). Not awaited: the checkout page has its answer.
+    if (u.isGroupChatId(groupId)) void usage.inChat(groupId, () => backlog.catchUpChat(groupId, true, catchUpRunner))
+        .catch(e => console.error(`catch-up after the raise in ${groupId}:`, e?.message || e));
 
     console.log(`Payment callback: ${userId} extended ${groupId} by +${add} -> ${newLimit} msgs/day`);
     res.json({ status: 'ok', added: add, newLimit });

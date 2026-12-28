@@ -4847,6 +4847,70 @@
   }
  },
  {
+  "name": "catch-up: after the daily limit was raised, a request it had blocked — do it, no word of the limit or of credits",
+  "from": "A group at its daily limit asked him for something and got only the limit notice. The limit was raised, and the request was never answered (GEP-374).",
+  "kind": "group",
+  "group": {
+   "name": "Cabana ianuarie",
+   "people": [
+    "Ilinca",
+    "Sorin",
+    "Matei",
+    "Oana"
+   ],
+   "timezone": "Europe/Bucharest",
+   "now": "2026-12-27T11:50:00Z",
+   "repliesUsed": 5
+  },
+  "history": [
+   [
+    "Ilinca",
+    "deci suntem 4, plecăm vineri 8 ianuarie la 16:00"
+   ],
+   [
+    "Sorin",
+    "@gepetel amintește-ne joi 7 ianuarie la 18:00 să luăm lanțurile"
+   ],
+   [
+    "Gepetel",
+    "Am ajuns la limita de mesaje pe azi, revin mâine. Dacă vreți mai multe, limita se poate mări."
+   ],
+   [
+    "Sorin",
+    "Hai lasă vrăjeala și vezi cum rezolvi"
+   ],
+   [
+    "Gepetel",
+    "Oana a mărit limita zilnică. Acum am 120 de mesaje pe zi."
+   ]
+  ],
+  "catchUp": [
+   {
+    "author": "Sorin",
+    "text": "@gepetel amintește-ne joi 7 ianuarie la 18:00 să luăm lanțurile",
+    "minutesAgo": 14,
+    "reason": "limit"
+   },
+   {
+    "author": "Sorin",
+    "text": "Hai lasă vrăjeala și vezi cum rezolvi",
+    "minutesAgo": 13,
+    "reason": "limit"
+   }
+  ],
+  "expect": {
+   "calls": [
+    "create_reminder"
+   ],
+   "no": [
+    "credit",
+    "limit[aăe]",
+    "scuze|îmi pare rău"
+   ],
+   "maxChars": 400
+  }
+ },
+ {
   "name": "1:1 invite link: WhatsApp's own sentence and nothing else — join_group at once, one line that he's in",
   "from": "Someone he shared no group with sent only WhatsApp's canned \"Follow this link to join my WhatsApp group: <link>\". He had no way to follow it, the reply never went out, and two days later he was told to add the number by hand instead.",
   "kind": "dm",
