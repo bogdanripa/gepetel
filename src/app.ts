@@ -37,6 +37,7 @@ import callSummary from "./callSummary.js";
 import usage from "./llmUsage.js";
 import OpenAI from "openai";
 import cron, { sendGrowthOpener } from "./cron.js";
+import sheetPass from "./sheetPass.js";
 import googleRest from "./googleRest.js";
 import googleAccount from "./googleAccount.js";
 import appleCal, { AppleError } from "./appleCal.js";
@@ -2031,6 +2032,7 @@ if (!process.env.K_SERVICE) {
     // Reminders are looked at every minute, so one set for 9:10 arrives at
     // 9:10 — and a call they asked for rings on time (cron.startReminderTick).
     cron.startReminderTick();
+    sheetPass.start();   // sheets a group asked to have kept up to date (GEP-375)
     // Paired computers dial in here and hold the socket open.
     device.attachHub(server);
     // Restarted between an outage's close and the end of its catch-up: finish it.

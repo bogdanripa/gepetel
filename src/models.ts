@@ -37,6 +37,8 @@ export const MODELS = {
     check: pick("MODEL_CHECK", "gpt-6-luna"),
     /** Yes/no checks, digests, anything where the answer is small. */
     small: pick("MODEL_SMALL", "gpt-5.6-luna"),
+    /** The quiet pass over a sheet a group asked to have kept up to date (sheetPass.ts). */
+    sheet: pick("MODEL_SHEET", "gpt-6-luna"),
 };
 
 export default MODELS;

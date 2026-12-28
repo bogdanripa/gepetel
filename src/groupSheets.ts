@@ -9,7 +9,8 @@
 //     editing on purpose. It is never listed or searchable (allowFileDiscovery);
 //   - what people typed into an open sheet is not overwritten blind: a change
 //     to existing cells goes in only over contents read in this same turn that
-//     are still what the sheet holds;
+//     are still what the sheet holds. In a sheet he keeps current on his own
+//     (sheetPass.ts) that goes for added rows too;
 //   - text goes in as text. Nothing he writes is a formula.
 //
 // Storage and Google are injected, so all of it is tested without either
@@ -20,9 +21,10 @@ import account from "./googleAccount.js";
 import u from "./util.js";
 
 export type Access = "view" | "edit" | "nobody";
-export type SheetRow = { sheet_id: string; title: string; access: Access; account: string };
-type Cell = string | number;
-type Contents = { tab: string; tabId: number; rows: string[][]; partial: boolean; otherTabs: string[] };
+export type SheetRow = { sheet_id: string; title: string; access: Access; account: string; keep?: boolean; was_open?: boolean; rows_at?: Date };
+export type Cell = string | number;
+/** `rows` is what the model is shown; `mark` stands for ALL the rows, to tell whether the sheet changed. */
+export type Contents = { tab: string; tabId: number; rows: string[][]; mark: string; partial: boolean; otherTabs: string[] };
 
 const MAX_ROWS = 500, MAX_COLS = 26, MAX_CELL = 1000, READ_ROWS = 1000, READ_CHARS = 20_000;
 export const MAX_PER_DAY = 10;
@@ -38,8 +40,18 @@ const schema = new mongoose.Schema({
     account: { type: String, default: "" },   // whose Drive it is in
     created_at: { type: Date, default: Date.now },
     updated_at: { type: Date, default: Date.now },
+    // Kept up to date from the chat without being asked each time (GEP-375,
+    // sheetPass.ts). No defaults: a sheet without these behaves as before.
+    keep: Boolean,                             // the setting
+    rows_at: Date,                             // he last changed rows or cells; not a rename or a share
+    was_open: Boolean,                         // open for editing now, or at any time since this shipped: never back to false
+    read_at: Date, read_id: mongoose.Schema.Types.ObjectId,   // the archive is read up to this message
+    pass_at: Date,                             // when the last pass was claimed
+    tries: Number,                             // passes begun on messages not finished with yet…
+    tries_to_at: Date, tries_to_id: mongoose.Schema.Types.ObjectId,   // …and the last message of the first such batch
+    kept_change_at: Date,                      // turned on, or a pass last changed something
 });
-const GroupSheet: mongoose.Model<any> = (mongoose.models.GroupSheet as any) || mongoose.model("GroupSheet", schema);
+export const GroupSheet: mongoose.Model<any> = (mongoose.models.GroupSheet as any) || mongoose.model("GroupSheet", schema);
 
 // A group whose sheet the owner is still looking at (sheetReview.ts): until it
 // is released, nothing about sheets can be made, changed or linked from its chat.
@@ -63,7 +75,7 @@ export const store: Store = {
     async list(chat_id) {
         if (!u.isGroupChatId(chat_id)) return [];
         const rows: any[] = await GroupSheet.find({ chat_id }).sort({ updated_at: -1 }).lean();
-        return rows.map(r => ({ sheet_id: r.sheet_id, title: r.title, access: r.access, account: r.account || "" }));
+        return rows.map(r => ({ sheet_id: r.sheet_id, title: r.title, access: r.access, account: r.account || "", keep: !!r.keep, was_open: !!r.was_open, rows_at: r.rows_at }));
     },
     madeSince: (chat_id, since) => GroupSheet.countDocuments({ chat_id, created_at: { $gt: since } }).exec(),
     async add(chat_id, s) { await GroupSheet.create({ chat_id, ...s }); },
@@ -96,6 +108,16 @@ export function googleWith(f: typeof fetch, token: (fresh?: boolean) => Promise<
 }
 const google = googleWith(fetch, fresh => account.accessToken(fresh), () => account.email());
 
+// One writer at a time for each sheet in this process, a live turn or a pass:
+// the last read, the compare and the write belong together.
+const locks = new Map<string, Promise<unknown>>();
+export function locked<T>(sheetId: string, fn: () => Promise<T>): Promise<T> {
+    const mine = (locks.get(sheetId) || Promise.resolve()).then(fn);
+    const done = mine.catch(() => {}).then(() => { if (locks.get(sheetId) === done) locks.delete(sheetId); });
+    locks.set(sheetId, done);
+    return mine;
+}
+
 export const linkOf = (s: { sheet_id: string }) => `https://docs.google.com/spreadsheets/d/${s.sheet_id}/edit?usp=sharing`;
 const enc = encodeURIComponent;
 
@@ -119,7 +141,7 @@ async function setAccess(g: Google, id: string, to: Access): Promise<void> {
 }
 
 /** The first tab's cells as people see them. */
-async function contentsOf(g: Google, id: string): Promise<Contents> {
+export async function contentsOf(g: Google, id: string): Promise<Contents> {
     const meta = await g.call("GET", `${SHEETS}/${enc(id)}?fields=sheets.properties(sheetId,title,index,gridProperties)`);
     const tabs = (meta.sheets || []).map((s: any) => s.properties).sort((a: any, b: any) => (a.index || 0) - (b.index || 0));
     if (!tabs.length) throw new SheetError(400, "the sheet has no tab with cells");
@@ -130,12 +152,12 @@ async function contentsOf(g: Google, id: string): Promise<Contents> {
     let chars = 0, n = 0;
     while (n < all.length && (chars += all[n].join("|").length + 1) <= READ_CHARS) n++;
     const partial = n < all.length || (all.length >= READ_ROWS && grid.rowCount > READ_ROWS) || all.some(r => r.length === MAX_COLS && grid.columnCount > MAX_COLS);
-    return { tab: t.title, tabId: t.sheetId || 0, rows: all.slice(0, n), partial, otherTabs: tabs.slice(1).map((x: any) => String(x.title)) };
+    return { tab: t.title, tabId: t.sheetId || 0, rows: all.slice(0, n), mark: JSON.stringify([t.sheetId || 0, all]), partial, otherTabs: tabs.slice(1).map((x: any) => String(x.title)) };
 }
 
 // ── What the model passed ───────────────────────────────────────────────────
 
-const clean = (v: unknown): Cell => typeof v === "number" && Number.isFinite(v) ? v : v === null || v === undefined ? "" : String(v).replace(/\r/g, "").trim().slice(0, MAX_CELL);
+export const clean = (v: unknown): Cell => typeof v === "number" && Number.isFinite(v) ? v : v === null || v === undefined ? "" : String(v).replace(/\r/g, "").trim().slice(0, MAX_CELL);
 /** Rows of cells, or why they can't go in. */
 function rowsOf(v: unknown, what: string): Cell[][] {
     if (v === undefined || v === null) return [];
@@ -159,12 +181,24 @@ export function cellAt(ref: unknown): { row: number; col: number } | null {
     const x = /^([A-Z])([1-9]\d{0,2}|1000)$/.exec(String(ref ?? "").trim().toUpperCase());
     return x ? { row: Number(x[2]) - 1, col: x[1].charCodeAt(0) - 65 } : null;
 }
-const norm = (s: unknown) => String(s ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+export const norm = (s: unknown) => String(s ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const titleOf = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, 100);
 
 // ── The tools ───────────────────────────────────────────────────────────────
 
-/** What one turn carries: the sheets it has read, as they were. */
+/** Set the cells, then add the rows at the end: the requests for one batchUpdate. Text and numbers only. */
+export function editsOf(sheetId: number, cells: { at: { row: number; col: number }; value: Cell }[], add: Cell[][]): { cells: any[]; add: any[] } {
+    return {
+        cells: cells.map(x => ({ updateCells: { start: { sheetId, rowIndex: x.at.row, columnIndex: x.at.col }, rows: [rowData([x.value])], fields: "userEnteredValue" } })),
+        add: add.length ? [{ appendCells: { sheetId, rows: add.map(r => rowData(r)), fields: "userEnteredValue" } }] : [],
+    };
+}
+/** One batch: it all goes in or none of it does. */
+export async function writeBatch(g: Google, id: string, requests: any[]): Promise<void> {
+    await g.call("POST", `${SHEETS}/${enc(id)}:batchUpdate`, { requests });
+}
+
+/** What one turn carries: the sheets it has read, as they were (Contents.mark). */
 export type State = { read: Map<string, string> };
 export const newState = (): State => ({ read: new Map() });
 /** review: the owner's own hand, which the hold doesn't stop. Never set for a chat's turn. */
@@ -211,7 +245,9 @@ async function create(chatId: string, a: any, d: Deps): Promise<any> {
             data: [{ startRow: 0, startColumn: 0, rowData: [rowData(columns, true), ...rows.map(r => rowData(r))] }],
         }],
     });
-    const sheet: SheetRow = { sheet_id: String(made.spreadsheetId), title, access: "nobody", account: await d.google.email() };
+    const access: Access = a.everyone_can_edit === true ? "edit" : "view";
+    // was_open is written down before Google is told to open it.
+    const sheet: SheetRow = { sheet_id: String(made.spreadsheetId), title, access: "nobody", account: await d.google.email(), ...(access === "edit" ? { was_open: true } : {}) };
     // Owned by this group before anybody can open it.
     await d.store.add(chatId, sheet);
     // Looks, and that an editor can't pass on more than the link: neither is worth failing for.
@@ -219,7 +255,6 @@ async function create(chatId: string, a: any, d: Deps): Promise<any> {
         d.google.call("POST", `${SHEETS}/${enc(sheet.sheet_id)}:batchUpdate`, { requests: [{ autoResizeDimensions: { dimensions: { sheetId: 0, dimension: "COLUMNS", startIndex: 0, endIndex: Math.max(columns.length, ...rows.map(r => r.length)) } } }] }),
         d.google.call("PATCH", `${DRIVE}/${enc(sheet.sheet_id)}`, { writersCanShare: false }),
     ].map(p => p.catch(e => d.log?.(`[sheets] ${chatId}: ${e?.message || e}`))));
-    const access: Access = a.everyone_can_edit === true ? "edit" : "view";
     try { await setAccess(d.google, sheet.sheet_id, access); }
     catch (e: any) {
         d.log?.(`[sheets] ${chatId}: made but not shared — ${e?.message || e}`);
@@ -233,7 +268,7 @@ async function create(chatId: string, a: any, d: Deps): Promise<any> {
 async function read(chatId: string, a: any, state: State, d: Deps): Promise<any> {
     const s = await pick(chatId, a.sheet, d);
     const c = await contentsOf(d.google, s.sheet_id);
-    state.read.set(s.sheet_id, JSON.stringify(c.rows));
+    state.read.set(s.sheet_id, c.mark);
     return { ...describe(s), ...shown(c) };
 }
 
@@ -254,38 +289,49 @@ async function update(chatId: string, a: any, state: State, d: Deps): Promise<an
     if (why) throw new SheetError(400, why);
     if (rename && (await d.store.list(chatId)).some(x => x.sheet_id !== s.sheet_id && norm(x.title) === norm(rename))) throw new SheetError(400, "another sheet of this group has that name");
 
-    const c = await contentsOf(d.google, s.sheet_id);
-    if ((whole || cells.length || drop.length) && state.read.get(s.sheet_id) !== JSON.stringify(c.rows)) {
-        state.read.set(s.sheet_id, JSON.stringify(c.rows));
-        return { updated: false, why: "Nothing was changed yet. This is what the sheet holds right now: check your change against it, keep what people added, and call update_sheet again.", ...describe(s), ...shown(c) };
-    }
-    if (whole && c.partial) throw new SheetError(400, "the sheet is too long for you to see whole, so it can't be rewritten whole: change cells, delete rows or add rows instead");
+    return locked(s.sheet_id, async () => {
+        const c = await contentsOf(d.google, s.sheet_id);
+        // Asked again under the lock: it may have been turned on since. Rows added
+        // blind to a kept sheet could be the ones a pass just added.
+        const kept = add.length > 0 && !!(await d.store.list(chatId)).find(x => x.sheet_id === s.sheet_id)?.keep;
+        if ((whole || cells.length || drop.length || kept) && state.read.get(s.sheet_id) !== c.mark) {
+            state.read.set(s.sheet_id, c.mark);
+            return { updated: false, why: "Nothing was changed yet. This is what the sheet holds right now: check your change against it, keep what people added, and call update_sheet again.", ...describe(s), ...shown(c) };
+        }
+        if (whole && c.partial) throw new SheetError(400, "the sheet is too long for you to see whole, so it can't be rewritten whole: change cells, delete rows or add rows instead");
 
-    const requests: any[] = [];
-    const sheetId = c.tabId;
-    if (whole) requests.push({ updateCells: { range: { sheetId, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: MAX_COLS }, rows: whole.map(r => rowData(r)), fields: "userEnteredValue" } });
-    for (const x of cells) requests.push({ updateCells: { start: { sheetId, rowIndex: x.at.row, columnIndex: x.at.col }, rows: [rowData([x.value])], fields: "userEnteredValue" } });
-    // From the bottom, so the numbers of the others still hold.
-    for (const n of drop.sort((x, y) => y - x)) requests.push({ deleteDimension: { range: { sheetId, dimension: "ROWS", startIndex: n - 1, endIndex: n } } });
-    if (add.length) requests.push({ appendCells: { sheetId, rows: add.map(r => rowData(r)), fields: "userEnteredValue" } });
-    // A header row that changed still looks like one, and the columns fit what is in them.
-    if (whole || cells.some((x: any) => x.at.row === 0)) requests.push({ repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true } } }, fields: "userEnteredFormat.textFormat.bold" } });
-    if (whole) requests.push({ autoResizeDimensions: { dimensions: { sheetId, dimension: "COLUMNS", startIndex: 0, endIndex: Math.max(...whole.map(r => r.length)) } } });
-    if (rename) requests.push({ updateSpreadsheetProperties: { properties: { title: rename }, fields: "title" } });
-    // One batch: it all goes in or none of it does.
-    await d.google.call("POST", `${SHEETS}/${enc(s.sheet_id)}:batchUpdate`, { requests });
-    state.read.delete(s.sheet_id);
-    await d.store.set(chatId, s.sheet_id, rename ? { title: rename } : {});
-    d.log?.(`[sheets] ${chatId}: changed "${s.title}" (${whole ? "whole" : `+${add.length} rows, ${cells.length} cells, -${drop.length} rows`})`);
-    return { updated: true, ...describe({ ...s, title: rename || s.title }), tell_the_group: "one short line saying what changed. The link again only if they asked for it or it was last sent a while ago." };
+        const requests: any[] = [];
+        const sheetId = c.tabId;
+        if (whole) requests.push({ updateCells: { range: { sheetId, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: MAX_COLS }, rows: whole.map(r => rowData(r)), fields: "userEnteredValue" } });
+        const edits = editsOf(sheetId, cells as any, add);
+        requests.push(...edits.cells);
+        // From the bottom, so the numbers of the others still hold.
+        for (const n of drop.sort((x, y) => y - x)) requests.push({ deleteDimension: { range: { sheetId, dimension: "ROWS", startIndex: n - 1, endIndex: n } } });
+        requests.push(...edits.add);
+        // A header row that changed still looks like one, and the columns fit what is in them.
+        if (whole || cells.some((x: any) => x.at.row === 0)) requests.push({ repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true } } }, fields: "userEnteredFormat.textFormat.bold" } });
+        if (whole) requests.push({ autoResizeDimensions: { dimensions: { sheetId, dimension: "COLUMNS", startIndex: 0, endIndex: Math.max(...whole.map(r => r.length)) } } });
+        if (rename) requests.push({ updateSpreadsheetProperties: { properties: { title: rename }, fields: "title" } });
+        await writeBatch(d.google, s.sheet_id, requests);
+        state.read.delete(s.sheet_id);
+        await d.store.set(chatId, s.sheet_id, { ...(rename ? { title: rename } : {}), ...(whole || add.length || cells.length || drop.length ? { rows_at: new Date() } : {}) });
+        d.log?.(`[sheets] ${chatId}: changed "${s.title}" (${whole ? "whole" : `+${add.length} rows, ${cells.length} cells, -${drop.length} rows`})`);
+        return { updated: true, ...describe({ ...s, title: rename || s.title }), tell_the_group: "one short line saying what changed. The link again only if they asked for it or it was last sent a while ago." };
+    });
 }
 
 async function share(chatId: string, a: any, d: Deps): Promise<any> {
     const s = await pick(chatId, a.sheet, d);
     const to = String(a.access || "") as Access;
     if (!["view", "edit", "nobody"].includes(to)) throw new SheetError(400, "access is view, edit or nobody");
-    await setAccess(d.google, s.sheet_id, to);
-    await d.store.set(chatId, s.sheet_id, { access: to });
+    await locked(s.sheet_id, async () => {
+        // Before Google is told, so there is no moment when people can type and
+        // the record says they can't. Also when a sheet that is open now, from
+        // before this was written down, gets locked.
+        if (to === "edit" || s.access === "edit") await d.store.set(chatId, s.sheet_id, { was_open: true });
+        await setAccess(d.google, s.sheet_id, to);
+        await d.store.set(chatId, s.sheet_id, { access: to });
+    });
     d.log?.(`[sheets] ${chatId}: "${s.title}" is now ${to}`);
     return { ok: true, ...describe({ ...s, access: to }) };
 }
