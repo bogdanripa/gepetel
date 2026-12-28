@@ -97,3 +97,34 @@ test("turn.ts: the mention flag survives pullPending and closeTurn (unusedAddres
   assert.equal(r.sawMention, true);
 });
 
+// ── The daily limit (GEP-374) ───────────────────────────────────────────────
+const limited = (author, text, at) => ({ ...item(author, text, at), reason: "limit" });
+const prompt = f => fs.readFileSync(new URL(`../prompts/${f}.txt`, import.meta.url), "utf8").trim();
+
+test("GEP-374: the limit note, in both forms, says nothing of credits, a balance or an outage", () => {
+  for (const live of [false, true]) {
+    const note = b.catchUpNote([limited("Dan", "@Gepetel pin the sheet", new Date("2026-12-27T11:36:00Z"))], "UTC", { live, now: new Date("2026-12-27T12:00:00Z") });
+    assert.match(note, /daily message limit was reached/);
+    assert.match(note, /- Dan, 11:36 UTC: @Gepetel pin the sheet/);
+    assert.doesNotMatch(note, /credit|balance|outage|sorry|\{\{/i);
+    assert.ok(note.endsWith(prompt(live ? "catch-up-credits-live" : "catch-up-credits-stale")));
+  }
+});
+
+test("GEP-374: the credits note is the template as it was, reason given or not", () => {
+  const at = new Date("2026-12-17T05:29:00Z"), now = new Date("2026-12-17T09:00:00Z");
+  const want = prompt("catch-up-credits").replace("{{items}}", "- Ana, 05:29 UTC: x").replace("{{stale}}", prompt("catch-up-credits-stale"));
+  assert.equal(b.catchUpNote([item("Ana", "x", at)], "UTC", { now }), want);
+  assert.equal(b.catchUpNote([{ ...item("Ana", "x", at), reason: "credits" }], "UTC", { now }), want);
+});
+
+test("GEP-374: a chat with both kinds lists each under its own reason, in one note", () => {
+  for (const live of [false, true]) {
+    const note = b.catchUpNote([limited("Dan", "pin"), item("Ana", "remind"), limited("Mira", "poll")], "UTC", { live });
+    const [credits, limit] = note.split("daily message limit was reached:");
+    assert.match(credits, /- Ana, .*: remind/);
+    assert.doesNotMatch(credits, /Dan|Mira/);
+    assert.match(limit, /- Dan, .*: pin\n- Mira, .*: poll/);
+    assert.doesNotMatch(note, /\{\{/);
+  }
+});

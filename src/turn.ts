@@ -42,7 +42,7 @@ export type Turn = {
     /** He left this group during the turn (leave_group): nothing more may be
      *  sent there — a send would flip botPresent back to true (say.ts). */
     leftGroup?: boolean;
-    /** Requests missed during an out-of-credits outage, claimed and folded into
+    /** Requests missed during an out-of-credits outage or while the daily limit was reached, claimed and folded into
      *  this turn as a note (creditsBacklog.ts). If the turn fails out of credits
      *  again they go back to pending; nothing else may drop them silently. */
     caughtUp?: unknown[];
