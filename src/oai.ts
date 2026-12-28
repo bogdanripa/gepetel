@@ -1861,6 +1861,11 @@ async function generateReply(
   // Items of a list-form set_reminder that were not set, and why (GEP-114).
   // The receipt's skip lines read them (GEP-125).
   const skippedNow: SkippedNowItem[] = [];
+  // The sheets of their groups can be read and changed from here, while his own
+  // Google account is signed in.
+  const sheets = groups.length > 0 && await googleAccount.ready().catch(() => false);
+  const sheetLines = sheets ? await groupSheets.linesFor(groups).catch(() => new Map<string, string>()) : new Map<string, string>();
+  const sheetState = groupSheets.newState();
   const groupsText = groups.length
     ? groups.map(g => {
         // ".html" spelled out: Vercel's cleanUrls made the bare "/pay" work, and the
@@ -1884,7 +1889,7 @@ async function generateReply(
         const since = x.addedAt ? ` | you joined ${new Date(x.addedAt).toISOString().slice(0, 10)} and see nothing earlier` : "";
         const rules = x.houseRules?.length ? ` | house rules there: ${x.houseRules.join(" / ")}` : "";
         const filter = ` | no filter there: ${x.noFilter ? "ON (you may swear and troll in that group)" : "off"}`;
-        return `- "${g.name}" [internal id: ${g.chatId}] [internal payment link: ${payUrl}] current limit: ${g.dailyReplyLimit} msgs/day${used}${since}${rules}${filter}${tz}`;
+        return `- "${g.name}" [internal id: ${g.chatId}] [internal payment link: ${payUrl}] current limit: ${g.dailyReplyLimit} msgs/day${used}${since}${rules}${filter}${tz}${sheetLines.get(g.chatId) || ""}`;
       }).join("\n")
     : "(none — you do not share any group with this person yet)";
 
@@ -1920,6 +1925,7 @@ async function generateReply(
     ...(knowing ? [getToKnow.NOT_NOW_TOOL] : []),
     ...SCHEDULE_TOOLS,
     ...(groups.length ? [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL] : []),
+    ...(sheets ? groupSheets.PRIVATE_TOOLS : []),
     // Nobody reads out an invite link on a call.
     ...(!onCall && wa.canJoinGroups() ? [JOIN_GROUP_TOOL] : []),
     LOOK_TOOL,
@@ -2285,6 +2291,9 @@ async function generateReply(
         result = await wa.readUrl(args.url);
       } else if (name === "get_place_info") {
         result = await lookupPlace(args.name, args.location, args.question);
+      } else if (sheets && groupSheets.PRIVATE_NAMES.includes(name)) {
+        // `groups` is who they are with in the database: no argument reaches another group's sheet.
+        result = await groupSheets.runPrivately(groups, name, args, sheetState);
       } else if (name === "catch_up_on_group") {
         try { result = await catchUpOnGroup(userId, author, args); }
         catch (e: any) { result = { error: String(e?.message || e) }; }
@@ -3916,7 +3925,7 @@ export function replayKit(): { group: any[]; dm: any[]; dmGroups: any[] } {
   // SCHEDULE_TOOLS (send_message_now, create_scheduled_task, …) are offered in
   // every real 1:1 reply; without them a case about posting to a group could
   // only ever answer "I can't post from here" (GEP-169).
-  return { dmGroups: [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL], group: groupTools(true, true).filter((t: any) => t?.type === "function"), dm: [CONTACT_CREATOR_TOOL, outbound.CALL_BUSINESS_TOOL, CONNECT_COMPUTER_TOOL, FOLLOW_TOOL, ...MCP_DM_TOOLS, CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, JOIN_GROUP_TOOL, LOOK_TOOL, ...DM_PICTURE_TOOLS, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS, ...SCHEDULE_TOOLS].filter((t: any) => t?.type === "function") };
+  return { dmGroups: [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL, ...groupSheets.PRIVATE_TOOLS], group: groupTools(true, true).filter((t: any) => t?.type === "function"), dm: [CONTACT_CREATOR_TOOL, outbound.CALL_BUSINESS_TOOL, CONNECT_COMPUTER_TOOL, FOLLOW_TOOL, ...MCP_DM_TOOLS, CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, JOIN_GROUP_TOOL, LOOK_TOOL, ...DM_PICTURE_TOOLS, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS, ...SCHEDULE_TOOLS].filter((t: any) => t?.type === "function") };
 }
 
 export default { readAttachedFile, replayKit, verifyBusinessPhone, generateCallLimitMessage, generateCallsExtendedConfirmation, completeMcpOAuth, completeAppleCalendar, startReconnect, failedAgain, generateNameDayNote, mcpContextForGroup, generateReply, goalCheck, decideFollowUp, answersFollowUp, generateCapabilityNudge, firstNameOf, dmHelperTools, generateGroupGreeting, generateGroupReply, getImageDescription, readDocument, shouldRespondToGroup, detectPushback, generateGossip, generateDailyLimitMessage, generateGrowthOpener, generateOutreachFollowUp, generateFollowUp, summariseOutreach, generatePaymentGroupMessage, generatePaymentDmConfirmation, transcribeVoice, generateScheduledContent };

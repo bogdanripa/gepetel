@@ -467,6 +467,11 @@ can't be used: it has no Drive storage. Until the account is signed in, or once 
 refuses the login (Telegram says so), the tools and `prompts/group-sheets.txt` are left
 out of the group prompt.
 
+A member can also have a sheet read or changed from their private chat: `read_group_sheet`
+and `update_group_sheet` (topic `sheets` of `how_do_i`) reach the sheets of the groups the
+database says they are in, listed with each group in the prompt. Making a sheet and who can
+open it stay with the group.
+
 `create_sheet`, `read_sheet`, `update_sheet` and `share_sheet` are group-only. A sheet
 belongs to the group it was made in (`groupsheets`, by chat id); the model names it by
 title, and a link or id of another group's sheet finds nothing. Anyone with the link can

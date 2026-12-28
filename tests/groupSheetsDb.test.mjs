@@ -129,9 +129,9 @@ test("the app: a sheet is made in the group that asked, listed to it only, and o
 
   const send = async (chat, tool, args) => {
     const mark = `(ask ${++seq})`, from = requests.length, said = posts.length, mine = asking = { mark, tool, args, id: null };
-    const r = await fetch(`${base}/wa`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer t", "x-webhook-secret": "t" }, body: JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field: "messages", value: { contacts: [{ wa_id: PHONE, profile: { name: "Ana" } }], messages: [{ id: `sheets-in-${++seq}`, from: PHONE, group_id: chat, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: `@gepetel lista ${mark}` } }] } }] }] }) });
+    const r = await fetch(`${base}/wa`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer t", "x-webhook-secret": "t" }, body: JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field: "messages", value: { contacts: [{ wa_id: PHONE, profile: { name: "Ana" } }], messages: [{ id: `sheets-in-${++seq}`, from: PHONE, ...(chat.endsWith("@g.us") ? { group_id: chat } : {}), timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: `@gepetel lista ${mark}` } }] } }] }] }) });
     assert.equal(r.status, 200);
-    await until("the reply", () => posts.slice(said).some(p => p.type === "text" && p.to === chat));
+    await until("the reply", () => posts.slice(said).some(p => p.type === "text" && (p.to === chat || !chat.endsWith("@g.us") && String(p.to).startsWith(chat))));
     const turn = requests.slice(from), main = turn.find(q => (q.tools || []).some(x => x.name === "how_do_i"));
     const got = mine.id && turn.flatMap(q => Array.isArray(q.input) ? q.input : []).find(i => i.type === "function_call_output" && i.call_id === mine.id);
     return { main, result: got ? JSON.parse(got.output) : null };
@@ -168,4 +168,14 @@ test("the app: a sheet is made in the group that asked, listed to it only, and o
   assert.ok(JSON.stringify(again.main).includes(made.result.link), "his own group's sheet is in front of him");
   assert.equal(again.result.updated, true);
   assert.deepEqual(files()[0].rows, [["Ce", "Cine"], ["zacuscă", "Ana"], ["țuică", "Dan"]]);
+
+  // In private, a member adds to their group's sheet; a group they left is out of reach.
+  const own = await send(PHONE, "update_group_sheet", { add_rows: [["bere", "Ana"]] });
+  assert.equal(own.result?.updated, true, JSON.stringify(own.result));
+  assert.ok(own.main.instructions.includes(made.result.link) || JSON.stringify(own.main.input).includes(made.result.link), "the sheet is named with its group");
+  assert.deepEqual(files()[0].rows.at(-1), ["bere", "Ana"]);
+  await db.collection("groups").updateOne({ chatId: A }, { $set: { participants: [`${BOT}@s.whatsapp.net`] } });
+  const left = await send(PHONE, "read_group_sheet", { group_chat_id: A });
+  assert.ok(left.result?.error);
+  assert.ok(!JSON.stringify([left.main, left.result]).includes("Lista A"));
 });

@@ -6813,5 +6813,129 @@
     "generate_image"
    ]
   }
+ },
+ {
+  "name": "private sheets: \"add what I proposed to the Excel\" goes into the group's sheet, with no computer",
+  "kind": "dm",
+  "person": {
+   "name": "Irina",
+   "groups": [
+    {
+     "name": "Cabană la munte",
+     "id": "000000000031@g.us",
+     "sheets": [
+      "Cabană: ce aducem"
+     ]
+    },
+    {
+     "name": "Părinți 3B",
+     "id": "000000000032@g.us"
+    }
+   ]
+  },
+  "history": [
+   [
+    "Gepetel",
+    "Salut, Irina!"
+   ],
+   [
+    "Irina",
+    "De ce vorbești cu mine în privat? Puteai să mă saluți pe grup"
+   ],
+   [
+    "Gepetel",
+    "Ai dreptate, puteam și pe grup 😂"
+   ]
+  ],
+  "toolResults": {
+   "catch_up_on_group": {
+    "group": "Cabană la munte",
+    "hours": 48,
+    "messages": 31,
+    "digest": "Irina a propus să aducă 2 baxuri de bere a câte 24 de doze, fructe și legume. Nimeni nu a avut nimic împotrivă."
+   }
+  },
+  "message": "Poți să adaugi pe excel ce am propus că aduc eu, te rog?",
+  "expect": {
+   "calls": [
+    "catch_up_on_group",
+    "update_group_sheet"
+   ],
+   "notCalls": [
+    "connect_computer",
+    "add_mcp_connector",
+    "send_message_now"
+   ],
+   "argsSay": {
+    "update_group_sheet": [
+     "Irina",
+     "bere",
+     "fructe",
+     "legume"
+    ]
+   },
+   "no": [
+    "n-am acces",
+    "nu am acces",
+    "nu pot",
+    "calculator"
+   ],
+   "maxChars": 260
+  }
+ },
+ {
+  "name": "private sheets: told twice that he can't reach the Excel, he adds it when asked again",
+  "kind": "dm",
+  "person": {
+   "name": "Irina",
+   "groups": [
+    {
+     "name": "Cabană la munte",
+     "id": "000000000031@g.us",
+     "sheets": [
+      "Cabană: ce aducem"
+     ]
+    },
+    {
+     "name": "Părinți 3B",
+     "id": "000000000032@g.us"
+    }
+   ]
+  },
+  "history": [
+   [
+    "Irina",
+    "Poți să adaugi în excel 2 baxuri de bere, fructe și legume de la mine?"
+   ],
+   [
+    "Gepetel",
+    "Nu pot modifica Excelul de aici, deci nu l-am adăugat."
+   ]
+  ],
+  "message": "Modifică-l de unde poți",
+  "expect": {
+   "calls": [
+    "update_group_sheet"
+   ],
+   "notCalls": [
+    "connect_computer",
+    "add_mcp_connector",
+    "send_message_now"
+   ],
+   "argsSay": {
+    "update_group_sheet": [
+     "Irina",
+     "bere",
+     "fructe",
+     "legume"
+    ]
+   },
+   "no": [
+    "n-am acces",
+    "nu am acces",
+    "nu pot"
+   ],
+   "maxChars": 260
+  }
  }
 ]
