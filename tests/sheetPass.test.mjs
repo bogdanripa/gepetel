@@ -272,7 +272,7 @@ test("it turns itself off: deleted, too long to be seen whole, 30 days without a
 
 test("the first pass starts at his last change, else at the sheet's making, at most 7 days back", () => {
   const now = new Date("2026-12-28T10:00:00Z"), ago = h => new Date(+now - h * HOUR);
-  assert.deepEqual([P.startOf({ rows_at: ago(3), created_at: ago(9) }, now), P.startOf({ created_at: ago(9) }, now), P.startOf({ created_at: ago(900) }, now)], [ago(3), ago(9), ago(168)]);
+  assert.deepEqual([S.startOf({ rows_at: ago(3), created_at: ago(9) }, now), S.startOf({ created_at: ago(9) }, now), S.startOf({ created_at: ago(900) }, now)], [ago(3), ago(9), ago(168)]);
 });
 
 test("one failing sheet doesn't stop the next, and one sweep runs at a time", async () => {

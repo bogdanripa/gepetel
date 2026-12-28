@@ -20,6 +20,7 @@ function world() {
     add: async (c, s) => { rows.unshift({ chat: c, at: new Date(), ...s }); },
     set: async (c, id, x) => { Object.assign(rows.find(r => r.chat === c && r.sheet_id === id) || {}, x); },
     remove: async () => {},
+    keep: async (c, id, on) => { const r = rows.find(r => r.chat === c && r.sheet_id === id); if (!on) r.keep = false; else if (!r.keep) { Object.assign(r, { keep: true, read_at: on.from, on }); delete r.pass_at; } },
   };
   const d = { store, google: S.googleWith(g.fetch, async fresh => fresh ? "at-fresh" : "at-1", async () => "bot@example.com") };
   let state = S.newState();
@@ -228,4 +229,124 @@ test("rows_at moves with rows and cells, not with a rename or a share", async ()
   assert.equal(w.rows[0].rows_at, undefined);
   await w.run(A, "update_sheet", { add_rows: [["x"]] });
   assert.ok(w.rows[0].rows_at instanceof Date);
+});
+
+// ── Kept up to date (GEP-380) ──
+
+const HOUR = 3_600_000, ago = h => new Date(Date.now() - h * HOUR);
+/** A sheet made long ago, in a turn of its own. */
+const old = async (rec = {}) => { const w = world(); await w.run(A, "create_sheet", LIST); Object.assign(w.rows[0], { created_at: ago(48), ...rec }); w.turn(); return w; };
+const ON = { keep_current: true }, OFF = { keep_current: false }, ROW = { add_rows: [["Desert", "plăcintă", "Ioana"]] };
+
+test("turned on and off by asking, alone or with changes, and the result says which it is", async () => {
+  const w = await old();
+  const on = await w.run(A, "update_sheet", { ...ROW, ...ON });
+  assert.deepEqual([on.updated, on.kept_up_to_date, w.rows[0].keep, w.file().rows.length], [true, true, true, 4]);
+  assert.match(on.about_keeping, /Never that it is immediate/);
+  const off = await w.run(A, "update_sheet", OFF);
+  assert.deepEqual([off.kept_up_to_date, w.rows[0].keep], [false, false]);
+  assert.equal((await w.run(A, "update_sheet", ON)).kept_up_to_date, true);
+  assert.equal(w.file().rows.length, 4, "alone it changes nothing in the sheet");
+});
+
+test("nothing but a plain true or false touches the setting", async () => {
+  const w = await old();
+  const r = await w.run(A, "update_sheet", ROW);
+  assert.ok(r.updated && !("kept_up_to_date" in r) && !w.rows[0].keep);
+  for (const keep_current of ["true", 1, null]) assert.ok((await w.run(A, "update_sheet", { keep_current })).error);
+  assert.ok(!w.rows[0].keep);
+});
+
+test("reading starts at the last change from before the turn, not at this turn's own", async () => {
+  const at = ago(5);
+  for (const calls of [[{ ...ROW, ...ON }], [ROW, ON], [ROW, { add_rows: [["x"]] }, ON], [ON]]) {
+    const w = await old({ rows_at: at });
+    for (const c of calls) await w.run(A, "update_sheet", c);
+    assert.deepEqual([w.rows[0].read_at, w.rows[0].on.sameMark], [at, false], JSON.stringify(calls));
+  }
+  const never = await old(); await never.run(A, "update_sheet", { ...ROW, ...ON });
+  assert.deepEqual(never.rows[0].read_at, never.rows[0].created_at, "never changed: from its making");
+  const long = await old({ created_at: ago(900) }); await long.run(A, "update_sheet", ON);
+  assert.ok(Math.abs(+long.rows[0].read_at - +ago(168)) < 5000, "at most 7 days back");
+  // Changed in an earlier turn: that one counts.
+  const later = await old({ rows_at: at }); await later.run(A, "update_sheet", ROW); later.turn();
+  const moved = later.rows[0].rows_at; await later.run(A, "update_sheet", ON);
+  assert.deepEqual(later.rows[0].read_at, moved);
+});
+
+test("a sheet made and turned on in one turn is read from the turn's beginning", async () => {
+  const w = world(), state = S.newState(); state.at = ago(0.01);
+  await S.run(A, "create_sheet", LIST, state, w.d); w.rows[0].created_at = new Date();
+  await S.run(A, "update_sheet", ON, state, w.d);
+  assert.deepEqual(w.rows[0].read_at, state.at);
+});
+
+test("turned on again: what was read already stays read, with its message; an older mark gives way", async () => {
+  const newer = await old({ rows_at: ago(9), read_at: ago(3) }), was = newer.rows[0].read_at;
+  await newer.run(A, "update_sheet", ON);
+  assert.deepEqual([newer.rows[0].on.from, newer.rows[0].on.sameMark], [was, true]);
+  const older = await old({ rows_at: ago(3), read_at: ago(9) });
+  await older.run(A, "update_sheet", ON);
+  assert.deepEqual([older.rows[0].on.from, older.rows[0].on.sameMark], [older.rows[0].rows_at, false]);
+});
+
+test("already on: said, and nothing starts over", async () => {
+  const w = await old({ keep: true, read_at: ago(3), pass_at: ago(1) }), was = JSON.stringify(w.rows[0]);
+  assert.equal((await w.run(A, "update_sheet", ON)).kept_up_to_date, true);
+  assert.equal(JSON.stringify(w.rows[0]), was);
+});
+
+test("a fourth is refused with the names of the three, its changes still go in, and another group's don't count", async () => {
+  const w = world();
+  await w.run(B, "create_sheet", LIST); await w.run(B, "update_sheet", ON);
+  for (const t of ["unu", "doi", "trei", "patru"]) await w.run(A, "create_sheet", { ...LIST, title: t });
+  // Two at once can't both be the third.
+  await w.run(A, "update_sheet", { sheet: "unu", ...ON });
+  const both = await Promise.all(["doi", "trei", "patru"].map(sheet => w.run(A, "update_sheet", { sheet, ...ON })));
+  assert.deepEqual(both.map(r => r.kept_up_to_date).sort(), [false, true, true]);
+  const kept = w.rows.filter(r => r.chat === A && r.keep).map(r => r.title), rest = w.rows.find(r => r.chat === A && !r.keep);
+  const no = await w.run(A, "update_sheet", { sheet: rest.title, ...ROW, ...ON });
+  assert.deepEqual([no.updated, no.kept_up_to_date, w.g.files[rest.sheet_id].rows.length], [true, false, 4]);
+  for (const t of kept) assert.ok(no.about_keeping.includes(`"${t}"`));
+  await w.run(A, "update_sheet", { sheet: kept[0], ...OFF });
+  assert.equal((await w.run(A, "update_sheet", { sheet: rest.title, ...ON })).kept_up_to_date, true);
+});
+
+test("too long to be seen whole: not turned on", async () => {
+  const w = await old();
+  w.file().rows = Array.from({ length: 900 }, (_, i) => [`${i}`, "a".repeat(60)]);
+  const r = await w.run(A, "update_sheet", ON);
+  assert.ok(r.kept_up_to_date === false && /too long/.test(r.about_keeping) && !w.rows[0].keep);
+});
+
+test("never said to be on when it isn't: a held change, a failed record, a sheet that is gone", async () => {
+  const held = await old();
+  const r = await held.run(A, "update_sheet", { delete_rows: [2], ...ON });
+  assert.ok(r.updated === false && !("kept_up_to_date" in r) && !held.rows[0].keep);
+  const broken = await old(); broken.d.store.keep = async () => { throw new Error("db"); };
+  const b = await broken.run(A, "update_sheet", { ...ROW, ...ON });
+  assert.deepEqual([b.updated, b.kept_up_to_date], [true, "unknown"]);
+  assert.ok((await broken.run(A, "update_sheet", ON)).error);
+  const gone = await old({ keep: true }); gone.g.files = {};
+  assert.equal((await gone.run(A, "update_sheet", OFF)).kept_up_to_date, false, "off works without Google");
+  assert.match((await gone.run(A, "update_sheet", ON)).error, /can't be opened/);
+  assert.ok(!gone.rows[0].keep);
+});
+
+test("[This group's sheets] says which are kept and when the last pass was; without any it is as before", async () => {
+  const w = await old(), now = new Date();
+  assert.ok(!/kept/i.test(await S.block(A, w.d.store)));
+  await w.run(A, "create_sheet", { ...LIST, title: "alta" });
+  const kept = w.rows.find(r => r.title === LIST.title); kept.keep = true;
+  const line = async pass_at => { kept.pass_at = pass_at; return (await S.block(A, w.d.store, now)).split("\n").filter(l => l.startsWith("- ")); };
+  const [first, second] = await line(undefined);
+  assert.ok(first.includes(LIST.title) && /KEPT UP TO DATE.*no pass yet/.test(first), first);
+  assert.ok(!/KEPT/.test(second));
+  for (const [h, want] of [[0.2, "12 min ago"], [3, "3 h ago"], [72, "3 days ago"]]) assert.ok((await line(new Date(+now - h * HOUR)))[0].endsWith(`last pass ${want}`), want);
+});
+
+test("the rules come with the topic: once is not from now on, a few times a day, and no pinning", () => {
+  const text = new howTo.HowTo(replayKit().group).ask(["sheets"]).instructions.sheets;
+  for (const re of [/keep_current: true/, /Asked once to update a sheet/, /a few times a day/, /Never say or suggest it is immediate/, /can't pin a message/]) assert.match(text, re);
+  assert.match(howTo.TOPICS.sheets.when, /pinning or keeping up to date/);
 });

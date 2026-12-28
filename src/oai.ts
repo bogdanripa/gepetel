@@ -3351,6 +3351,9 @@ async function groupReplyBehindWall(
   const groupBase = String(req.instructions);
   req.instructions = groupBase + lapsedNotice(groupLapsed, true);
 
+  // The sheets it reads and changes. From before the last look at the chat: a
+  // sheet it turns on is read from here at the latest.
+  const sheetState = groupSheets.newState();
   // Anything said between the webhook arriving and this first call: it belongs
   // in the question, not in a second answer.
   (req.input as any[]).push(...lateInput(turns.pullPending(turn)));
@@ -3372,8 +3375,6 @@ async function groupReplyBehindWall(
   const resent = groupFiles.newState(turn?.quotedIds);
   // And what it has already read (read_group_file).
   const opened = groupFiles.newReadState(turn?.quotedIds);
-  // The sheets it has read.
-  const sheetState = groupSheets.newState();
   const done = await runToolLoop({
     create: r => client.responses.create(r),
     first: out,

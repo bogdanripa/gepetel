@@ -21,7 +21,7 @@ import account from "./googleAccount.js";
 import u from "./util.js";
 
 export type Access = "view" | "edit" | "nobody";
-export type SheetRow = { sheet_id: string; title: string; access: Access; account: string; keep?: boolean; was_open?: boolean; rows_at?: Date };
+export type SheetRow = { sheet_id: string; title: string; access: Access; account: string; keep?: boolean; was_open?: boolean; rows_at?: Date; created_at?: Date; read_at?: Date; pass_at?: Date };
 export type Cell = string | number;
 /** `rows` is what the model is shown; `mark` stands for ALL the rows, to tell whether the sheet changed. */
 export type Contents = { tab: string; tabId: number; rows: string[][]; mark: string; partial: boolean; otherTabs: string[] };
@@ -29,6 +29,10 @@ export type Contents = { tab: string; tabId: number; rows: string[][]; mark: str
 const MAX_ROWS = 500, MAX_COLS = 26, MAX_CELL = 1000, READ_ROWS = 1000, READ_CHARS = 20_000;
 export const MAX_PER_DAY = 10;
 const LISTED = 20;
+/** Kept up to date from the chat at the same time, in one group. */
+export const MAX_KEPT = 3;
+/** A kept sheet's first pass reads at most this far back. */
+export const FIRST_BACK_MS = 7 * 86_400_000;
 
 // ── The store ───────────────────────────────────────────────────────────────
 
@@ -69,18 +73,28 @@ export type Store = {
     add(chatId: string, s: SheetRow): Promise<void>;
     set(chatId: string, sheetId: string, change: Partial<SheetRow>): Promise<void>;
     remove(chatId: string, sheetId: string): Promise<void>;
+    /** Turn "kept up to date" on, to be read from `from` (`sameMark`: where it was read up to already), or off. */
+    keep(chatId: string, sheetId: string, on: false | { from: Date; sameMark: boolean }): Promise<void>;
 };
 export const store: Store = {
     held: async chat_id => !!(await SheetHold.findOne({ chat_id }).lean()),
     async list(chat_id) {
         if (!u.isGroupChatId(chat_id)) return [];
         const rows: any[] = await GroupSheet.find({ chat_id }).sort({ updated_at: -1 }).lean();
-        return rows.map(r => ({ sheet_id: r.sheet_id, title: r.title, access: r.access, account: r.account || "", keep: !!r.keep, was_open: !!r.was_open, rows_at: r.rows_at }));
+        return rows.map(r => ({ sheet_id: r.sheet_id, title: r.title, access: r.access, account: r.account || "", keep: !!r.keep, was_open: !!r.was_open, rows_at: r.rows_at, created_at: r.created_at, read_at: r.read_at, pass_at: r.pass_at }));
     },
     madeSince: (chat_id, since) => GroupSheet.countDocuments({ chat_id, created_at: { $gt: since } }).exec(),
     async add(chat_id, s) { await GroupSheet.create({ chat_id, ...s }); },
     async set(chat_id, sheet_id, change) { await GroupSheet.updateOne({ chat_id, sheet_id }, { $set: { ...change, updated_at: new Date() } }); },
     async remove(chat_id, sheet_id) { await GroupSheet.deleteOne({ chat_id, sheet_id }); },
+    async keep(chat_id, sheet_id, on) {
+        const tries = { tries: 1, tries_to_at: 1, tries_to_id: 1 };
+        if (!on) { await GroupSheet.updateOne({ chat_id, sheet_id }, { $set: { keep: false }, $unset: tries }); return; }
+        // No pass_at: the first pass is due at the next tick. A new mark has no
+        // message to it: a kept read_id would skip others of that same moment.
+        await GroupSheet.updateOne({ chat_id, sheet_id, keep: { $ne: true } },
+            { $set: { keep: true, read_at: on.from, kept_change_at: new Date() }, $unset: { ...tries, pass_at: 1, ...(on.sameMark ? {} : { read_id: 1 }) } });
+    },
 };
 
 // ── Google ──────────────────────────────────────────────────────────────────
@@ -198,9 +212,10 @@ export async function writeBatch(g: Google, id: string, requests: any[]): Promis
     await g.call("POST", `${SHEETS}/${enc(id)}:batchUpdate`, { requests });
 }
 
-/** What one turn carries: the sheets it has read, as they were (Contents.mark). */
-export type State = { read: Map<string, string> };
-export const newState = (): State => ({ read: new Map() });
+/** What one turn carries: when it began, the sheets it has read, as they were
+ *  (Contents.mark), and when the ones it changed had last been changed before that. */
+export type State = { at: Date; read: Map<string, string>; before: Map<string, Date | undefined> };
+export const newState = (): State => ({ at: new Date(), read: new Map(), before: new Map() });
 /** review: the owner's own hand, which the hold doesn't stop. Never set for a chat's turn. */
 export type Deps = { store: Store; google: Google; log?: (line: string) => void; review?: boolean };
 export const live: Deps = { store, google, log: l => console.log(l) };
@@ -272,6 +287,44 @@ async function read(chatId: string, a: any, state: State, d: Deps): Promise<any>
     return { ...describe(s), ...shown(c) };
 }
 
+/** Where reading starts for a sheet with no mark yet: his last change to it, or its making; at most 7 days back. */
+export function startOf(r: { rows_at?: Date; created_at?: Date }, now: Date): Date {
+    return new Date(Math.max(+(r.rows_at || r.created_at || 0), +now - FIRST_BACK_MS));
+}
+
+const PASSES = "a few times a day you read what people posted since and add it to the sheet, without anyone naming you and without a message";
+/** What update_sheet answers about the setting. Replays answer with it too. */
+export const keptWords = (on: boolean) => on
+    ? { kept_up_to_date: true, about_keeping: `It is on: ${PASSES}. Say that in one line: you add what people post, a few times a day, nobody needs to name you. Never that it is immediate. What the chat already says and the sheet lacks goes in now, in this turn.` }
+    : { kept_up_to_date: false, about_keeping: "It is off: from now on you change the sheet only when someone asks you." };
+
+/** Turn the setting on or off. Under the sheet's lock. Never throws for a refusal: the rest of the call has gone in. */
+async function setKeep(chatId: string, s: SheetRow, on: boolean, partial: boolean, state: State, d: Deps): Promise<any> {
+    // One at a time for the group, or two sheets at once could both be the third.
+    return locked(`keep ${chatId}`, async () => {
+        const mine = await d.store.list(chatId), now = mine.find(x => x.sheet_id === s.sheet_id);
+        if (!now) throw new SheetError(404, "this group has no such sheet");
+        if (!!now.keep === on) return keptWords(on);
+        if (!on) {
+            await d.store.keep(chatId, s.sheet_id, false);
+        } else {
+            const no = (why: string) => ({ kept_up_to_date: false, about_keeping: `It is NOT on: ${why}. Say so in one line, and never that you will keep it up to date.` });
+            const kept = mine.filter(x => x.keep);
+            if (kept.length >= MAX_KEPT) return no(`you keep at most ${MAX_KEPT} sheets of a group up to date, and these are on: ${kept.map(x => `"${x.title}"`).join(", ")}. One of them has to be turned off first`);
+            if (partial) return no("the sheet is too long for you to see whole, so you couldn't tell what is already in it");
+            // From the last change before this turn: what this turn wrote came from
+            // a window that may not reach back that far. And never from later than
+            // the turn's beginning: it hasn't seen what was posted since.
+            const rows_at = state.before.has(s.sheet_id) ? state.before.get(s.sheet_id) : now.rows_at;
+            const last = Math.min(+startOf({ rows_at, created_at: now.created_at }, new Date()), +state.at);
+            const sameMark = !!now.read_at && +now.read_at >= last;
+            await d.store.keep(chatId, s.sheet_id, { from: sameMark ? now.read_at! : new Date(last), sameMark });
+        }
+        d.log?.(`[sheets] ${chatId}: "${s.title}" is ${on ? "now" : "no longer"} kept up to date — they asked`);
+        return keptWords(on);
+    });
+}
+
 async function update(chatId: string, a: any, state: State, d: Deps): Promise<any> {
     const s = await pick(chatId, a.sheet, d);
     const add = rowsOf(a.add_rows, "add_rows");
@@ -284,13 +337,18 @@ async function update(chatId: string, a: any, state: State, d: Deps): Promise<an
     if (whole && !whole[0].length) throw new SheetError(400, "replace_all needs its columns");
     if (whole && (add.length || cells.length || drop.length)) throw new SheetError(400, "replace_all goes alone");
     const rename = titleOf(a.new_title);
-    if (!whole && !add.length && !cells.length && !drop.length && !rename) throw new SheetError(400, "nothing to change was given");
+    const keep: boolean | undefined = typeof a.keep_current === "boolean" ? a.keep_current : undefined;
+    const edits = !!(whole || add.length || cells.length || drop.length || rename);
+    if (!edits && keep === undefined) throw new SheetError(400, "nothing to change was given");
     const why = tooPrivate([rename, ...add.flat(), ...cells.map((x: any) => x.value), ...(whole || []).flat()]);
     if (why) throw new SheetError(400, why);
     if (rename && (await d.store.list(chatId)).some(x => x.sheet_id !== s.sheet_id && norm(x.title) === norm(rename))) throw new SheetError(400, "another sheet of this group has that name");
 
     return locked(s.sheet_id, async () => {
+        // Off needs nothing from Google: it must work also when the sheet doesn't open.
+        if (!edits && keep === false) return { ...describe(s), ...await setKeep(chatId, s, false, false, state, d) };
         const c = await contentsOf(d.google, s.sheet_id);
+        if (!edits) return { ...describe(s), ...await setKeep(chatId, s, true, c.partial, state, d) };
         // Asked again under the lock: it may have been turned on since. Rows added
         // blind to a kept sheet could be the ones a pass just added.
         const kept = add.length > 0 && !!(await d.store.list(chatId)).find(x => x.sheet_id === s.sheet_id)?.keep;
@@ -303,20 +361,24 @@ async function update(chatId: string, a: any, state: State, d: Deps): Promise<an
         const requests: any[] = [];
         const sheetId = c.tabId;
         if (whole) requests.push({ updateCells: { range: { sheetId, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: MAX_COLS }, rows: whole.map(r => rowData(r)), fields: "userEnteredValue" } });
-        const edits = editsOf(sheetId, cells as any, add);
-        requests.push(...edits.cells);
+        const written = editsOf(sheetId, cells as any, add);
+        requests.push(...written.cells);
         // From the bottom, so the numbers of the others still hold.
         for (const n of drop.sort((x, y) => y - x)) requests.push({ deleteDimension: { range: { sheetId, dimension: "ROWS", startIndex: n - 1, endIndex: n } } });
-        requests.push(...edits.add);
+        requests.push(...written.add);
         // A header row that changed still looks like one, and the columns fit what is in them.
         if (whole || cells.some((x: any) => x.at.row === 0)) requests.push({ repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true } } }, fields: "userEnteredFormat.textFormat.bold" } });
         if (whole) requests.push({ autoResizeDimensions: { dimensions: { sheetId, dimension: "COLUMNS", startIndex: 0, endIndex: Math.max(...whole.map(r => r.length)) } } });
         if (rename) requests.push({ updateSpreadsheetProperties: { properties: { title: rename }, fields: "title" } });
         await writeBatch(d.google, s.sheet_id, requests);
         state.read.delete(s.sheet_id);
+        if (!state.before.has(s.sheet_id)) state.before.set(s.sheet_id, s.rows_at);
         await d.store.set(chatId, s.sheet_id, { ...(rename ? { title: rename } : {}), ...(whole || add.length || cells.length || drop.length ? { rows_at: new Date() } : {}) });
         d.log?.(`[sheets] ${chatId}: changed "${s.title}" (${whole ? "whole" : `+${add.length} rows, ${cells.length} cells, -${drop.length} rows`})`);
-        return { updated: true, ...describe({ ...s, title: rename || s.title }), tell_the_group: "one short line saying what changed. The link again only if they asked for it or it was last sent a while ago." };
+        // After the edits, and on its own: they are in the sheet whatever happens here.
+        const kept_now = keep === undefined ? {} : await setKeep(chatId, { ...s, title: rename || s.title }, keep, c.partial, state, d)
+            .catch(e => { d.log?.(`[sheets] ${chatId}: keep_current failed — ${e?.message || e}`); return { kept_up_to_date: "unknown", about_keeping: "The changes went in, but turning this on or off failed. Try keep_current once more, alone. If it fails again, say so in one line." }; });
+        return { updated: true, ...describe({ ...s, title: rename || s.title }), ...kept_now, tell_the_group: "one short line saying what changed. The link again only if they asked for it or it was last sent a while ago." };
     });
 }
 
@@ -357,12 +419,21 @@ export async function run(chatId: string, name: string, args: any, state: State,
 
 const HELD = "A sheet for this group is being put together and will be posted here when it's ready. Nothing was made or changed now. If they asked for one, say in one line that it's on its way, with no link and no time promised; give the list in the chat if they need it now. Don't use start_mcp_setup for it.";
 
+const ago = (ms: number) => ms < 3_600_000 ? `${Math.max(1, Math.round(ms / 60_000))} min ago` : ms < 48 * 3_600_000 ? `${Math.round(ms / 3_600_000)} h ago` : `${Math.round(ms / 86_400_000)} days ago`;
+/** " — kept up to date…" for a sheet that is. No clock time, so no time zone. */
+export const keptLine = (x: Pick<SheetRow, "keep" | "pass_at">, now = new Date()) => !x.keep ? ""
+    : ` — KEPT UP TO DATE from the chat, ${x.pass_at ? `last pass ${ago(+now - +x.pass_at)}` : "no pass yet: the first comes within minutes of something new being posted"}`;
+/** Under the list, when one of them is kept. */
+export const KEPT_NOTE = "\nKept up to date: a few times a day you add what people posted, unasked. Between passes it can lack the latest. Asked something such a sheet answers, topic `sheets` first: read it, add what the chat says and it lacks, then answer.";
+
 /** This group's sheets, for the end of its prompt. "" when there are none. */
-export async function block(chatId: string, s: Store = store): Promise<string> {
+export async function block(chatId: string, s: Store = store, now = new Date()): Promise<string> {
     if (await s.held(chatId)) return `\n\n[This group's sheets]\n${HELD}`;
     const mine = await s.list(chatId);
     if (!mine.length) return "";
-    return `\n\n[This group's sheets]\n${mine.slice(0, LISTED).map(x => `- "${x.title}" — ${x.access === "nobody" ? "closed, no link to give" : linkOf(x)} — ${accessWords[x.access]}`).join("\n")}`;
+    // The kept ones are always among the listed.
+    const shownFirst = [...mine.filter(x => x.keep), ...mine.filter(x => !x.keep)];
+    return `\n\n[This group's sheets]\n${shownFirst.slice(0, LISTED).map(x => `- "${x.title}" — ${x.access === "nobody" ? "closed, no link to give" : linkOf(x)} — ${accessWords[x.access]}${keptLine(x, now)}`).join("\n")}${shownFirst[0].keep ? KEPT_NOTE : ""}`;
 }
 
 const cellSchema = { type: ["string", "number"] };
@@ -379,13 +450,14 @@ export const TOOLS: any[] = [
         everyone_can_edit: { type: "boolean", description: "True only when people are to fill it in or change it themselves (\"let everyone add theirs\", \"to sign up\", \"so we can edit it\"). Otherwise leave out: people look, you write." },
     }, ["title", "columns", "rows"]),
     fn("read_sheet", "Read one of this group's sheets as it is now, with row numbers. Before answering anything from a sheet, and before changing or deleting what is in it: people may have edited it.", { sheet: which }, []),
-    fn("update_sheet", "Change one of this group's sheets. add_rows needs no reading first; for everything else call read_sheet in this same turn. All of one call goes in together.", {
+    fn("update_sheet", "Change one of this group's sheets. add_rows needs no reading first, unless the sheet is kept up to date; for every other change call read_sheet in this same turn. All of one call goes in together.", {
         sheet: which,
         add_rows: rowsSchema("New rows at the end, cells in the order of the sheet's columns."),
         change_cells: { type: "array", items: { type: "object", properties: { cell: { type: "string", description: "Like \"B3\": row numbers as read_sheet gives them." }, value: cellSchema }, required: ["cell", "value"], additionalProperties: false }, description: "Single cells to set. An empty string clears one. A new column is its header in the first free column of row 1, plus its cells." },
         delete_rows: { type: "array", items: { type: "integer" }, description: "Row numbers, as read_sheet gives them, before anything in this call changes." },
         replace_all: { type: "object", properties: { columns: { type: "array", items: { type: "string" } }, rows: rowsSchema("Every row") }, required: ["columns", "rows"], additionalProperties: false, description: "The whole sheet again, for a new layout: regrouped, other columns, rows in other places. Everything not in it is gone, so carry over every entry, the ones people typed included." },
         new_title: { type: "string" },
+        keep_current: { type: "boolean", description: "Only when someone asks for the sheet to be KEPT up to date from the chat from now on (true), or for that to stop (false). Being asked to update it once, or to add something, is not that: leave this out. Goes alone or with changes; the result says whether it is on." },
     }, []),
     fn("share_sheet", "Change who can open one of this group's sheets: view (anyone with the link looks, only you change it), edit (anyone with the link can change it too), nobody (the link stops working). Edit when they want to fill it in themselves; view when they want it locked; nobody when they want it taken down.", {
         sheet: which, access: { type: "string", enum: ["view", "edit", "nobody"] },

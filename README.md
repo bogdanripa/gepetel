@@ -39,6 +39,8 @@ locally — see `.env.example`):
 - `OPENAI_API_KEY` — OpenAI API key
 - `OPENAI_TEST_API_KEY` — optional: used by replays and one-off scripts instead of the key above, never by
   real chats and calls. Either way they share a $2-a-day budget (`src/agentBudget.ts`; rules in `CLAUDE.md`, *Costs*)
+- `MODEL_SHEET` — optional, default `gpt-6-luna`: the model that keeps a group's sheet up to date
+  (below). It needs a price in `src/llmUsage.ts`, or no sheet is updated
 - `GEPETEL_DATABASE_URL` — MongoDB Atlas connection string
 - `ASKED_ONLY_HOURS` — optional, default 24: how long "only when asked" mode lasts in a group
   after he commits to it (the `only_reply_when_asked` tool). While it is on, the reply
@@ -103,6 +105,26 @@ To go back to whapi, set `WA_PROVIDER=whapi`.
 Inbound events are parsed by payload shape, not by `WA_PROVIDER`, so both
 webhooks can point at Gepetel while you switch. Rolling back is the same flip in
 reverse.
+
+## Sheets kept up to date
+
+Gepetel can make Google Sheets for a group. When a member asks him to keep one up to date
+("ține-l la zi"), he adds to it what people post in the chat, without being named and without
+a message to the group.
+
+- **The setting** is per sheet and off by default. Any member turns it on or off by asking him;
+  being asked once to update a sheet doesn't turn it on. A group can have 3 such sheets. It turns
+  itself off when the sheet is deleted or too long to be read whole, and after 30 days in which
+  nothing had to be changed.
+- **The passes**: at most one every 4 hours for each sheet, and only when people have posted since
+  the last one. A pass reads the sheet and up to 200 new messages, then adds rows and fills empty
+  cells. It changes a filled cell only for the person named in that row, and never in a sheet that
+  is or was open for editing. It never deletes a row, renames or shares.
+- **The ceiling**: all passes together stop at $0.50 in 24 hours. Messages wait, none is skipped.
+  They are on `/usage` as `sheetPass:pass`, and each pass that changed something is logged as the
+  interaction `sheet-pass`.
+
+The code is in `src/sheetPass.ts`; `ARCHITECTURE.md` has the details.
 
 ## Local development
 

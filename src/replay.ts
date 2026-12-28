@@ -28,6 +28,10 @@
 // `last` is the post, the history what they said next, and the request is
 // oai.pushbackRequest, the one detectPushback sends.
 //
+// Kind "sheet-pass" is the quiet pass over a kept sheet (sheetPass.ts): the real
+// prompt and schema over the case's `sheet` and history, then the code's own
+// check of what may be written. What is judged is the sheet that results.
+//
 // It sends nothing and writes nothing: tool calls are answered with canned
 // results. Exit code 1 when fewer than --min (default 0.85) of the runs pass.
 import fs from "fs";
@@ -48,15 +52,16 @@ const voiceNote = { askNote };
 import { lapsedNotice } from "./mcpHealth.js";
 import outbound from "./voiceOutbound.js";
 import backlog from "./creditsBacklog.js";
+import { keptWords } from "./groupSheets.js";
 import usage, { type Items } from "./llmUsage.js";
 import budget from "./agentBudget.js";
 import holidays from "./holidays.js";
 
 /** [from, text], and for kind "gossip" how many minutes ago it was said. */
 type Line = [string, string, number?];
-type Expect = { silent?: boolean; quiet?: boolean; reaction?: boolean; yes?: string[]; no?: string[]; calls?: string[]; callsAny?: string[]; notCalls?: string[]; args?: Record<string, Record<string, any>>; argsSay?: Record<string, string[]>; itemsAtLeast?: Record<string, number>; oneEach?: Record<string, string[]>; lists?: Record<string, Record<string, string[]>>; argsNot?: Record<string, Record<string, any>>; order?: string[]; maxChars?: number; is?: string; nothingNew?: boolean };
+type Expect = { silent?: boolean; quiet?: boolean; reaction?: boolean; yes?: string[]; no?: string[]; calls?: string[]; callsAny?: string[]; notCalls?: string[]; args?: Record<string, Record<string, any>>; argsSay?: Record<string, string[]>; itemsAtLeast?: Record<string, number>; oneEach?: Record<string, string[]>; lists?: Record<string, Record<string, string[]>>; argsNot?: Record<string, Record<string, any>>; order?: string[]; maxChars?: number; is?: string; nothingNew?: boolean; sheet?: string[][] };
 type Case = {
-    name: string; from?: string; kind: "group" | "dm" | "gate" | "work-claim" | "follow-up" | "gossip" | "pushback";
+    name: string; from?: string; kind: "group" | "dm" | "gate" | "work-claim" | "follow-up" | "gossip" | "pushback" | "sheet-pass";
     /** noFilter: a member switched swearing and trolling on for this group.
      *  connected: the line under [Connected services]; lapsed: labels whose login
      *  has expired, appended with the real lapsedNotice as production does.
@@ -96,6 +101,9 @@ type Case = {
     toolResults?: Record<string, any>; expect: Expect;
     /** Kind "gossip": what the cron fills in besides the conversation. `links`
      *  are what links.readLinks would have returned for the pages shared. */
+    /** Kind "sheet-pass": the sheet as it is, header first; open: people can edit it.
+     *  `expect.sheet` is what it must hold afterwards. */
+    sheet?: { title: string; rows: string[][]; open?: boolean };
     gossip?: { region?: string; language?: string; topics?: string; links?: any[] };
 };
 
@@ -228,6 +236,9 @@ export async function toolResult(c: Case, name: string, a: Record<string, any>):
     const given = c.toolResults?.[name];
     if (given === undefined && name === "public_holidays") return holidays.publicHolidays(a, c.person?.now ? new Date(c.person.now) : new Date());
     if (given === FROM_THE_CALL && name === "create_scheduled_task") return createdFromCall(c, a);
+    // The setting is answered from the call: a result that says "on" to a call
+    // that never asked for it would teach him to claim it.
+    if (given === undefined && name === "update_sheet" && typeof a.keep_current === "boolean") return { ...CANNED.update_sheet, ...keptWords(a.keep_current) };
     return given ?? CANNED[name] ?? { ok: true };
 }
 
@@ -393,6 +404,21 @@ export function judge(e: Expect, text: string, calls: string[], args: Record<str
     return why;
 }
 
+/** Kind "sheet-pass": the history as the messages of a pass, a few minutes apart. */
+export const passLines = (c: Pick<Case, "history">) => (c.history || []).map(([from, text], i) => ({ id: String(i + 1), from, text, at: new Date(Date.UTC(2026, 11, 21, 10, i * 3)) }));
+
+/** Is the sheet exactly the expected one? Each expected cell is a pattern for the
+ *  whole cell. The rows' order is not judged; a missing or an extra row is. */
+export function judgeSheet(want: string[][], got: string[][]): string[] {
+    const fits = (w: string[], g: string[]) => Array.from({ length: Math.max(w.length, g.length) }).every((_, i) => new RegExp(`^(?:${w[i] ?? ""})$`, "iu").test((g[i] ?? "").trim()));
+    const left = [...got], why: string[] = [];
+    for (const w of want) {
+        const i = left.findIndex(g => fits(w, g));
+        if (i < 0) why.push(`no row like ${JSON.stringify(w)}`); else left.splice(i, 1);
+    }
+    return [...why, ...left.map(g => `row that shouldn't be there: ${JSON.stringify(g)}`)];
+}
+
 /** One run: why it failed ([] when it passed), what it said (cut to `cap`),
  *  and under --verbose each tool call with its arguments. */
 type Run = { why: string[]; said: string; calls?: string[]; error?: boolean };
@@ -440,6 +466,14 @@ async function runCase(client: OpenAI, c: Case, kit: { group: any[]; dm: any[]; 
         const text = String(res.output_text || "").trim();
         return { why: judge(c.expect, text, []), said: text.replace(/\s+/g, " ").slice(0, cap) };
     }
+    if (c.kind === "sheet-pass") {
+        const P = await import("./sheetPass.js");
+        const sheet = c.sheet!, messages = passLines(c);
+        const answer = P.answerOf(await client.responses.create(P.requestOf(P.inputOf(sheet.title, sheet.rows, messages))));
+        const edits = P.allowed(answer, sheet.rows, messages, !!sheet.open);
+        const after = P.applied(sheet.rows, edits);
+        return { why: judgeSheet(c.expect.sheet || [], after), said: JSON.stringify(after.slice(1)).slice(0, cap), calls: [`answer: ${JSON.stringify(answer)}`, ...edits.refused.map(r => `refused: ${r}`)] };
+    }
     const convo = (c.history || []).map(([f, t]) => `${f === "Gepetel" ? "Gepetel (me)" : f}: ${t}`).join("\n");
     const text = c.kind === "gate" ? await one(client, p.loadPrompt("should-reply"), `${c.last ? `Gepetel (me) just said: "${c.last}"\n\n` : ""}Latest group messages (last line is the new one):\n${convo}`)
         : c.kind === "work-claim" ? await one(client, p.loadPrompt("announces-work"), `${c.asked ? `What they had written:\n${c.asked}\n\n` : ""}The message about to be sent:\n${c.answer}`)
@@ -473,7 +507,7 @@ export function costGuard(o: { only: string; cases: number; runs: number; confir
 
 /** Every model a replay of these cases calls. */
 export function modelsOf(cases: Pick<Case, "kind">[], forced: string): string[] {
-    return [...new Set(cases.map(c => c.kind === "group" ? forced || MODELS.group() : c.kind === "dm" ? forced || MODELS.dm() : c.kind === "gossip" ? MODELS.unprompted() : c.kind === "gate" || c.kind === "work-claim" ? MODELS.check() : MODELS.small()))];
+    return [...new Set(cases.map(c => c.kind === "group" ? forced || MODELS.group() : c.kind === "dm" ? forced || MODELS.dm() : c.kind === "gossip" ? MODELS.unprompted() : c.kind === "sheet-pass" ? MODELS.sheet() : c.kind === "gate" || c.kind === "work-claim" ? MODELS.check() : MODELS.small()))];
 }
 
 /** What a run of this case should cost, from the size of what it sends: a
@@ -484,7 +518,7 @@ export function estimateUsd(c: Case, kit: { group: any[]; dm: any[]; dmGroups: a
     const [model] = modelsOf([c], forced);
     const searches = c.web || c.kind === "gossip";
     const full = c.kind === "group" || c.kind === "dm";
-    const sent = c.kind === "group" ? groupInstructions(c, kit.group) + JSON.stringify(howTo.always(kit.group)) : c.kind === "dm" ? dmInstructions(c, [...kit.dm, ...kit.dmGroups]) + JSON.stringify(c.onCall ? [kit.dm, kit.dmGroups] : dmHowTo.always([...kit.dm, ...kit.dmGroups])) : p.loadPrompt("gossip");
+    const sent = c.kind === "group" ? groupInstructions(c, kit.group) + JSON.stringify(howTo.always(kit.group)) : c.kind === "dm" ? dmInstructions(c, [...kit.dm, ...kit.dmGroups]) + JSON.stringify(c.onCall ? [kit.dm, kit.dmGroups] : dmHowTo.always([...kit.dm, ...kit.dmGroups])) : p.loadPrompt(c.kind === "sheet-pass" ? "sheet-pass" : "gossip");
     const tokens = Math.ceil((sent.length + JSON.stringify(c).length) / 4) + (searches ? 15_000 : 0);
     const items: Items = { write_30m: tokens, text_cached: full ? tokens : 0, text_out: 1_000, searches: searches ? 1 : 0 };
     return usage.usdOf(model, items) ?? 0;   // no price: refused by the guard, whatever this says

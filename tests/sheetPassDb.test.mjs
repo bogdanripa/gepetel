@@ -140,3 +140,24 @@ test("from inside a pass another group's sheet and messages can't be read", { sk
   assert.deepEqual([...new Set(tried)], ["refused"]);
   assert.deepEqual([g.files.SA.rows[1], g.files.SB.rows[1]], [["vin", "Ana"], ["secret", "Radu"]]);
 });
+
+test("turned on in a chat: the first pass takes what was posted before anyone asked, and later ones follow", { skip }, async () => {
+  const made = new Date(+now - 48 * HOUR), mark = new mongoose.Types.ObjectId("ffffffffffffffffffffffff");
+  await sheet(A, "SA", { keep: false, rows_at: new Date(+now - 5 * HOUR), read_at: made, read_id: mark, pass_at: new Date(+now - HOUR), tries: 2, tries_to_at: made });
+  await post(posted(A, "Ana", "vin", new Date(+now - 5 * HOUR)), posted(A, "Dan", "apa", new Date(+now - 6 * HOUR)));
+  assert.deepEqual(await P.sweep(deps()), [], "off: no pass");
+  const run = args => S.run(A, "update_sheet", args, state, { ...S.live, google: deps().google, log() {} });
+  let state = S.newState();
+  assert.equal((await run({ add_rows: [["bere", "Radu"]], keep_current: true })).kept_up_to_date, true);
+  const r = await rec("SA");
+  assert.deepEqual([r.keep, "read_id" in r, "pass_at" in r, "tries" in r, "tries_to_at" in r, +r.read_at], [true, false, false, false, false, +now - 5 * HOUR]);
+  assert.deepEqual(await P.sweep(deps()), ["changed"]);
+  assert.deepEqual(g.files.SA.rows, [["Ce", "Cine"], ["bere", "Radu"], ["vin", "Ana"]], "also the message of that very moment");
+  // On again when it is on: the mark, its message and the 4 hours stay.
+  const after = await rec("SA");
+  assert.equal((await run({ keep_current: true })).kept_up_to_date, true);
+  assert.deepEqual(await rec("SA"), after);
+  assert.equal((await run({ keep_current: false })).kept_up_to_date, false);
+  await post(posted(A, "Ana", "paine", new Date(+now + HOUR))); now = new Date(+now + 5 * HOUR);
+  assert.deepEqual(await P.sweep(deps()), []);
+});
