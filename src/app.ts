@@ -15,6 +15,7 @@ import turns from "./turn.js";
 import reauth from "./reauth.js";
 import getToKnow from "./getToKnow.js";
 import device from "./device/routes.js";
+import deviceStore from "./device/store.js";
 import usermcp from "./usermcp/server.js";
 import hub from "./device/hub.js";
 import goals from "./goals.js";
@@ -976,6 +977,23 @@ async function isAwakeFor(chatId: string, carrierText: string): Promise<boolean>
     }).decision !== "silent";
 }
 
+// A computer connection code posted in a group dies there (GEP-383): whoever types
+// it first would link their own computer to its owner's private chat. The owner,
+// who may not be who posted it, is told in private; the group hears nothing.
+// Never throws, and never logs the code: the message is handled either way.
+async function cancelCodesPosted(words: string): Promise<void> {
+    let owners: string[] = [];
+    try { owners = await deviceStore.cancelPostedCodes(words); }
+    catch (e: any) { console.error("cancelling a posted pairing code failed:", e?.message || e); }
+    for (const owner of owners) {
+        console.log(`Pairing code of …${u.phoneDigits(owner).slice(-4)} posted in a group: cancelled.`);
+        // Not awaited: the group message doesn't wait for this send.
+        void sayAndRemember(owner, u.deviceCodeCancelledMessage(u.inferLanguage([owner])))
+            .then(ok => { if (!ok) console.error("cancelled-code notice was not sent"); })
+            .catch((e: any) => console.error("cancelled-code notice failed:", e?.message || e));
+    }
+}
+
 /** Everything a message sets off is counted on its chat (llmUsage.ts). */
 function handleIncomingMessage(message: WaIncomingMessage) {
     return usage.inChat(message.chatId, () => handleIncoming(message));
@@ -1002,6 +1020,8 @@ async function handleIncoming(message: WaIncomingMessage) {
     // Everything we can read for free, before spending anything on the media
     // itself. A caption is plain text and is where an "@gepetel" would appear.
     const caption = message.image?.caption || message.gif?.caption || message.document?.caption || "";
+    // Before anything slow: until this is done the code still works.
+    if (u.isGroupChatId(chatId)) await cancelCodesPosted(message.text || caption);
     const awake = await isAwakeFor(chatId, message.text || caption);
 
     if (message.reaction) {

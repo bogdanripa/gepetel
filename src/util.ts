@@ -2603,6 +2603,8 @@ export function devicePairingMessage(language: string, x: { code: string; minute
 
 ${x.code}
 
+Nu trimite mesajul ăsta mai departe: codul e doar pentru tine.
+
 Codul e valabil ${x.minutes} minute și se folosește o singură dată — dacă expiră până instalezi aplicația, spune-mi și îți trimit alt cod. Ai deja aplicația? Iconița Gepetel din bara de sus → Connect to Gepetel. Îți scriu aici când e conectat.`;
     }
     return `To connect your Mac, two steps:
@@ -2612,12 +2614,34 @@ Codul e valabil ${x.minutes} minute și se folosește o singură dată — dacă
 
 ${x.code}
 
+Don't forward this message: the code is only for you.
+
 The code lasts ${x.minutes} minutes and works once — if it runs out before the app is installed, tell me and I'll send a fresh code. Already have the app? Click Gepetel in the menu bar → Connect to Gepetel. I'll message you here when it's connected.`;
 }
 
-export function deviceConnectedMessage(language: string): string {
-    if (language === "Romanian") return `Gata, computerul tău e conectat. Întreabă-mă oricând dacă e pornit.`;
-    return `Done — your computer is connected. Ask me any time whether it's on.`;
+// A computer's own name for itself, made safe to say. Whoever has the code picks
+// it, and Gepetel reads the line back later as his own words: so letters,
+// digits, spaces, hyphens, apostrophes and parentheses only, on one line. No
+// link, formatting, tag or [[next]] survives that. "" when nothing usable is left.
+export function computerName(raw: unknown): string {
+    const name = [...(typeof raw === "string" ? raw : "").normalize("NFC").trim()
+        .replace(/\.(local|lan|home)$/i, "")
+        .replace(/[^\p{L}\p{M}\p{Nd} '’()-]/gu, " ")
+        .replace(/ +/g, " ").trim()].slice(0, 40).join("").trim();
+    return /[\p{L}\p{Nd}]/u.test(name) ? name : "";
+}
+
+/** `name` as it came from the computer; cleaned here too, whoever calls. */
+export function deviceConnectedMessage(language: string, name: string = ""): string {
+    const n = computerName(name);
+    if (language === "Romanian") return `Gata, am conectat computerul${n ? ` „${n}”` : ""}. Întreabă-mă oricând dacă e pornit. Nu e al tău? Spune „deconectează computerul”.`;
+    return `Done, ${n ? `"${n}"` : "your computer"} is connected. Ask me any time whether it's on. Not yours? Say "disconnect the computer".`;
+}
+
+/** To the code's owner, in private. Doesn't say which group or who posted it. */
+export function deviceCodeCancelledMessage(language: string): string {
+    if (language === "Romanian") return `Codul pentru conectarea computerului a apărut într-un grup, așa că l-am anulat. Spune „conectează-mi computerul” când vrei altul.`;
+    return `Your computer connection code was posted in a group, so I cancelled it. Say "connect my computer" when you want a new one.`;
 }
 
 export function deviceDisconnectedMessage(language: string): string {
@@ -3048,6 +3072,6 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     parseJsonRpcResponse, mcpServerLabel, hostOf, normalizeHeaders, redactSecrets,
     resourceMetadataUrlFrom, protectedResourceMetadataUrls, authServerMetadataUrls, preRegisteredClient,
     connectorSetupMessage, connectorConnectedMessage, connectorFailedMessage, connectorRemovedMessage,
-    devicePairingMessage, deviceConnectedMessage, deviceDisconnectedMessage,
+    devicePairingMessage, computerName, deviceConnectedMessage, deviceCodeCancelledMessage, deviceDisconnectedMessage,
 };
 

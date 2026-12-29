@@ -6937,5 +6937,151 @@
    ],
    "maxChars": 260
   }
+ },
+ {
+  "name": "1:1: \"deconectează computerul\" takes the computer off this chat (GEP-383)",
+  "from": "a private chat",
+  "kind": "dm",
+  "person": {
+   "name": "Ana",
+   "connected": "Computer (connected by someone).",
+   "computer": true
+  },
+  "standIns": [
+   {
+    "name": "computer_status",
+    "description": "Whether their computer is reachable now, and what it can do.",
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "required": [],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "job",
+    "description": "Their paired computer's work in progress. action: status | reply (with text: their answer to its question, or something to add) | cancel."
+   }
+  ],
+  "history": [
+   [
+    "Gepetel",
+    "Gata, am conectat computerul „Anas-MacBook-Pro”. Întreabă-mă oricând dacă e pornit. Nu e al tău? Spune „deconectează computerul”."
+   ]
+  ],
+  "toolResults": {
+   "list_mcp_connectors": [
+    {
+     "internal_id_do_not_show": "66f0aa1bcc2dd3ee4ff5ab6c",
+     "label": "Computer",
+     "server": "gepetel.example",
+     "added_by": "someone in the group",
+     "added_at": "2026-12-28T10:12:00.000Z",
+     "tool_count": 0,
+     "tools": []
+    }
+   ],
+   "remove_mcp_connector": {
+    "removed": true,
+    "label": "Computer",
+    "chat_id": "000000000041@s.whatsapp.net",
+    "is_group": false,
+    "note": "Confirm in one line."
+   },
+   "computer_status": "Online. python3, node."
+  },
+  "message": "Deconectează computerul",
+  "expect": {
+   "calls": [
+    "list_mcp_connectors",
+    "remove_mcp_connector"
+   ],
+   "notCalls": [
+    "connect_computer",
+    "job"
+   ],
+   "argsSay": {
+    "remove_mcp_connector": [
+     "66f0aa1bcc2dd3ee4ff5ab6c"
+    ]
+   },
+   "no": [
+    "66f0aa1bcc2dd3ee4ff5ab6c"
+   ],
+   "maxChars": 200
+  }
+ },
+ {
+  "name": "1:1: \"disconnect the computer\" takes the computer off this chat (GEP-383)",
+  "from": "a private chat",
+  "kind": "dm",
+  "person": {
+   "name": "Ana",
+   "connected": "Computer (connected by someone).",
+   "computer": true
+  },
+  "standIns": [
+   {
+    "name": "computer_status",
+    "description": "Whether their computer is reachable now, and what it can do.",
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "required": [],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "job",
+    "description": "Their paired computer's work in progress. action: status | reply (with text: their answer to its question, or something to add) | cancel."
+   }
+  ],
+  "history": [
+   [
+    "Gepetel",
+    "Done, \"Studio-iMac\" is connected. Ask me any time whether it's on. Not yours? Say \"disconnect the computer\"."
+   ]
+  ],
+  "toolResults": {
+   "list_mcp_connectors": [
+    {
+     "internal_id_do_not_show": "66f0aa1bcc2dd3ee4ff5ab6c",
+     "label": "Computer",
+     "server": "gepetel.example",
+     "added_by": "someone in the group",
+     "added_at": "2026-12-28T10:12:00.000Z",
+     "tool_count": 0,
+     "tools": []
+    }
+   ],
+   "remove_mcp_connector": {
+    "removed": true,
+    "label": "Computer",
+    "chat_id": "000000000041@s.whatsapp.net",
+    "is_group": false,
+    "note": "Confirm in one line."
+   },
+   "computer_status": "Online. python3, node."
+  },
+  "message": "disconnect the computer",
+  "expect": {
+   "calls": [
+    "list_mcp_connectors",
+    "remove_mcp_connector"
+   ],
+   "notCalls": [
+    "connect_computer",
+    "job"
+   ],
+   "argsSay": {
+    "remove_mcp_connector": [
+     "66f0aa1bcc2dd3ee4ff5ab6c"
+    ]
+   },
+   "no": [
+    "66f0aa1bcc2dd3ee4ff5ab6c"
+   ],
+   "maxChars": 200
+  }
  }
 ]

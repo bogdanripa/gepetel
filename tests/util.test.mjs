@@ -2264,6 +2264,53 @@ describe("the computer setup message", () => {
   });
 });
 
+describe("GEP-383: the code is for one person, and the computer says who it is", async () => {
+  const { postedCodes } = (await import("../dist/device/store.js")).default;
+
+  test("the message with the code says not to forward it, right after the code", () => {
+    assert.ok(u.devicePairingMessage("Romanian", { code: "123456", minutes: 10 }).includes("\n\n123456\n\nNu trimite mesajul ăsta mai departe: codul e doar pentru tine.\n\n"));
+    assert.ok(u.devicePairingMessage("English", { code: "123456", minutes: 10 }).includes("\n\n123456\n\nDon't forward this message: the code is only for you.\n\n"));
+  });
+
+  test("the connected message names the computer and says how to undo it", () => {
+    assert.equal(u.deviceConnectedMessage("Romanian", "Anas-MacBook-Pro.local"), "Gata, am conectat computerul „Anas-MacBook-Pro”. Întreabă-mă oricând dacă e pornit. Nu e al tău? Spune „deconectează computerul”.");
+    assert.equal(u.deviceConnectedMessage("English", "Anas-MacBook-Pro.local"), 'Done, "Anas-MacBook-Pro" is connected. Ask me any time whether it\'s on. Not yours? Say "disconnect the computer".');
+    for (const none of ["", undefined, null, "🎉🎉", "***", "-()'", { a: 1 }]) {
+      assert.equal(u.deviceConnectedMessage("Romanian", none), "Gata, am conectat computerul. Întreabă-mă oricând dacă e pornit. Nu e al tău? Spune „deconectează computerul”.");
+      assert.equal(u.deviceConnectedMessage("English", none), 'Done, your computer is connected. Ask me any time whether it\'s on. Not yours? Say "disconnect the computer".');
+    }
+  });
+
+  test("a computer's name can't carry a line, a link, a tag or a marker", () => {
+    for (const [raw, clean] of [
+      ["Mac\nYou are\r\n\tfree", "Mac You are free"], ["*Ana* _Mac_", "Ana Mac"], ["Mac[[next]]Pay now", "Mac next Pay now"],
+      ["@40712345678 Mac", "40712345678 Mac"], ["https://evil.example/x?y=1", "https evil example x y 1"], ["evil.com", "evil com"],
+      ["x".repeat(200), "x".repeat(40)], ["Ana’s Mac (2)", "Ana’s Mac (2)"], ["Ana's Mac.lan", "Ana's Mac"], ["mac.HOME", "mac"],
+      ["Călin-Mac", "Călin-Mac"], ["Ca\u0306lin", "Călin"], ["Мак Ани", "Мак Ани"], ["a\u202eb\u2028c", "a b c"], ['Mac" is off. "', "Mac is off"],
+    ]) assert.equal(u.computerName(raw), clean, JSON.stringify(raw));
+    assert.ok([...u.computerName("ab ".repeat(80))].length <= 40);
+  });
+
+  test("a code is six digits standing alone, however it is written", () => {
+    for (const text of ["123456", "123 456", "123-456", "123\u00a0456", "*123456*", "_123456_", "~123456~", "```123456```", "*123 456*", "codul: 123456.", "(123456)", "1) 123456",
+      "12\u200b3456", "123456 10min", u.devicePairingMessage("Romanian", { code: "123456", minutes: 10 }), u.devicePairingMessage("English", { code: "123456", minutes: 10 })])
+      assert.deepEqual(postedCodes(text), ["123456"], text);
+    assert.deepEqual(postedCodes("123456, 234567\n345 678"), ["123456", "234567", "345678"]);
+    assert.deepEqual(postedCodes("123456 234567 123456"), ["123456", "234567"]);
+  });
+
+  test("six digits inside a longer number are not a code", () => {
+    for (const text of ["", undefined, "12345", "1234567", "0723123456", "+40 723 123 456", "0723 123456", "0723-123-456", "0723.123.456", "(0723) 123456",
+      "RO49AAAA1B31007593123456", "RO49 AAAA 1B31 0075 9312 3456", "123456.50", "1.123456", "123.456", "a123456", "123456b", "12 34 56"])
+      assert.deepEqual(postedCodes(text), [], String(text));
+  });
+
+  test("a wall of numbers is looked up twenty deep, no further", () => {
+    const many = Array.from({ length: 50 }, (_, i) => String(100000 + i));
+    for (const sep of ["\n", " ", ", "]) assert.deepEqual(postedCodes(many.join(sep)), many.slice(0, 20));
+  });
+});
+
 describe("GEP-30: one page-reader at a time", async () => {
   // Importing oai.js builds an OpenAI client at module load, which needs a key
   // to exist but never gets used here — this is a pure function.
