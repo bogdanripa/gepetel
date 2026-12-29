@@ -479,6 +479,13 @@ view it; `edit` lets anyone with the link change it, `nobody` closes the link; i
 searchable. Rows can be added blind, but changing, deleting or rewriting needs contents
 read in the same turn and unchanged since, so what people typed isn't lost. Everything
 goes in as text or numbers, never a formula, and bank, card and ID numbers are refused.
+After `update_sheet` has written, code looks for look-alikes (GEP-384): two rows with the same
+person in the "who" column and the same thing, where only an amount differs ("2,5 kg" and
+"30 bucăți"). Only pairs with a row this change added or touched count, at most 5 are listed,
+and rows with no "who" never match. The pairs come back in the result with their row numbers
+after the change, and he merges them, leaves them, or asks. The write is never blocked or
+undone, and a check that fails is only logged. `lookAlikes()` in `src/groupSheets.ts` is the rule;
+the quiet pass below uses it to leave such a row out.
 `node dist/sheetReview.js hold <group id>` keeps sheets out of one group's chat while the
 owner reviews one made with `… run`; `… release` hands it over.
 
@@ -489,7 +496,8 @@ most 7 days back, because in that same turn he also updates the sheet himself. E
 looks at the kept sheets; each gets a pass at most every 4 hours, and only when a person
 posted since the last one. A pass gives the sheet and the new messages (at most 200) to
 `MODEL_SHEET` (default `gpt-6-luna`), which has no tools and answers with rows to add and
-cells to set. `allowed()` decides what is written: it adds rows and fills empty cells, and
+cells to set. `allowed()` decides what is written: it adds rows (not one that
+looks like a row already there) and fills empty cells, and
 changes a filled cell only in a sheet that was never open for editing, for someone named
 in that row. Nothing is said in the group.
 

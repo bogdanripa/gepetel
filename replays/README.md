@@ -22,6 +22,8 @@ Kind `sheet-pass` is the quiet pass over a sheet kept up to date
 header first, `open` when people can edit it), `history` the new messages.
 `expect.sheet` is the whole sheet after it, header included, each cell a
 pattern for the whole cell, rows in any order.
+In a `group` case `expect.sheet` is judged the same way: the sheet starts as
+`toolResults.read_sheet` answers it, and his `update_sheet` calls are applied.
 
 A case that expects particular dates needs a fixed clock, or it goes stale:
 `group.now` for a group, `person.now` for a 1:1 (ISO, UTC). `expect.lists` is

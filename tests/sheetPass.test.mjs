@@ -36,6 +36,23 @@ test("two people with no known name bringing the same thing are two rows", () =>
   assert.deepEqual(r.add.map(x => x.cells), [["bere"], ["bere"]]);
 });
 
+test("a new amount of what that person already brings adds no row, and the rest still goes in (GEP-384)", async () => {
+  const m = said(["Ana", "20 sticle de vin"], ["Radu", "aduc bere"], ["Radu", "bere, 6 doze"]);
+  const r = P.allowed(answer([add(["Vin", "20 sticle", "ana"], 1), add(["bere", "", "Radu"], 2), add(["bere", "6 doze", "Radu"], 3), add(["vin", "3", "Radu"], 2)]), ROWS, m, true);
+  assert.deepEqual(r.add.map(x => x.cells), [["bere", "", "Radu"], ["vin", "3", "Radu"]]);
+  assert.deepEqual(r.refused, ["row: looks like a row that is there", "row: looks like a row that is there"]);
+  // Compared with the sheet as this answer leaves it: Dan takes the cake, so his cake is there; Ana is off the wine, so hers is new.
+  const taken = P.allowed(answer([add(["tort", 2, "Dan"], 2)], [set("C4", "Dan", 2)]), ROWS, said(["x", "x"], ["Dan", "aduc eu tortul"]), true);
+  assert.deepEqual([taken.cells.length, taken.add.length], [1, 0]);
+  const off = P.allowed(answer([add(["vin", 5, "Ana"], 1)], [set("C2", "", 1)]), ROWS, said(["Ana", "x"]), false);
+  assert.deepEqual([off.cells.length, off.add.length], [1, 1]);
+  // In a pass: the log says why, never what.
+  const w = world({ messages: [["Ana", "20 sticle de vin"], ["Radu", "aduc bere"]], reply: () => answer([add(["vin", "20 sticle", "Ana"], 1), add(["bere", "", "Radu"], 2)]) });
+  assert.deepEqual(await w.sweep(), ["changed"]);
+  assert.deepEqual(w.rows().slice(4), [["bere", "", "Radu"]]);
+  assert.ok(w.lines.some(l => /left out 1 \(row: looks like a row that is there\)/.test(l)) && !/vin|sticle/.test(w.lines.join()), w.lines.join());
+});
+
 test("a phone number or a handle never goes in; dates, times and amounts do", () => {
   for (const [v, want] of [["Member-k3x", ""], ["@Member-k3x", ""], ["+40 722 123 456", ""], ["0722-123-456", ""], ["40722123456", ""], [40722123456, ""], ["(0722) 123 456", ""], ["07.22.12.34.56", ""], ["Ana, 0722123456", "Ana"], ["Ana (0722 123 456)", "Ana"],
     ["0722-12-11-10", ""], ["31.12.2026 20:00", "31.12.2026 20:00"], ["20:00 31.12.2026", "20:00 31.12.2026"], ["27.12.26 18:30", "27.12.26 18:30"], ["27-12-2026 28-12-2026", "27-12-2026 28-12-2026"], ["2026-12-31 20", "2026-12-31 20"], ["3x500 ml", "3x500 ml"], ["10:00-12:00", "10:00-12:00"], [3, 3], ["- 2 kg", "- 2 kg"]]) assert.equal(P.unnamed(v), want, String(v));
