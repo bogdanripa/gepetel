@@ -13,7 +13,10 @@
 //     finished, or, with an error in the log, after three failures;
 //   - nothing written over somebody's change: the last read, the compare and
 //     the write run under the lock live turns use too (groupSheets.locked);
-//   - no new messages, no cost: no claim, no Google call, no model call.
+//   - no new messages, no cost: no claim, no Google call, no model call;
+//   - what a message answers is shown too (GEP-385), but only to be understood:
+//     those lines have no number, so no entry can rest on one, and the batch,
+//     the mark and the tries never count them.
 //
 // Everything outside is injected, so it is tested with a stub model and a
 // Google in memory (tests/sheetPass.test.mjs, tests/sheetPassDb.test.mjs).
@@ -35,6 +38,8 @@ export const EVERY_MS = 4 * HOUR, TICK_MS = 5 * 60_000;
 /** A message this new may still be in a live turn's hands, or be followed by an earlier one still being written. */
 export const SETTLED_MS = 2 * 60_000;
 export const MAX_MESSAGES = 200, MAX_CHARS = 60_000, MESSAGE_CHARS = 2000;
+/** The lines that are only there to understand the new ones: his posts among them, and the last few before. */
+export const BEFORE = 10, BEFORE_MS = DAY, CONTEXT_CHARS = 500, CONTEXT_MAX_CHARS = 15_000;
 export const TRIES = 3, IDLE_MS = 30 * DAY;
 /** All passes together, in 24 hours; and more than the dearest single pass. */
 export const CEILING_USD = 0.50, PASS_USD = 0.02;
@@ -42,7 +47,7 @@ const MAX_OUTPUT = 8000;
 /** What a pass is called in `llmcalls` and on /usage. The ceiling is counted by it. */
 export const SITE = "sheetPass:pass";
 
-export type Line = { id: any; from: string; text: string; at: Date };
+export type Line = { id: any; from: string; text: string; at: Date; quoted?: { from: string; text: string } };
 export type Answer = { add_rows: { cells: Cell[]; message: number }[]; set_cells: { cell: string; value: Cell; message: number }[] };
 export type Kept = SheetRow & {
     chat_id: string; created_at?: Date; read_at?: Date; read_id?: any; pass_at?: Date;
@@ -62,11 +67,24 @@ export const SCHEMA = {
 const widthOf = (rows: string[][]) => { let n = (rows[0] || []).length; while (n && !rows[0][n - 1].trim()) n--; return n; };
 const letter = (i: number) => String.fromCharCode(65 + i);
 
-/** The sheet and the messages, one JSON object per line: a line break in a message can't start one that looks like someone else's. */
-export function inputOf(title: string, rows: string[][], messages: Line[]): string {
+const inOrder = (a: Line, b: Line) => +a.at - +b.at || (String(a.id) < String(b.id) ? -1 : 1);
+/** The context that fits, from lines in any order: past the limit the oldest are left out. */
+export function contextOf(lines: Line[]): Line[] {
+    const all = [...lines].sort(inOrder);
+    let chars = 0, i = all.length;
+    while (i && (chars += all[i - 1].text.length) <= CONTEXT_MAX_CHARS) i--;
+    return all.slice(i);
+}
+
+/**
+ * The sheet and the messages, one JSON object per line: a line break in a message can't start one that looks like
+ * someone else's. Only `messages` are numbered. A context line says so in a field, which nobody can type.
+ */
+export function inputOf(title: string, rows: string[][], messages: Line[], context: Line[] = []): string {
     const width = widthOf(rows);
     const sheet = rows.map((r, i) => JSON.stringify({ row: i + 1, ...Object.fromEntries(Array.from({ length: width }, (_, c) => [letter(c), r[c] ?? ""])) }));
-    const said = messages.map((x, i) => JSON.stringify({ n: i + 1, from: x.from, at: `${x.at.toISOString().slice(0, 16).replace("T", " ")} UTC`, text: x.text }));
+    const said = [...messages.map((x, i) => ({ x, mark: { n: i + 1 } })), ...context.map(x => ({ x, mark: { context: true } }))].sort((a, b) => inOrder(a.x, b.x))
+        .map(({ x, mark }) => JSON.stringify({ ...mark, from: x.from, at: `${x.at.toISOString().slice(0, 16).replace("T", " ")} UTC`, ...(x.quoted ? { replies_to: x.quoted } : {}), text: x.text }));
     return `[The sheet: ${JSON.stringify(title)}]\n${sheet.join("\n")}\n\n[The messages]\n${said.join("\n")}`;
 }
 
@@ -164,6 +182,7 @@ export function applied(rows: string[][], e: Edits): string[][] {
 // ── The records ─────────────────────────────────────────────────────────────
 
 const Archive = () => mongoose.models.MessageArchive;
+const lineOf = (r: any, max: number): Line => ({ id: r._id, from: r.from || "", text: u.shownText({ from: r.from || "", text: r.text || "", dropped: r.dropped }, max), at: r.createdAt });
 const mineOf = (r: Kept) => ({ chat_id: r.chat_id, sheet_id: r.sheet_id });
 export const store = {
     /** Every kept sheet, longest without a pass first. Outside any group. */
@@ -177,12 +196,33 @@ export const store = {
         { new: true }).lean() as any,
     /** A change to a sheet whose pass is still `r`'s: after an off and on in between it finds nothing. */
     async change(r: Kept, update: any): Promise<void> { await GroupSheet.updateOne({ ...mineOf(r), keep: true, pass_at: r.pass_at ?? null }, update); },
-    /** What people posted in this chat after the mark, oldest first. Not his own lines, and not reactions. */
+    /** What people posted in this chat after the mark, oldest first, with what each one replies to if this chat's
+     *  archive still has it. Not his own lines, and not reactions. */
     async after(chatId: string, at: Date, id: any, until: Date): Promise<Line[]> {
         const from = id ? { $or: [{ createdAt: { $gt: at } }, { createdAt: at, _id: { $gt: id } }] } : { createdAt: { $gte: at } };
         const rows: any[] = await Archive().find({ $and: [{ chatId, from: { $ne: "Gepetel" }, text: { $not: /^\[reacted with / } }, from, { createdAt: { $lte: until } }] })
             .sort({ createdAt: 1, _id: 1 }).limit(MAX_MESSAGES).lean();
-        return rows.map(r => ({ id: r._id, from: r.from || "", text: u.shownText({ from: r.from || "", text: r.text || "", dropped: r.dropped }, MESSAGE_CHARS), at: r.createdAt }));
+        const ids = [...new Set(rows.map(r => r.quotedId).filter(Boolean))];
+        const under = new Map<string, Line>((ids.length ? await Archive().find({ chatId, messageId: { $in: ids } }).lean() : []).map((q: any) => [q.messageId, lineOf(q, CONTEXT_CHARS)]));
+        return rows.map(r => {
+            const q = under.get(r.quotedId);
+            return { ...lineOf(r, MESSAGE_CHARS), ...(q ? { quoted: { from: q.from, text: q.text } } : {}) };
+        });
+    },
+    /** What the new messages may be answering: his posts between the first and the last of them, and the last lines
+     *  of anyone before the first. Not reactions. */
+    async around(chatId: string, first: Line, last: Line): Promise<Line[]> {
+        const said = { chatId, text: { $not: /^\[reacted / } };
+        const before = { $or: [{ createdAt: { $lt: first.at, $gte: new Date(+first.at - BEFORE_MS) } }, { createdAt: first.at, _id: { $lt: first.id } }] };
+        const after = { $or: [{ createdAt: { $gt: first.at } }, { createdAt: first.at, _id: { $gt: first.id } }] };
+        const until = { $or: [{ createdAt: { $lt: last.at } }, { createdAt: last.at, _id: { $lt: last.id } }] };
+        const newest = { createdAt: -1, _id: -1 } as const;
+        const rows: any[] = [
+            ...await Archive().find({ $and: [said, before] }).sort(newest).limit(BEFORE).lean(),
+            // More than this can't be shown: no line is empty.
+            ...await Archive().find({ $and: [{ ...said, from: "Gepetel" }, after, until] }).sort(newest).limit(CONTEXT_MAX_CHARS).lean(),
+        ];
+        return rows.map(r => lineOf(r, CONTEXT_CHARS));
     },
     /** What the passes cost since then, from their own rows. */
     async spent(since: Date): Promise<number> {
@@ -226,17 +266,18 @@ const DONE = { tries: 1, tries_to_at: 1, tries_to_id: 1 };
 /** The messages for one pass: whole messages, from the oldest, while they fit. The rest waits. */
 export function batchOf(lines: Line[]): Line[] {
     let chars = 0, n = 0;
-    while (n < lines.length && n < MAX_MESSAGES && ((chars += lines[n].text.length) <= MAX_CHARS || !n)) n++;
+    while (n < lines.length && n < MAX_MESSAGES && ((chars += lines[n].text.length + (lines[n].quoted?.text.length || 0)) <= MAX_CHARS || !n)) n++;
     return lines.slice(0, n);
 }
 
 /** Read, ask, check, write. Null when somebody turned it off, held it or removed him meanwhile, and nothing was written. */
 async function work(r: Kept, batch: Line[], d: Deps): Promise<Edits | "partial" | "stopped" | "held"> {
+    const context = contextOf(await d.store.around(r.chat_id, batch[0], batch[batch.length - 1]));
     let c: Contents = await contentsOf(d.google, r.sheet_id);
     for (let go = 1; ; go++) {
         if (c.partial) return "partial";
         if (!widthOf(c.rows)) throw new Error("the sheet has no header row");
-        const answer = await d.ask(inputOf(r.title, c.rows, batch));
+        const answer = await d.ask(inputOf(r.title, c.rows, batch, context));
         const out = await locked(r.sheet_id, async (): Promise<Edits | Contents | "stopped" | "held"> => {
             const now = await d.store.get(r);
             if (!now?.keep || +(now.pass_at || 0) !== +(r.pass_at || 0)) return "stopped";

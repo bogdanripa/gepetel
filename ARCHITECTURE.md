@@ -493,6 +493,15 @@ cells to set. `allowed()` decides what is written: it adds rows and fills empty 
 changes a filled cell only in a sheet that was never open for editing, for someone named
 in that row. Nothing is said in the group.
 
+The model also gets what the new messages may be answering (GEP-385): his own posts among them,
+the last 10 lines before them (at most 24 hours older) and, on a reply, the message it quotes
+(`replies_to`), if this chat's archive still has it. For that the archive keeps the quoted id
+(`quotedId`). Reactions are left out. Each such line is cut at 500 characters, the context lines
+together at 15,000; quotes count towards the 60,000 of a batch. Context lines are marked in a
+field of their own and have no message number, and `allowed()` looks numbers up only among the new
+messages, so no entry can rest on one. They never make a pass due, and the mark, the tries and the
+200 messages don't count them.
+
 A pass is claimed on `pass_at` in the sheet's own row, so two processes never do the same
 one. The "read up to here" mark (`read_at`, `read_id`) moves when a pass has finished, or
 after 3 failures, with an error in the log. The last read, the compare and the write run

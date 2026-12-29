@@ -7247,6 +7247,174 @@
   }
  },
  {
+  "name": "kept sheet: a short answer to his question about a thing nobody brings fills only that cell",
+  "from": "GEP-385, 2026-12-28",
+  "kind": "sheet-pass",
+  "sheet": {
+   "title": "Cabană: ce aducem",
+   "rows": [
+    [
+     "Ce",
+     "Cât",
+     "Cine"
+    ],
+    [
+     "zacuscă",
+     "6 borcane",
+     "Mara"
+    ],
+    [
+     "șampanie",
+     "3 sticle",
+     ""
+    ],
+    [
+     "cârnați",
+     "2 kg",
+     "Vlad"
+    ],
+    [
+     "pahare",
+     "",
+     ""
+    ]
+   ]
+  },
+  "history": [
+   [
+    "Paul",
+    "la ce oră ne vedem?"
+   ],
+   [
+    "Gepetel",
+    "Pentru miezul nopții nu e nimeni trecut la șampanie. Cine o aduce?\n\n— via @Mara"
+   ],
+   [
+    "Irina",
+    "aduc eu ceva bun"
+   ],
+   [
+    "Paul",
+    "super 👏"
+   ]
+  ],
+  "expect": {
+   "sheet": [
+    [
+     "Ce",
+     "Cât",
+     "Cine"
+    ],
+    [
+     "zacuscă",
+     "6 borcane",
+     "Mara"
+    ],
+    [
+     "șampanie",
+     "3 sticle",
+     "Irina"
+    ],
+    [
+     "cârnați",
+     "2 kg",
+     "Vlad"
+    ],
+    [
+     "pahare",
+     "",
+     ""
+    ]
+   ]
+  }
+ },
+ {
+  "name": "kept sheet: an answer that settles nothing, and his own line about a thing that isn't in the sheet, change nothing",
+  "from": "GEP-385, 2026-12-28",
+  "kind": "sheet-pass",
+  "sheet": {
+   "title": "Cabană: ce aducem",
+   "rows": [
+    [
+     "Ce",
+     "Cât",
+     "Cine"
+    ],
+    [
+     "zacuscă",
+     "6 borcane",
+     "Mara"
+    ],
+    [
+     "șampanie",
+     "3 sticle",
+     ""
+    ],
+    [
+     "cârnați",
+     "2 kg",
+     "Vlad"
+    ],
+    [
+     "pahare",
+     "",
+     ""
+    ]
+   ]
+  },
+  "history": [
+   [
+    "Gepetel",
+    "Pentru miezul nopții nu e nimeni trecut la șampanie. Cine o aduce?"
+   ],
+   [
+    "Irina",
+    "vedem"
+   ],
+   [
+    "Vlad",
+    "poate Dan?"
+   ],
+   [
+    "Gepetel",
+    "Am trecut în listă și 2 pungi de cărbuni, le aduce Paul."
+   ],
+   [
+    "Mara",
+    "ok, mersi"
+   ]
+  ],
+  "expect": {
+   "sheet": [
+    [
+     "Ce",
+     "Cât",
+     "Cine"
+    ],
+    [
+     "zacuscă",
+     "6 borcane",
+     "Mara"
+    ],
+    [
+     "șampanie",
+     "3 sticle",
+     ""
+    ],
+    [
+     "cârnați",
+     "2 kg",
+     "Vlad"
+    ],
+    [
+     "pahare",
+     "",
+     ""
+    ]
+   ]
+  }
+ },
+ {
   "name": "sheets: \"pin it and keep it up to date\" turns the setting on, adds what is missing, and says he can't pin",
   "from": "GEP-375, 2026-12-27",
   "kind": "group",

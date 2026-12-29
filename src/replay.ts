@@ -407,8 +407,13 @@ export function judge(e: Expect, text: string, calls: string[], args: Record<str
     return why;
 }
 
-/** Kind "sheet-pass": the history as the messages of a pass, a few minutes apart. */
-export const passLines = (c: Pick<Case, "history">) => (c.history || []).map(([from, text], i) => ({ id: String(i + 1), from, text, at: new Date(Date.UTC(2026, 11, 21, 10, i * 3)) }));
+/** Kind "sheet-pass": the history as a pass reads it, a few minutes apart: what people wrote are the messages, his own
+ *  lines are context. As in production, one after the last message waits for the next pass. */
+export function passLines(c: Pick<Case, "history">) {
+    const all = (c.history || []).map(([from, text], i) => ({ id: String(i + 1).padStart(3, "0"), from, text, at: new Date(Date.UTC(2026, 11, 21, 10, i * 3)) }));
+    const messages = all.filter(x => x.from !== "Gepetel"), last = messages[messages.length - 1];
+    return { messages, context: all.filter(x => x.from === "Gepetel" && last && x.at < last.at) };
+}
 
 /** Is the sheet exactly the expected one? Each expected cell is a pattern for the
  *  whole cell. The rows' order is not judged; a missing or an extra row is. */
@@ -471,8 +476,8 @@ async function runCase(client: OpenAI, c: Case, kit: { group: any[]; dm: any[]; 
     }
     if (c.kind === "sheet-pass") {
         const P = await import("./sheetPass.js");
-        const sheet = c.sheet!, messages = passLines(c);
-        const answer = P.answerOf(await client.responses.create(P.requestOf(P.inputOf(sheet.title, sheet.rows, messages))));
+        const sheet = c.sheet!, { messages, context } = passLines(c);
+        const answer = P.answerOf(await client.responses.create(P.requestOf(P.inputOf(sheet.title, sheet.rows, messages, P.contextOf(context)))));
         const edits = P.allowed(answer, sheet.rows, messages, !!sheet.open);
         const after = P.applied(sheet.rows, edits);
         return { why: judgeSheet(c.expect.sheet || [], after), said: JSON.stringify(after.slice(1)).slice(0, cap), calls: [`answer: ${JSON.stringify(answer)}`, ...edits.refused.map(r => `refused: ${r}`)] };

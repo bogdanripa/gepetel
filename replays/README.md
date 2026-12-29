@@ -20,6 +20,7 @@ remembered `topics` and the `links` as the link reader returns them. It runs on
 Kind `sheet-pass` is the quiet pass over a sheet kept up to date
 (`prompts/sheet-pass.txt`): `sheet` is the sheet before it (`rows` with the
 header first, `open` when people can edit it), `history` the new messages.
+A line from "Gepetel" in it goes in as context, without a number, as in production.
 `expect.sheet` is the whole sheet after it, header included, each cell a
 pattern for the whole cell, rows in any order.
 

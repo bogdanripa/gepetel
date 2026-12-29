@@ -118,7 +118,8 @@ a message to the group.
   itself off when the sheet is deleted or too long to be read whole, and after 30 days in which
   nothing had to be changed.
 - **The passes**: at most one every 4 hours for each sheet, and only when people have posted since
-  the last one. A pass reads the sheet and up to 200 new messages, then adds rows and fills empty
+  the last one. A pass reads the sheet and up to 200 new messages (with his own posts and
+  the few lines before them, only to understand what a message answers), then adds rows and fills empty
   cells. It changes a filled cell only for the person named in that row, and never in a sheet that
   is or was open for editing. It never deletes a row, renames or shares.
 - **The ceiling**: all passes together stop at $0.50 in 24 hours. Messages wait, none is skipped.
