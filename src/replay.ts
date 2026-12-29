@@ -264,7 +264,7 @@ export const CANNED: Record<string, any> = {
     message_me_privately: { ok: true, sent_privately: true, tell_the_group: "one short line confirming you've written to them privately. Nothing more." },
 };
 
-async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Promise<{ text: string; calls: string[]; args: Record<string, any>[] }> {
+export async function reply(client: Pick<OpenAI, "responses">, c: Case, model: string, tools: any[]): Promise<{ text: string; calls: string[]; args: Record<string, any>[] }> {
     const group = c.kind === "group";
     const all = tools;
     const asking = !group ? dmHowTo.asking(all, { botPhone: u.BOT_PHONE_DISPLAY }) : new howTo.HowTo(all, { pollvotes: "- You CANNOT see poll votes: no gateway sends them here.", businesscalls: outbound.groupCallsLine(c.group?.businessCalls !== "off") });
@@ -286,6 +286,7 @@ async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Prom
     const fromTools: string[] = [...u.urlsIn(c.message || ""), ...u.toolUrlsOf(out)];
     const calls: string[] = [];
     const args: Record<string, any>[] = [];
+    let pictureSent = false;
     for (let round = 0; round < 9; round++) {
         const asked = (out.output || []).filter((i: any) => i?.type === "function_call");
         if (!asked.length) break;
@@ -295,6 +296,7 @@ async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Prom
             if (opening?.add.some(t => /^gmail/.test(t.server_label))) tools = [...tools, ...closed];
             const result = opening ? opening.result : i.name === "how_do_i" ? asking.ask(a.topics) : await toolResult(c, String(i.name), a);
             fromTools.push(...u.urlsIn(result));
+            pictureSent = pictureSent || (i.name in u.PICTURE_SENT && typeof result === "string");
             return { type: "function_call_output" as const, call_id: i.call_id, output: JSON.stringify(result) };
         }));
         calls.push(...asked.map((i: any) => String(i.name)));
@@ -306,7 +308,8 @@ async function reply(client: OpenAI, c: Case, model: string, tools: any[]): Prom
         fromTools.push(...u.toolUrlsOf(out));
     }
     const guarded = u.guardProductLinks(String(out.output_text || "").trim(), u.productKeys(fromTools), u.logLinkFix("replay"));
-    return { text: u.dropRepeatedEmoji(u.cleanWhatsAppText(guarded), [...(c.history || [])].reverse().find(([f]) => f === "Gepetel")?.[1] || ""), calls, args };
+    const own = pictureSent ? u.dropPictureWords(guarded) : guarded;
+    return { text: u.dropRepeatedEmoji(u.cleanWhatsAppText(own), [...(c.history || [])].reverse().find(([f]) => f === "Gepetel")?.[1] || ""), calls, args };
 }
 
 const one = async (client: OpenAI, instructions: string, content: string, effort: "low" | "medium" = "low", model = MODELS.check()) =>

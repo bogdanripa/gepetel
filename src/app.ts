@@ -679,7 +679,8 @@ async function processIncoming(chatId: string, text: string, author: string, gro
             // Not the same emoji as in the last thing he said (util.dropRepeatedEmoji).
             const hisLast = [...history].reverse().find(h => h.from === "Gepetel" && !/^\[(reacted|poll|generated image|edited image|file posted again)\b/.test(h.text))?.text || "";
             reply.answer = u.dropRepeatedEmoji(reply.answer, hisLast);
-            await sayAndRemember(chatId, reply.answer);
+            // Nothing left to say, as after a picture (GEP-397): nothing is sent.
+            if (reply.answer.trim()) await sayAndRemember(chatId, reply.answer);
         }
         if (isGroupMessage) {
             await m.markGroupReplied(chatId, reply.answer);

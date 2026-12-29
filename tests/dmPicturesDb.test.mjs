@@ -10,7 +10,7 @@ const skip = TEST_DB ? false : "set TEST_DATABASE_URL (a throwaway DB) to run";
 const DM = "40711364364@s.whatsapp.net", G = "120363364000000001@g.us";
 const b64 = s => Buffer.from(s).toString("base64"), uri = s => `data:image/png;base64,${b64(s)}`;
 let m, oai, whapi, mongoose, db, api, send, seq = 0;
-let script, outputs, tools, paid, sent, imageFails, refused;
+let script, outputs, tools, paid, sent, imageFails, refused, says;
 
 before(async () => {
   if (skip) return;
@@ -31,7 +31,7 @@ before(async () => {
       json(200, {
         id: `resp-${++seq}`, object: "response", status: "completed", model: "stub", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
         output: [next ? { type: "function_call", id: `fc-${seq}`, call_id: `call-${seq}`, ...next }
-          : { type: "message", id: `msg-${seq}`, role: "assistant", content: [{ type: "output_text", text: "ok", annotations: [] }] }],
+          : { type: "message", id: `msg-${seq}`, role: "assistant", content: [{ type: "output_text", text: says, annotations: [] }] }],
       });
     });
   });
@@ -51,7 +51,7 @@ before(async () => {
   db = mongoose.connection.db;
 });
 const clean = async () => { for (const c of ["groups", "messagearchives"]) await db.collection(c).deleteMany({ chatId: { $in: [DM, G] } }); };
-beforeEach(async () => { if (skip) return; script = []; outputs = []; tools = []; paid = []; sent = []; imageFails = refused = false; await clean(); });
+beforeEach(async () => { if (skip) return; script = []; outputs = []; tools = []; paid = []; sent = []; imageFails = refused = false; says = "ok"; await clean(); });
 after(async () => {
   if (skip) return;
   await clean();
@@ -62,6 +62,7 @@ after(async () => {
 });
 const ask = (message, ...calls) => { script = calls; return oai.generateReply("Ana", message, [], "Europe/Bucharest", DM); };
 const last = () => outputs.at(-1);
+const askGroup = (...calls) => { script = calls; return oai.generateGroupReply(G, "Office", 2, [], "Ana: @gepetel draw a cat", 0, true, undefined, "40711364364"); };
 
 test("a new picture is sent and becomes the last one: the next change is made to it, not to their older photo", { skip }, async () => {
   await m.setLastImage(DM, uri("their old photo"));
@@ -112,9 +113,39 @@ test("on a phone call the picture tools are not there", { skip }, async () => {
 
 test("in a group a picture is made as before, and the last picture stays the one a member sent", { skip }, async () => {
   await m.setLastImage(G, uri("a member's photo"));
-  script = [["generate_image", { prompt: "a cat" }]];
-  await oai.generateGroupReply(G, "Office", 2, [], "Ana: @gepetel draw a cat", 0, true, undefined, "40711364364");
+  await askGroup(["generate_image", { prompt: "a cat" }]);
   assert.deepEqual(sent.map(s => s.to), [G]);
   assert.match(last(), /sent to the chat/);
   assert.equal(await m.getLastImage(G), uri("a member's photo"));
+});
+
+// GEP-397: the tool's own words, repeated as the answer.
+const STRAY = "[Image generated and sent.]";
+for (const [tool, stray] of [["generate_image", STRAY], ["edit_image", "[Edited image sent.]"], ["generate_image", "[generated image]"]]) {
+  test(`${tool}, then "${stray}": the picture and no text, in private and in a group`, { skip }, async () => {
+    for (const id of [DM, G]) await m.setLastImage(id, uri("a photo"));
+    says = stray;
+    assert.equal((await ask("please", [tool, { prompt: "x" }])).answer, "");
+    assert.equal((await askGroup([tool, { prompt: "x" }])).answer, "no answer");
+    assert.deepEqual(sent.map(s => s.to), [DM, G]);
+  });
+}
+
+test("a line of his own next to it stays, and so does \"Done.\"", { skip }, async () => {
+  for (const [said, left] of [[`${STRAY}\nHere's your chessboard.`, "Here's your chessboard."], ["Done.", "Done."]]) {
+    says = said;
+    assert.equal((await ask("please", ["generate_image", { prompt: "x" }])).answer, left);
+    assert.equal((await askGroup(["generate_image", { prompt: "x" }])).answer, left);
+  }
+});
+
+test("no picture went out (none asked for, or it failed): the answer is not changed", { skip }, async () => {
+  says = STRAY;
+  assert.equal((await ask("hi")).answer, STRAY);
+  assert.equal((await askGroup()).answer, STRAY);
+  imageFails = true;
+  assert.equal((await ask("please", ["generate_image", { prompt: "x" }])).answer, STRAY);
+  assert.equal((await askGroup(["generate_image", { prompt: "x" }])).answer, STRAY);
+  imageFails = false; refused = true;
+  assert.equal((await ask("please", ["generate_image", { prompt: "x" }])).answer, STRAY);
 });

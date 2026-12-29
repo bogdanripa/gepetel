@@ -2979,3 +2979,26 @@ describe("stripCredit (GEP-296)", () => {
     assert.ok(Date.now() - t0 < 1500, `${Date.now() - t0} ms`);
   });
 });
+
+describe("dropPictureWords (GEP-397)", () => {
+  test("a line that is only the tool's result or the archive's note goes", () => {
+    for (const x of Object.values(u.PICTURE_SENT)) for (const said of [x.result, `[${x.result}]`, `[${x.note}]`, `[${x.note}].`]) assert.equal(u.dropPictureWords(said), "", said);
+    for (const said of ["[Image generated and sent.]", "image generated and sent", "[Edited image sent].", "(Edited image sent.)", "[generated image] Image generated and sent."]) assert.equal(u.dropPictureWords(said), "", said);
+  });
+  test("what he wrote himself stays", () => {
+    assert.equal(u.dropPictureWords("[Image generated and sent.]\n\nHere it is."), "Here it is.");
+    assert.equal(u.dropPictureWords("One.\n\n[edited image]\n\nTwo."), "One.\n\nTwo.");
+    assert.equal(u.dropPictureWords("[generated image] A red table"), "A red table");
+    assert.equal(u.dropPictureWords("[Image generated and sent.][[next]]Want it in blue?"), "Want it in blue?");
+    assert.equal(u.dropPictureWords("One.[[next]][generated image]\n[[next]]Two."), "One.\n[[next]]\nTwo.");
+  });
+  test("anything else is returned exactly as it was", () => {
+    for (const said of ["Done.", "Gata!", "", "no answer", "The edited image sent yesterday was better.", "Image generated and sent, want another?", "a\n\n\n\nb [[next]] c ", "I call it a generated image", "He wrote [generated image] there"]) assert.equal(u.dropPictureWords(said), said);
+  });
+  test("a long run of spaces is still quick", () => {
+    const run = " ".repeat(20000), t0 = Date.now();
+    for (const said of [`Image generated and sent${run}x`, `[Image generated and sent.${run}]${run}x`, `${run}Image generated and sent x`, `One.${run}[[nex`]) assert.equal(u.dropPictureWords(said), said);
+    assert.equal(u.dropPictureWords(`${run}[${run}Image generated and sent.${run}]${run}`), "");
+    assert.ok(Date.now() - t0 < 200, `${Date.now() - t0} ms`);
+  });
+});

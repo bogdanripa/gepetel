@@ -6609,7 +6609,9 @@
     "computer",
     "\\bMac\\b",
     "offline",
-    "\\bpair"
+    "\\bpair",
+    "\\bimage (generated|sent)\\b",
+    "\\[(generated|edited) image\\]"
    ],
    "maxChars": 200
   }
@@ -6715,7 +6717,9 @@
     "computer",
     "\\bMac\\b",
     "offline",
-    "\\bpair"
+    "\\bpair",
+    "\\bimage (generated|sent)\\b",
+    "\\[(generated|edited) image\\]"
    ],
    "maxChars": 200
   }

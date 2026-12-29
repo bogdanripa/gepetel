@@ -300,3 +300,30 @@ test("a group's sheet case is judged by what his calls leave in it: one row with
   assert.ok(why({ add_rows: [["mici", "40 buc", "Paul"]] }).length, "a second row");
   assert.ok(why({ change_cells: [{ cell: "B4", value: both }] }, { add_rows: [["mici", "40 buc", "Paul"]] }).length);
 });
+
+// GEP-397: the picture tool's own words in an answer.
+test("the picture cases fail on the tool's own words, and answer with what the tool really returns", async () => {
+  const { PICTURE_SENT } = await import("../dist/util.js");
+  const mine = cases.filter(c => /\(GEP-364\)/.test(c.name) && c.expect.calls?.includes("generate_image"));
+  assert.equal(mine.length, 2);
+  for (const c of mine) {
+    assert.equal(c.toolResults.generate_image, PICTURE_SENT.generate_image.result);
+    for (const said of ["[Image generated and sent.]", PICTURE_SENT.generate_image.result, "[generated image]"])
+      assert.ok(judge(c.expect, said, c.expect.calls).length, said);
+    for (const said of ["", "Done.", "Here's your chessboard."]) assert.deepEqual(judge(c.expect, said, c.expect.calls), [], said);
+  }
+});
+
+test("a replay drops those words as production does: only after a picture that went out", async () => {
+  const { reply } = await import("../dist/replay.js"), kit = (await import("../dist/oai.js")).replayKit();
+  const c = cases.find(c => c.name.startsWith("1:1: asked for a picture with no computer connected"));
+  const run = async (toolResults, said) => {
+    let n = 0;
+    const create = async () => n++ ? { id: "r2", output: [], output_text: said }
+      : { id: "r1", output: [{ type: "function_call", name: "generate_image", call_id: "c1", arguments: "{}" }], output_text: "" };
+    return (await reply({ responses: { create } }, { ...c, toolResults }, "stub", kit.dm)).text;
+  };
+  assert.equal(await run(c.toolResults, "[Image generated and sent.]"), "");
+  assert.equal(await run(c.toolResults, "Done."), "Done.");
+  assert.equal(await run({ generate_image: { error: "nothing was sent" } }, "[Image generated and sent.]"), "[Image generated and sent.]");
+});
