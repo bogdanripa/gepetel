@@ -2995,4 +2995,10 @@ describe("dropPictureWords (GEP-397)", () => {
   test("anything else is returned exactly as it was", () => {
     for (const said of ["Done.", "Gata!", "", "no answer", "The edited image sent yesterday was better.", "Image generated and sent, want another?", "a\n\n\n\nb [[next]] c ", "I call it a generated image", "He wrote [generated image] there"]) assert.equal(u.dropPictureWords(said), said);
   });
+  test("a long run of spaces is still quick", () => {
+    const run = " ".repeat(20000), t0 = Date.now();
+    for (const said of [`Image generated and sent${run}x`, `[Image generated and sent.${run}]${run}x`, `${run}Image generated and sent x`, `One.${run}[[nex`]) assert.equal(u.dropPictureWords(said), said);
+    assert.equal(u.dropPictureWords(`${run}[${run}Image generated and sent.${run}]${run}`), "");
+    assert.ok(Date.now() - t0 < 200, `${Date.now() - t0} ms`);
+  });
 });

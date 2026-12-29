@@ -1449,7 +1449,10 @@ export const PICTURE_SENT = {
 };
 const eitherPicture = (word: (x: { result: string; note: string }) => string) => Object.values(PICTURE_SENT).map(word).join("|");
 const PICTURE_NOTE = new RegExp(`^[ \\t]*\\[(?:${eitherPicture(x => x.note)})\\][.:]?[ \\t]*`, "i");
-const PICTURE_RESULT = new RegExp(`^\\s*[\\[(]?\\s*(?:${eitherPicture(x => x.result.replace(/ to the chat\.$/, ""))})(?: to the chat)?\\s*\\.?\\s*[\\])]?\\s*\\.?\\s*$`, "i");
+// Tested on a line with its spaces collapsed (onlyPictureResult): several \s* in a row
+// take minutes on a long run of spaces, and every chat waits.
+const PICTURE_RESULT = new RegExp(`^[\\[(]? ?(?:${eitherPicture(x => x.result.replace(/ to the chat\.$/, ""))})(?: to the chat)? ?\\.? ?[\\])]? ?\\.?$`, "i");
+const onlyPictureResult = (line: string) => PICTURE_RESULT.test(line.trim().replace(/\s+/g, " "));
 /** An answer without the lines that only repeat those words (GEP-397): once he
  *  wrote "[Image generated and sent.]" under the picture. Only for a turn in
  *  which a picture went out; without one, such a line is a false claim, and
@@ -1457,11 +1460,11 @@ const PICTURE_RESULT = new RegExp(`^\\s*[\\[(]?\\s*(?:${eitherPicture(x => x.res
 export function dropPictureWords(text: string): string {
     let dropped = false;
     // "[[next]]" ends a message the way a line break ends a line (getToKnow.ts).
-    const messages = String(text || "").split(/\s*\[\[next\]\]\s*/i).map(message => message.split("\n").flatMap(line => {
+    const messages = String(text || "").split(/\[\[next\]\]/i).map(message => message.split("\n").flatMap(line => {
         const own = line.replace(PICTURE_NOTE, "");
-        if (own === line && !PICTURE_RESULT.test(line)) return [line];
+        if (own === line && !onlyPictureResult(line)) return [line];
         dropped = true;
-        return !own.trim() || PICTURE_RESULT.test(own) ? [] : [own];
+        return !own.trim() || onlyPictureResult(own) ? [] : [own];
     }).join("\n").replace(/\n{3,}/g, "\n\n").trim());
     return dropped ? messages.filter(Boolean).join("\n[[next]]\n") : text;
 }
