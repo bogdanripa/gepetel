@@ -53,6 +53,15 @@ test("a new amount of what that person already brings adds no row, and the rest 
   assert.ok(w.lines.some(l => /left out 1 \(row: looks like a row that is there\)/.test(l)) && !/vin|sticle/.test(w.lines.join()), w.lines.join());
 });
 
+test("another day or hour of the same thing is another entry, however it is written (GEP-393)", () => {
+  for (const [head, a, b] of [["Când", "1/1", "2/1"], ["Când", "1.1", "2.1"], ["Când", "1-1", "2-1"], ["Data", "9/1", "10/1"], ["Ora", "18", "20"], ["Ora", "18", 20], ["Ziua", "30", "31"], ["Data", "01/01", "02/01"], ["Data", "30.12", "31.12"], ["Ora", "18:00", "20:00"]]) {
+    const rows = [["Ce", "Cât", head, "Cine"], ["cozonac", "2", a, "Paul"]];
+    const r = P.allowed(answer([add(["cozonac", "2", b, "Paul"]), add(["cozonac", "3", a, "Paul"])]), rows, said(["Paul", "x"]), true);
+    assert.deepEqual(r.add.map(x => x.cells), [["cozonac", "2", b, "Paul"]], `${head}: ${a} and ${b}`);
+    assert.deepEqual(r.refused, ["row: looks like a row that is there"]);
+  }
+});
+
 test("a phone number or a handle never goes in; dates, times and amounts do", () => {
   for (const [v, want] of [["Member-k3x", ""], ["@Member-k3x", ""], ["+40 722 123 456", ""], ["0722-123-456", ""], ["40722123456", ""], [40722123456, ""], ["(0722) 123 456", ""], ["07.22.12.34.56", ""], ["Ana, 0722123456", "Ana"], ["Ana (0722 123 456)", "Ana"],
     ["0722-12-11-10", ""], ["31.12.2026 20:00", "31.12.2026 20:00"], ["20:00 31.12.2026", "20:00 31.12.2026"], ["27.12.26 18:30", "27.12.26 18:30"], ["27-12-2026 28-12-2026", "27-12-2026 28-12-2026"], ["2026-12-31 20", "2026-12-31 20"], ["3x500 ml", "3x500 ml"], ["10:00-12:00", "10:00-12:00"], [3, 3], ["- 2 kg", "- 2 kg"]]) assert.equal(P.unnamed(v), want, String(v));

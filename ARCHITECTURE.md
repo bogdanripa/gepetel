@@ -481,7 +481,8 @@ read in the same turn and unchanged since, so what people typed isn't lost. Ever
 goes in as text or numbers, never a formula, and bank, card and ID numbers are refused.
 After `update_sheet` has written, code looks for look-alikes (GEP-384): two rows with the same
 person in the "who" column and the same thing, where only an amount differs ("2,5 kg" and
-"30 bucăți"). Only pairs with a row this change added or touched count, at most 5 are listed,
+"30 bucăți"). In a column whose header names a day or a time ("Când", "Data", "Ora") nothing is
+an amount: "1/1" and "2/1", or "18" and "20", are two entries. Only pairs with a row this change added or touched count, at most 5 are listed,
 and rows with no "who" never match. The pairs come back in the result with their row numbers
 after the change, and he merges them, leaves them, or asks. The write is never blocked or
 undone, and a check that fails is only logged. `lookAlikes()` in `src/groupSheets.ts` is the rule;
