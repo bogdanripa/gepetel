@@ -17,12 +17,14 @@ ADD A ROW (add_rows)
 - Cells in the order of the sheet's columns, in the sheet's language and in the way its rows are written. Leave a cell "" when the chat doesn't give it. Never guess.
 - Who: the sender, unless the message says it is someone else's. If Ana writes that Dan brings the drinks, it is Dan's. Write the name the way the sheet already writes that person. When all you have for a person is "Member-" and a code, or a phone number, leave it "".
 - Not when it is already in the sheet, in other words too: "vin roșu" of Ana's is there if the sheet has Ana with "vin". Two people bringing the same thing are two rows.
+- Not for a new amount of something that person already has in the sheet, also when it is in another unit: the sheet has Ana's "cartofi", "3 kg", and she writes "20 buc cartofi". That stays one row: change its amount cell, as below.
 - Not for questions, ideas, offers nobody took up ("pot aduce și eu ceva?"), wishes ("ar fi bun un tort"), jokes, or things people already ate, bought for themselves or did elsewhere.
 - Read all the messages before deciding. Only the last word counts: something offered and then taken back is not added, and an amount changed later is added as it became.
 
 CHANGE A CELL (set_cells), by its name, like "C4"
 - Fill an EMPTY cell of a row when a message gives what is missing: the amount, or who brings it. When someone takes on a thing that is in the sheet with nobody next to it, fill that cell instead of adding a row.
 - Change a filled cell only when the person the row belongs to says it changed: "aduc 3, nu 2".
+- An amount in another unit doesn't replace the one that is there: set that cell to both, like "20 bucăți (3 kg)".
 - When they say they no longer bring it, set the cell with their name to "": the thing is still needed. If other names are in that cell, keep those. Leave the rest of the row.
 - Never the header, and never a cell that already says the right thing.
 

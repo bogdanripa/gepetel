@@ -26,8 +26,9 @@ import u from "./util.js";
 export type Access = "view" | "edit" | "nobody";
 export type SheetRow = { sheet_id: string; title: string; access: Access; account: string; keep?: boolean; was_open?: boolean; rows_at?: Date; created_at?: Date; read_at?: Date; pass_at?: Date };
 export type Cell = string | number;
-/** `rows` is what the model is shown; `mark` stands for ALL the rows, to tell whether the sheet changed. */
-export type Contents = { tab: string; tabId: number; rows: string[][]; mark: string; partial: boolean; otherTabs: string[] };
+/** `rows` is what the model is shown; `all` is every row that was read, `more` whether the sheet has rows past those;
+ *  `mark` stands for `all`, to tell whether the sheet changed. */
+export type Contents = { tab: string; tabId: number; rows: string[][]; all: string[][]; more: boolean; mark: string; partial: boolean; otherTabs: string[] };
 
 const MAX_ROWS = 500, MAX_COLS = 26, MAX_CELL = 1000, READ_ROWS = 1000, READ_CHARS = 20_000;
 export const MAX_PER_DAY = 10;
@@ -168,8 +169,9 @@ export async function contentsOf(g: Google, id: string): Promise<Contents> {
     const all: string[][] = (got.values || []).map((r: any[]) => r.map(v => String(v ?? "")));
     let chars = 0, n = 0;
     while (n < all.length && (chars += all[n].join("|").length + 1) <= READ_CHARS) n++;
-    const partial = n < all.length || (all.length >= READ_ROWS && grid.rowCount > READ_ROWS) || all.some(r => r.length === MAX_COLS && grid.columnCount > MAX_COLS);
-    return { tab: t.title, tabId: t.sheetId || 0, rows: all.slice(0, n), mark: JSON.stringify([t.sheetId || 0, all]), partial, otherTabs: tabs.slice(1).map((x: any) => String(x.title)) };
+    const more = all.length >= READ_ROWS && grid.rowCount > READ_ROWS;
+    const partial = n < all.length || more || all.some(r => r.length === MAX_COLS && grid.columnCount > MAX_COLS);
+    return { tab: t.title, tabId: t.sheetId || 0, rows: all.slice(0, n), all, more, mark: JSON.stringify([t.sheetId || 0, all]), partial, otherTabs: tabs.slice(1).map((x: any) => String(x.title)) };
 }
 
 // ── What the model passed ───────────────────────────────────────────────────
@@ -200,6 +202,98 @@ export function cellAt(ref: unknown): { row: number; col: number } | null {
 }
 export const norm = (s: unknown) => String(s ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const titleOf = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, 100);
+
+// ── Look-alikes (GEP-384) ───────────────────────────────────────────────────
+// "Adana kebab, 2,5 kg, Paul", and a minute later "30 buc adana" from Paul: one
+// thing, and people shop from two rows of it.
+
+/** The column that says whose a row is, by its header, or -1. "Cine" before "Nume", which can also name the thing. */
+function whoColumn(header: string[]): number {
+    const heads = header.map(h => norm(h).replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ""));
+    const sure = heads.findIndex(h => /^(cine|who)\b|^(adus|luat|adaugat|propus|cerut) de\b|^(brought|added|taken|requested) by\b|^(persoan[ae]|person|people|participant\w*|responsabil\w*|responsible|assigned to|assignee)\b/.test(h));
+    return sure >= 0 ? sure : heads.findIndex(h => /^((pre)?nume(le)?|(first |full )?names?)( (si|and|persoan|participant|complet)\b.*)?$/.test(h));
+}
+const UNITS = new Set(("kg kgs kil kile kilogram kilograme kilograms g gr gram grame grams mg l litru litri liter liters litre litres ml cl dl m metru metri cm mm oz lb lbs "
+    + "buc bucata bucati pc pcs piece pieces pachet pachete pack packs packet packets sticla sticle bottle bottles doza doze can cans cutie cutii box boxes borcan borcane jar jars "
+    + "punga pungi bag bags bax baxuri lada lazi crate crates tava tavi tray trays caserola caserole portie portii portion portions serving servings felie felii slice slices "
+    + "set seturi sets duzina duzini dozen pereche perechi pair pairs sac saci plic plicuri rola role roll rolls legatura legaturi bunch bunches bidon bidoane pet peturi "
+    + "pers persoana persoane person persons people lei ron eur euro usd").split(" "));
+const AROUND = new Set("x de a of si and sau or plus cam circa cca ca aprox aproximativ approx about around vreo minim min maxim max".split(" "));
+/** Is the cell only an amount: numbers, with or without units ("4", "2,5 kg", "~3", "x2", "30 bucăți (2,5 kg)")?
+ *  A bare "30.12" or "18.30" may be a date or a time, so it isn't one. */
+export function isAmount(v: unknown): boolean {
+    const t = norm(v);
+    if (!/\d/.test(t) || /[^\p{L}\p{N}\s.,()+~≈<>×*⁄/€$–-]/u.test(t)) return false;
+    const words: string[] = t.match(/\p{L}+/gu) || [];
+    if (words.some(w => !UNITS.has(w) && !AROUND.has(w))) return false;
+    // What is left once every number with its unit is out: no date, time, year or phone number.
+    const bare = t.replace(/\d+(?:[.,⁄/–-]\d+)*\s*(\p{L}+)/gu, (all, w) => UNITS.has(w) ? " " : all);
+    return !/(?<![\d.,/-])(?!0[.])\d{1,2}[./–-]\d{2}(?!\d)|\d+[./–-]\d+[./–-]\d+|(?<!\d)20[2-9]\d(?!\d)/.test(bare) && bare.replace(/\D/g, "").length < 7;
+}
+
+/**
+ * The pairs of rows that look like one entry written twice, as positions in
+ * `rows` (the header is 0): the same person, the same thing, and nothing
+ * different but the amount. Only pairs with a row in `touched`.
+ */
+export function lookAlikes(rows: string[][], touched: Iterable<number>): [number, number][] {
+    const who = whoColumn(rows[0] || []);
+    if (who < 0) return [];
+    // An empty "who" is nobody known, and so is "-" or "?".
+    const whose = rows.map(r => /[\p{L}\p{N}]/u.test(r[who] ?? "") ? norm(r[who]) : "");
+    const alike = (a: string[], b: string[]) => {
+        let thing = false;
+        for (let c = 0; c < Math.max(a.length, b.length); c++) {
+            const x = norm(a[c]), y = norm(b[c]);
+            const amounts = (!x || isAmount(x)) && (!y || isAmount(y));
+            if (x !== y && !amounts) return false;
+            if (c !== who && x === y && !amounts) thing = true;
+        }
+        return thing;
+    };
+    const mine = new Set(touched), pairs: [number, number][] = [];
+    for (const i of mine) {
+        if (i < 1 || !whose[i]) continue;
+        for (let j = 1; j < rows.length; j++) {
+            if (j === i || whose[j] !== whose[i] || (j < i && mine.has(j)) || !alike(rows[i], rows[j])) continue;
+            pairs.push(i < j ? [i, j] : [j, i]);
+        }
+    }
+    return pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+}
+
+/** The rows after one update_sheet, and which of them it added or changed. The same order as its requests: cells, deleted rows, added ones. */
+export function afterUpdate(was: string[][], e: { whole?: Cell[][] | null; cells: { at: { row: number; col: number }; value: Cell }[]; drop: number[]; add: Cell[][] }): { rows: string[][]; touched: number[] } {
+    const text = (r: Cell[]) => r.map(String);
+    if (e.whole) return { rows: e.whole.map(text), touched: e.whole.map((_, i) => i).slice(1) };
+    const rows = was.map(cells => ({ cells: [...cells], touched: false }));
+    for (const x of e.cells) {
+        while (rows.length <= x.at.row) rows.push({ cells: [], touched: false });
+        const r = rows[x.at.row];
+        while (r.cells.length <= x.at.col) r.cells.push("");
+        r.cells[x.at.col] = String(x.value); r.touched = true;
+    }
+    const left = rows.filter((_, i) => !e.drop.includes(i + 1));
+    // Google adds after the last row that has something in it.
+    if (e.add.length) while (left.length && left[left.length - 1].cells.every(c => c === "")) left.pop();
+    left.push(...e.add.map(r => ({ cells: text(r), touched: true })));
+    return { rows: left.map(r => r.cells), touched: left.flatMap((r, i) => r.touched ? [i] : []) };
+}
+
+const PAIRS_SHOWN = 5;
+/** What update_sheet adds to its result when the change left look-alikes. `known`: rows past this one have no sure number. Nothing when there are none. */
+export function lookAlikeWords(after: { rows: string[][]; touched: number[] }, known = Infinity): any {
+    const pairs = lookAlikes(after.rows, after.touched);
+    if (!pairs.length) return {};
+    const row = (i: number) => ({ ...(i < known ? { row: i + 1 } : {}), cells: after.rows[i] });
+    return {
+        look_alikes: pairs.slice(0, PAIRS_SHOWN).map(([a, b]) => [row(a), row(b)]),
+        about_look_alikes: "The change is in, but each of these pairs looks like one entry written twice: the same person, the same thing. Settle it now, before you answer. "
+            + "The same thing in two units: one row that keeps both amounts, like \"30 bucăți (2,5 kg)\". The amount was corrected: one row with the later one. Really two things: leave both. The chat doesn't tell: leave both and ask that person in one short line. "
+            + "To make one row of two: read_sheet again, then one update_sheet that sets the amount in one row and deletes the other."
+            + (pairs.length > PAIRS_SHOWN ? ` There are ${pairs.length - PAIRS_SHOWN} more pairs like these in the sheet.` : ""),
+    };
+}
 
 // ── The tools ───────────────────────────────────────────────────────────────
 
@@ -378,10 +472,13 @@ async function update(chatId: string, a: any, state: State, d: Deps): Promise<an
         if (!state.before.has(s.sheet_id)) state.before.set(s.sheet_id, s.rows_at);
         await d.store.set(chatId, s.sheet_id, { ...(rename ? { title: rename } : {}), ...(whole || add.length || cells.length || drop.length ? { rows_at: new Date() } : {}) });
         d.log?.(`[sheets] ${chatId}: changed "${s.title}" (${whole ? "whole" : `+${add.length} rows, ${cells.length} cells, -${drop.length} rows`})`);
-        // After the edits, and on its own: they are in the sheet whatever happens here.
+        // The edits are in by now: a check that fails must not turn this into an error, which says nothing was done.
+        let alike: any = {};
+        try { alike = lookAlikeWords(afterUpdate(c.all, { whole, cells: cells as any, drop, add }), c.more && !whole ? c.all.length - drop.length : Infinity); }
+        catch (e: any) { d.log?.(`[sheets] ${chatId}: looking for look-alikes failed — ${e?.message || e}`); }
         const kept_now = keep === undefined ? {} : await setKeep(chatId, { ...s, title: rename || s.title }, keep, c.partial, state, d)
             .catch(e => { d.log?.(`[sheets] ${chatId}: keep_current failed — ${e?.message || e}`); return { kept_up_to_date: "unknown", about_keeping: "The changes went in, but turning this on or off failed. Try keep_current once more, alone. If it fails again, say so in one line." }; });
-        return { updated: true, ...describe({ ...s, title: rename || s.title }), ...kept_now, tell_the_group: "one short line saying what changed. The link again only if they asked for it or it was last sent a while ago." };
+        return { updated: true, ...describe({ ...s, title: rename || s.title }), ...kept_now, ...alike, tell_the_group: "one short line saying what changed. The link again only if they asked for it or it was last sent a while ago." };
     });
 }
 
@@ -509,7 +606,7 @@ export async function runPrivately(theirs: Theirs, name: string, args: any, stat
     if (keep_current !== undefined && !changes) return { group: group.name, updated: false, ...keeping };
     const { tell_the_group, ...r } = await run(group.chatId, tool, a, state, d);
     // What it says about the tools, by the names they have here.
-    for (const k of ["why", "error"]) if (typeof r[k] === "string") r[k] = r[k].replace(/\b(read|update)_sheet\b/g, "$1_group_sheet");
+    for (const k of ["why", "error", "about_look_alikes"]) if (typeof r[k] === "string") r[k] = r[k].replace(/\b(read|update)_sheet\b/g, "$1_group_sheet");
     return { group: group.name, ...r, ...keeping, ...(r.updated ? { tell_them: "one short line saying what is in the sheet now. The link only if they asked for it." } : {}) };
 }
 

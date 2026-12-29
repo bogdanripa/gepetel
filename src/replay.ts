@@ -53,7 +53,7 @@ const voiceNote = { askNote };
 import { lapsedNotice } from "./mcpHealth.js";
 import outbound from "./voiceOutbound.js";
 import backlog from "./creditsBacklog.js";
-import { keptWords } from "./groupSheets.js";
+import { afterUpdate, cellAt, clean, keptWords } from "./groupSheets.js";
 import usage, { type Items } from "./llmUsage.js";
 import budget from "./agentBudget.js";
 import holidays from "./holidays.js";
@@ -103,7 +103,8 @@ type Case = {
     /** Kind "gossip": what the cron fills in besides the conversation. `links`
      *  are what links.readLinks would have returned for the pages shared. */
     /** Kind "sheet-pass": the sheet as it is, header first; open: people can edit it.
-     *  `expect.sheet` is what it must hold afterwards. */
+     *  `expect.sheet` is what it must hold afterwards. In a group case the sheet is what
+     *  `toolResults.read_sheet` answers, and the update_sheet calls are applied to it. */
     sheet?: { title: string; rows: string[][]; open?: boolean };
     gossip?: { region?: string; language?: string; topics?: string; links?: any[] };
 };
@@ -427,6 +428,16 @@ export function judgeSheet(want: string[][], got: string[][]): string[] {
     return [...why, ...left.map(g => `row that shouldn't be there: ${JSON.stringify(g)}`)];
 }
 
+/** The sheet a group case's read_sheet answers with, after the update_sheet calls he made. */
+export function sheetAfter(c: Pick<Case, "toolResults">, args: Record<string, any>[]): string[][] {
+    const list = (v: any): any[] => Array.isArray(v) ? v : [], rowsOf = (v: any) => list(v).map(r => list(r).map(clean));
+    return args.filter(a => a.tool === "update_sheet").reduce((rows: string[][], a) => afterUpdate(rows, {
+        whole: a.replace_all ? rowsOf([a.replace_all.columns, ...list(a.replace_all.rows)]) : null,
+        cells: list(a.change_cells).flatMap(x => { const at = cellAt(x?.cell); return at ? [{ at, value: clean(x.value) }] : []; }),
+        drop: list(a.delete_rows).map(Number), add: rowsOf(a.add_rows),
+    }).rows, list((c.toolResults?.read_sheet as any)?.rows).map(r => r.cells.map(String)));
+}
+
 /** One run: why it failed ([] when it passed), what it said (cut to `cap`),
  *  and under --verbose each tool call with its arguments. */
 type Run = { why: string[]; said: string; calls?: string[]; error?: boolean };
@@ -454,7 +465,7 @@ async function runCase(client: OpenAI, c: Case, kit: { group: any[]; dm: any[]; 
         const model = forced || (c.kind === "group" ? MODELS.group() : MODELS.dm());
         const standIns = (c.standIns || []).map(s => ({ type: "function", name: s.name, description: s.description, parameters: s.parameters || { type: "object", properties: {}, additionalProperties: true }, strict: false }));
         const r = await reply(client, c, model, [...(c.web ? [{ type: "web_search" }] : []), ...merged(c.kind === "group" ? kit.group : [...kit.dm, ...(c.person?.groups?.length ? kit.dmGroups : [])], standIns)]);
-        return { why: judge(c.expect, r.text, r.calls, r.args), said: `${r.calls.length ? `[${r.calls.join(", ")}] ` : ""}${r.text.replace(/\s+/g, " ").slice(0, cap)}`, calls: r.args.map(a => callLine(a)) };
+        return { why: [...judge(c.expect, r.text, r.calls, r.args), ...(c.expect.sheet ? judgeSheet(c.expect.sheet, sheetAfter(c, r.args)) : [])], said: `${r.calls.length ? `[${r.calls.join(", ")}] ` : ""}${r.text.replace(/\s+/g, " ").slice(0, cap)}`, calls: r.args.map(a => callLine(a)) };
     }
     if (c.kind === "gossip") {
         const g = c.group || {}, x = c.gossip || {}, now = Date.now();

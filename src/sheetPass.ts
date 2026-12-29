@@ -30,7 +30,7 @@ import wall from "./wall.js";
 import m from "./mongo.js";
 import p from "./prompts.js";
 import u from "./util.js";
-import { GroupSheet, SheetError, cellAt, clean, contentsOf, editsOf, startOf, live as sheetsLive, locked, norm, tooPrivate, writeBatch, store as sheetStore,
+import { GroupSheet, SheetError, cellAt, clean, contentsOf, editsOf, startOf, live as sheetsLive, locked, lookAlikes, norm, tooPrivate, writeBatch, store as sheetStore,
     type Cell, type Contents, type Google, type SheetRow } from "./groupSheets.js";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
@@ -152,6 +152,8 @@ export function allowed(answer: Answer, rows: string[][], messages: Line[], open
     }
 
     const there = new Set(rows.map(same)), mine = new Set<string>();
+    // The sheet as it will be: with this answer's cells, and the rows it adds so far.
+    const after = applied(rows, { cells: [...cells.values()], add: [], refused: [] });
     for (const x of answer.add_rows) {
         const no = (why: string) => { refused.push(`row: ${why}`); };
         if (sender(x?.message) === undefined) { no("rests on no message"); continue; }
@@ -166,6 +168,10 @@ export function allowed(answer: Answer, rows: string[][], messages: Line[], open
         // two people with no known name can bring the same thing.
         const key = same(r);
         if (there.has(key) || mine.has(`${x.message} ${key}`)) { no("already in the sheet"); continue; }
+        // The same thing from the same person in another amount: nobody is here to
+        // settle which one holds, and two rows would both be shopped for (GEP-384).
+        after.push(r.map(String));
+        if (lookAlikes(after, [after.length - 1]).length) { after.pop(); no("looks like a row that is there"); continue; }
         mine.add(`${x.message} ${key}`);
         add.push({ cells: r, message: x.message });
     }

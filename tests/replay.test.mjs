@@ -270,7 +270,7 @@ test("a kept sheet's case is judged by the sheet that results, whatever the rows
   const { judgeSheet, passLines, toolResult } = await import("../dist/replay.js");
   const P = await import("../dist/sheetPass.js");
   const mine = cases.filter(c => c.kind === "sheet-pass");
-  assert.equal(mine.length, 4);
+  assert.equal(mine.length, 5);
   for (const c of mine) assert.ok(c.sheet.rows.length > 1 && c.history.length && c.expect.sheet.length > 1, c.name);
   const [c] = mine, lines = passLines(c).messages, row = (cells, message) => ({ cells, message });
   const after = a => P.applied(c.sheet.rows, P.allowed(a, c.sheet.rows, lines, false));
@@ -286,4 +286,17 @@ test("a kept sheet's case is judged by the sheet that results, whatever the rows
   // The setting is confirmed only to a call that asked for it.
   assert.ok(!("kept_up_to_date" in await toolResult({}, "update_sheet", { add_rows: [["x"]] })));
   assert.equal((await toolResult({}, "update_sheet", { keep_current: true })).kept_up_to_date, true);
+});
+
+test("a group's sheet case is judged by what his calls leave in it: one row with both amounts, however he gets there (GEP-384)", async () => {
+  const { judgeSheet, sheetAfter } = await import("../dist/replay.js");
+  const c = cases.find(c => c.kind === "group" && c.from?.startsWith("GEP-384"));
+  const why = (...calls) => judgeSheet(c.expect.sheet, sheetAfter(c, calls.map(a => ({ tool: "update_sheet", ...a }))));
+  const both = "40 bucăți (3 kg)";
+  assert.deepEqual(why({ change_cells: [{ cell: "B4", value: both }] }), []);
+  assert.deepEqual(why({ delete_rows: [4], add_rows: [["mici", both, "Paul"]] }), []);
+  assert.ok(why().length, "nothing changed");
+  assert.ok(why({ change_cells: [{ cell: "B4", value: "40 buc" }] }).length, "the kilos are gone");
+  assert.ok(why({ add_rows: [["mici", "40 buc", "Paul"]] }).length, "a second row");
+  assert.ok(why({ change_cells: [{ cell: "B4", value: both }] }, { add_rows: [["mici", "40 buc", "Paul"]] }).length);
 });
