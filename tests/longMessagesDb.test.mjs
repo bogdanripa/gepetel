@@ -144,6 +144,14 @@ test("someone else quoting it gets it whole, past the last ten; unquoted it is c
   assert.equal(having(t, "PLAN-END"), 0);
 });
 
+test("a reply is archived with the id it quotes, and any other message without one", { skip }, async () => {
+  await answered("@gepetel me too", { id: "in-reply", context: { id: "x" } });
+  await answered("@gepetel hello", { id: "in-plain" });
+  const row = messageId => db.collection("messagearchives").findOne({ chatId: A, messageId });
+  assert.equal((await row("in-reply")).quotedId, "x");
+  assert.ok(!("quotedId" in await row("in-plain")));
+});
+
 test("the mark in his answer is not sent, nor kept", { skip }, async () => {
   answer = "Done up to the sixth. [… 2000 more characters not shown to you]";
   await answered("@gepetel hello");
