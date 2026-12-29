@@ -148,6 +148,19 @@ test("text stays text, and account, card and ID numbers stay out", async () => {
   assert.equal(w.file().rows.length, 2);
 });
 
+test("a number is found whatever spaces and dashes it is written with (GEP-392)", async () => {
+  const w = world(), nb = "\u00a0";
+  await w.run(A, "create_sheet", LIST);
+  const rows = w.file().rows.length;
+  for (const sep of [nb, "\u202f", "\u200b", "  ", ".", " . ", "-", "\u2011", " \u2013 ", "\n", "/"]) for (const parts of ["4111 1111 1111 1111", "RO49 AAAA 1B31 0075 9384 0000", "ro49 aaaa 1b31 0075 9384 0000"]) {
+    assert.match((await w.run(A, "update_sheet", { add_rows: [["x", parts.replaceAll(" ", sep)]] })).error, /Nothing was written/, JSON.stringify([sep, parts]));
+  }
+  // Something in front or behind doesn't hide it.
+  for (const bad of ["27.12.2026\n4111 1111 1111 1111", "2026 4111 1111 1111 1111 12/27", "cont ro49 aaaa 1b31 0075 9384 0000 vine Radu", "de89370400440532013000"]) assert.notEqual(S.tooPrivate([bad]), "", bad);
+  for (const fine of ["nr12 vine toma mare", "km20 1500 2000 persoane", `0722${nb}123${nb}456`, "27\u201312\u20132026 28\u201312\u20132026", `10${nb}000 lei`, "https://x.example/3f2b8c1e-ab12-4f3a-9b1c-1234567890ab"]) assert.equal(S.tooPrivate([fine]), "", fine);
+  assert.equal(w.file().rows.length, rows);
+});
+
 test("the same title is the same sheet, and new ones are capped per day", async () => {
   const w = world();
   await w.run(A, "create_sheet", LIST);
