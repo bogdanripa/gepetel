@@ -53,6 +53,7 @@ const MAP = [
     [/^tests\/(mongo|\w+Db)\.test\.mjs$/, ["db"]],
     [/^package(-lock)?\.json$/, ["server", "db"]],   // mongoose, mongodb-memory-server
     [/^scripts\/with-mongo\.mjs$/, ["db"]],
+    [/^src\/device\/(store|routes)\.ts$/, ["server", "devicejobs", "device", "db"]],   // postedCodeDb
     [/^src\/device\/takeover\.ts$/, ["server", "devicejobs", "db"]],
     [/^src\/device\//, ["server", "devicejobs", "device"]],
     [/^tests\/device-jobs\.e2e\.mjs$/, ["devicejobs"]],

@@ -972,7 +972,7 @@ const MCP_DM_TOOLS: any[] = [
   {
     type: "function",
     name: "remove_mcp_connector",
-    description: "Disconnect an external service from a group. Use list_mcp_connectors first to find its id.",
+    description: "Disconnect an external service from a group, or a service or their computer from this private chat. Use list_mcp_connectors first to find its id.",
     parameters: {
       type: "object",
       properties: { connector_id: { type: "string", description: "From list_mcp_connectors (internal_id_do_not_show). Never show this to the user." } },

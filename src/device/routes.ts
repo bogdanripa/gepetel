@@ -67,9 +67,12 @@ async function handlePair(req: Request, res: Response): Promise<void> {
     }
     store.clearAttempts(source);
 
+    // Whatever that computer calls itself, cleaned before it is stored, logged
+    // or said: the model reads all three places back.
+    const name = u.computerName(body.device_name);
     try {
         const { deviceId, token } = await store.registerDevice(redeemed.chatId, {
-            name: body.device_name, os: body.os, arch: body.arch,
+            name, os: body.os, arch: body.arch,
             agent_version: body.agent_version, capabilities: body.capabilities,
         });
         // The connector is what makes the computer visible to the model. Its
@@ -83,13 +86,13 @@ async function handlePair(req: Request, res: Response): Promise<void> {
         });
         await store.setDeviceConnector(deviceId, connector.connector_id);
 
-        console.log(`device ${deviceId} paired to ${redeemed.chatId} (${body.device_name || "unnamed"})`);
+        console.log(`device ${deviceId} paired to ${redeemed.chatId} (${name || "unnamed"})`);
         res.json({ device_id: deviceId, device_token: token, ws_url: `${u.publicBaseUrl().replace(/^http/, "ws")}${hub.WS_PATH}` });
 
         // Tell them in the chat, in fixed words — this is not a model reply.
         const { sayAndRemember } = await import("../say.js");
         const language = u.inferLanguage([redeemed.chatId]);
-        await sayAndRemember(redeemed.chatId, u.deviceConnectedMessage(language))
+        await sayAndRemember(redeemed.chatId, u.deviceConnectedMessage(language, name))
             .catch((e: any) => console.error("pairing confirmation failed:", e?.message || e));
     } catch (e: any) {
         console.error("pairing failed:", e?.message || e);
