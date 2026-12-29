@@ -270,14 +270,19 @@ test("a kept sheet's case is judged by the sheet that results, whatever the rows
   const { judgeSheet, passLines, toolResult } = await import("../dist/replay.js");
   const P = await import("../dist/sheetPass.js");
   const mine = cases.filter(c => c.kind === "sheet-pass");
-  assert.equal(mine.length, 3);
+  assert.equal(mine.length, 5);
   for (const c of mine) assert.ok(c.sheet.rows.length > 1 && c.history.length && c.expect.sheet.length > 1, c.name);
-  const [c] = mine, lines = passLines(c), row = (cells, message) => ({ cells, message });
+  const [c] = mine, lines = passLines(c).messages, row = (cells, message) => ({ cells, message });
   const after = a => P.applied(c.sheet.rows, P.allowed(a, c.sheet.rows, lines, false));
   const good = { add_rows: [row(["remi", "", "Vlad"], 7), row(["pâini", 4, "Irina"], 1), row(["salată boeuf", "", "Irina"], 1)], set_cells: [{ cell: "B2", value: "8 borcane", message: 5 }] };
   assert.deepEqual(judgeSheet(c.expect.sheet, after(good)), []);
   assert.match(judgeSheet(c.expect.sheet, after({ ...good, set_cells: [] })).join(), /no row like/);
   assert.match(judgeSheet(c.expect.sheet, after({ ...good, add_rows: [...good.add_rows, row(["grătar", "", "Irina"], 6)] })).join(), /shouldn't be there/);
+  // His own lines are context, and only the answer is a message (GEP-385).
+  const asks = mine.find(x => /short answer/.test(x.name)), pass = passLines(asks);
+  assert.deepEqual([pass.messages.map(x => x.from), pass.context.map(x => x.from)], [["Paul", "Irina", "Paul"], ["Gepetel"]]);
+  assert.deepEqual(judgeSheet(asks.expect.sheet, P.applied(asks.sheet.rows, P.allowed({ add_rows: [], set_cells: [{ cell: "C3", value: "Irina", message: 2 }] }, asks.sheet.rows, pass.messages, false))), []);
+  assert.deepEqual(passLines({ history: [["Ana", "da"], ["Gepetel", "bun"]] }).context, [], "after the last message: the next pass's");
   // The setting is confirmed only to a call that asked for it.
   assert.ok(!("kept_up_to_date" in await toolResult({}, "update_sheet", { add_rows: [["x"]] })));
   assert.equal((await toolResult({}, "update_sheet", { keep_current: true })).kept_up_to_date, true);

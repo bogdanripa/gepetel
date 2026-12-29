@@ -1150,7 +1150,7 @@ async function handleIncoming(message: WaIncomingMessage) {
 
     // Archive first, and unconditionally: a reply can quote a message Gepetel
     // never answered, so archiving only what he replied to would miss most of it.
-    try { await m.archiveMessage(chatId, message.id, author, text); } catch (e) { /* non-critical */ }
+    try { await m.archiveMessage(chatId, message.id, author, text, message.quoted?.id); } catch (e) { /* non-critical */ }
 
     // Tell Bogdan when someone is working on the prompt. Deliberately here, before
     // the reply gate: an attempt is worth knowing about whether or not Gepetel was
