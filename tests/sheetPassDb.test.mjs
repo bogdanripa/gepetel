@@ -31,7 +31,8 @@ beforeEach(async () => {
   g = fakeGoogle(); asked = []; now = new Date();
   reply = input => ({ set_cells: [], add_rows: said(input).map(x => ({ cells: [x.text, x.from], message: x.n })) });
 });
-const said = input => input.split("[The messages]\n")[1].split("\n").map(l => JSON.parse(l));
+const shown = input => input.split("[The messages]\n")[1].split("\n").map(l => JSON.parse(l));
+const said = input => shown(input).filter(x => x.n);
 /** Everything real but Google, the model and the clock. */
 const deps = () => ({ ...P.live, now: () => now, signedIn: async () => true, log() {}, error() {},
   google: S.googleWith(g.fetch, async () => "at-1", async () => "bot@example.com"), ask: async i => { asked.push(i); return reply(i); } });
@@ -173,4 +174,70 @@ test("turned on in a chat: the first pass takes what was posted before anyone as
   assert.equal((await run({ keep_current: false })).kept_up_to_date, false);
   await post(posted(A, "Ana", "paine", new Date(+now + HOUR))); now = new Date(+now + 5 * HOUR);
   assert.deepEqual(await P.sweep(deps()), []);
+});
+
+const back = min => new Date(+now - min * 60_000);
+test("what the model sees around the new messages: his posts among them, 10 lines before within a day, no reactions, this chat only", { skip }, async () => {
+  await sheet(A, "SA", { read_at: back(100) });
+  await post(
+    posted(A, "Ana", "prea vechi", back(60 + 25 * 60)), posted(A, "Dan", "a doua zi", back(60 + 23 * 60)),
+    ...Array.from({ length: 9 }, (_, i) => posted(A, i % 2 ? "Dan" : "Gepetel", `inainte ${i}`, back(120 - i))),
+    posted(A, "Gepetel", "[reacted 👍 to Ana message]", back(105)), posted(A, "Dan", '[reacted with 👍 to a message: "x"]', back(104)),
+    posted(B, "Gepetel", "secret", back(103)), posted(B, "Gepetel", "secret", back(50)),
+    posted(A, "Ana", "vin", back(60)), posted(A, "Gepetel", "cine aduce apa?\n\n— via @Ana", back(50)), posted(A, "Gepetel", "[reacted 👍 to Ana message]", back(45)), posted(A, "Dan", "eu", back(40)), posted(A, "Gepetel", "dupa", back(30)));
+  assert.deepEqual(await P.sweep(deps()), ["changed"]);
+  assert.deepEqual(shown(asked[0]).map(x => x.n ? `${x.n} ${x.text}` : x.text), ["a doua zi", ...Array.from({ length: 9 }, (_, i) => `inainte ${i}`), "1 vin", "cine aduce apa?\n\n— via @Ana", "2 eu"]);
+  assert.ok(shown(asked[0]).every(x => !!x.n !== !!x.context));
+  assert.deepEqual(g.files.SA.rows, [["Ce", "Cine"], ["vin", "Ana"], ["eu", "Dan"]]);
+  // No more than 10, the nearest ones; and what was read before is context now.
+  await post(posted(A, "Ana", "gheata", back(-60))); now = new Date(+now + 5 * HOUR);
+  await P.sweep(deps());
+  const next = shown(asked[1]);
+  assert.deepEqual([next.length, next.at(-2).text, next.at(-1).n], [11, "dupa", 1]);
+});
+
+test("the same millisecond: his post stays where it was written", { skip }, async () => {
+  await sheet(A, "SA", { read_at: back(100) });
+  await post(...["q0", "m1", "q1", "m2", "q2"].map(t => posted(A, t[0] === "q" ? "Gepetel" : "Ana", t, back(60))));
+  await P.sweep(deps());
+  assert.deepEqual(shown(asked[0]).map(x => x.text), ["q0", "m1", "q1", "m2"]);
+});
+
+test("a reply carries what it quotes, however old; gone or from another chat, it goes in without", { skip }, async () => {
+  await sheet(A, "SA", { read_at: back(100) });
+  const old = posted(A, "Gepetel", "cine aduce spumantul?", back(9 * 24 * 60)), theirs = posted(A, "Ana", "x".repeat(900), back(8 * 24 * 60)), other = posted(B, "Radu", "secret", back(70));
+  await post(old, theirs, other);
+  for (const [i, q] of [old.messageId, theirs.messageId, other.messageId, "gone", undefined].entries()) await m.archiveMessage(A, `sp-reply-${i}`, "Irina", `raspuns ${i}`, q);
+  now = new Date(+now + HOUR);
+  assert.deepEqual(await P.sweep(deps()), ["changed"]);
+  const got = shown(asked[0]);
+  assert.deepEqual(got.map(x => x.replies_to?.from), ["Gepetel", "Ana", undefined, undefined, undefined]);
+  assert.equal(got[0].replies_to.text, "cine aduce spumantul?");
+  assert.match(got[1].replies_to.text, /^x{500} \[… 400 more characters/);
+  assert.ok(!asked[0].includes("secret"));
+  assert.equal(g.files.SA.rows.length, 6);
+});
+
+test("very long posts, and many of them, stay within the limits", { skip }, async () => {
+  await sheet(A, "SA", { read_at: back(100) });
+  await post(posted(A, "Ana", "vin", back(90)), ...Array.from({ length: 80 }, (_, i) => posted(A, "Gepetel", `${i} ${"y".repeat(3000)}`, back(80 - i / 10))), posted(A, "Dan", "apa", back(60)));
+  await P.sweep(deps());
+  const c = shown(asked[0]).filter(x => x.context);
+  assert.ok(c.every(x => x.text.length <= 501) && c.length === 29 && c.at(-1).text.startsWith("79 "), String(c.length));
+});
+
+test("from inside a pass another group's context can't be read", { skip }, async () => {
+  await post(posted(B, "Gepetel", "secret", back(70)));
+  const line = { id: new mongoose.Types.ObjectId(), at: back(60), from: "x", text: "x" };
+  await assert.rejects(wall.inGroup(A, () => P.store.around(B, line, line)));
+});
+
+test("the quoted id is stored only on a reply, and a live reply's window doesn't change with it", { skip }, async () => {
+  await m.archiveMessage(A, "sp-w1", "Ana", "cine vine?");
+  await m.archiveMessage(A, "sp-w2", "Dan", "eu");
+  const was = await m.getRecentMessages(A, 50, { answering: ["Dan"], currentId: "sp-w2", quotedId: "sp-w1" });
+  assert.ok(!("quotedId" in await db.collection("messagearchives").findOne({ messageId: "sp-w2" })));
+  await m.archiveMessage(A, "sp-w2", "Dan", "eu", "sp-w1");
+  assert.equal((await db.collection("messagearchives").findOne({ messageId: "sp-w2" })).quotedId, "sp-w1");
+  assert.deepEqual(await m.getRecentMessages(A, 50, { answering: ["Dan"], currentId: "sp-w2", quotedId: "sp-w1" }), was);
 });

@@ -318,6 +318,7 @@ const messageArchiveSchema = new mongoose.Schema({
     from: { type: String, default: "" },      // display name, or "Gepetel" for his own
     text: { type: String, default: "" },      // up to util.ARCHIVE_TEXT_MAX
     dropped: { type: Number },                // characters beyond that; absent on rows from before GEP-308
+    quotedId: { type: String },               // the message it replies to; absent when it is no reply, and on rows from before GEP-385
     createdAt: { type: Date, default: Date.now, expires: 60 * 60 * 24 * 30 },
 });
 
@@ -2203,12 +2204,12 @@ toolFunctions.delete_expense = async ({ chat_id, expense_id }: any) => {
 // Record what a message said, under its WhatsApp id. Called for EVERY incoming
 // message, awake or not — a reply can quote something Gepetel never answered, so
 // archiving only what he replied to would miss most of it.
-async function archiveMessage(chatId: string, messageId: string, from: string, text: string) {
+async function archiveMessage(chatId: string, messageId: string, from: string, text: string, quotedId = "") {
     if (!messageId || !text) return;
     try {
         await MessageArchive.updateOne(
             { messageId },
-            { $set: { chatId, from: from || "", ...u.archivedText(text) } },
+            { $set: { chatId, from: from || "", ...u.archivedText(text), ...(quotedId ? { quotedId } : {}) } },
             { upsert: true }
         );
     } catch (e) {
