@@ -180,3 +180,21 @@ test("every other reader of the archive gets no more of a long message than befo
   assert.equal(due.lastLine.length, 4000);
   assert.ok(due.since.every(l => l.length <= 310));
 });
+
+test("a 1:1: an empty answer sends no text and archives nothing, and the turn ends as usual (GEP-397)", { skip }, async () => {
+  const sent = posts.length, logged = output.length;
+  answer = "";
+  const r = await fetch(`${base}/wa`, {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Bearer t", "x-webhook-secret": "t" },
+    body: JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field: "messages", value: {
+      contacts: [{ wa_id: ANA, profile: { name: "Ana" } }],
+      messages: [{ id: `in-${++seq}`, from: ANA, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "thanks" } }],
+    } }] }] }),
+  });
+  assert.equal(r.status, 200);
+  assert.equal((await until("the turn to be over", () => db.collection("interactions").findOne({ chatId: DM, action: "replied" }))).reply, "");
+  await new Promise(done => setTimeout(done, 200));
+  assert.equal(posts.length, sent);
+  assert.equal(await db.collection("messagearchives").countDocuments({ chatId: DM, from: "Gepetel" }), 0);
+  assert.doesNotMatch(output.slice(logged), /send.*fail|failed to send/i);
+});

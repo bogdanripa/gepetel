@@ -1441,6 +1441,30 @@ export function cutMark(hidden?: number): string {
 export function dropCutMarks(text: string): string {
     return String(text || "").replace(/[ \t]*\[(?:…|\.{3})\s*(?:\d[\d.,\s]*)?more characters? not shown to you\]/gi, "");
 }
+/** What the picture tools tell the model once a picture went out, and the note the
+ *  archive keeps of it (say.showAndRemember). dropPictureWords is built from these. */
+export const PICTURE_SENT = {
+    generate_image: { result: "Image generated and sent to the chat.", note: "generated image" },
+    edit_image: { result: "Edited image sent to the chat.", note: "edited image" },
+};
+const eitherPicture = (word: (x: { result: string; note: string }) => string) => Object.values(PICTURE_SENT).map(word).join("|");
+const PICTURE_NOTE = new RegExp(`^[ \\t]*\\[(?:${eitherPicture(x => x.note)})\\][.:]?[ \\t]*`, "i");
+const PICTURE_RESULT = new RegExp(`^\\s*[\\[(]?\\s*(?:${eitherPicture(x => x.result.replace(/ to the chat\.$/, ""))})(?: to the chat)?\\s*\\.?\\s*[\\])]?\\s*\\.?\\s*$`, "i");
+/** An answer without the lines that only repeat those words (GEP-397): once he
+ *  wrote "[Image generated and sent.]" under the picture. Only for a turn in
+ *  which a picture went out; without one, such a line is a false claim, and
+ *  removing it would hide that. Nothing of the kind: the text exactly as it was. */
+export function dropPictureWords(text: string): string {
+    let dropped = false;
+    // "[[next]]" ends a message the way a line break ends a line (getToKnow.ts).
+    const messages = String(text || "").split(/\s*\[\[next\]\]\s*/i).map(message => message.split("\n").flatMap(line => {
+        const own = line.replace(PICTURE_NOTE, "");
+        if (own === line && !PICTURE_RESULT.test(line)) return [line];
+        dropped = true;
+        return !own.trim() || PICTURE_RESULT.test(own) ? [] : [own];
+    }).join("\n").replace(/\n{3,}/g, "\n\n").trim());
+    return dropped ? messages.filter(Boolean).join("\n[[next]]\n") : text;
+}
 /** The first `max` characters, never half of an emoji. */
 function firstChars(text: string, max: number): string {
     if (text.length <= max) return text;
@@ -3065,7 +3089,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     CONTINUATION_WINDOW_MS, replyGateDecision, answersHisQuestion, reactionOnly, looksReadOnlyTool, ASKED_ONLY_MS, askedOnlyUntil, isAskedOnly,
     BOT_PHONE_DIGITS, BOT_PHONE_DISPLAY, rosterHasBot, groupMembership, removesBot, stripBot, phoneDigits, isParticipant, firstName, shouldGreetGroup, REJOIN_SILENCE_MS,
     CREATOR_NAME, isOutOfCredits, outOfCreditsMessage, OUT_OF_CREDITS_NOTE, dmLimitMessage, dmUnlimited, memoryArgsBrief,
-    splitBill, nextOccurrence, htmlToText, parseSince, timeAgo, ARCHIVE_TEXT_MAX, WINDOW_LONG_CHARS, cutMark, dropCutMarks, archivedText, shownText, windowTexts, formatQuotedContext, formatReaction,
+    splitBill, nextOccurrence, htmlToText, parseSince, timeAgo, ARCHIVE_TEXT_MAX, WINDOW_LONG_CHARS, cutMark, dropCutMarks, PICTURE_SENT, dropPictureWords, archivedText, shownText, windowTexts, formatQuotedContext, formatReaction,
     splitEvenly, computeBalances, settleUp, formatAmount, currencyForRegion, convertBook,
     localParts, isTaskDue, isTaskMissed, CATCHUP_HOURS, normalizeDaysOfWeek, normalizeDaysOfMonth, describeSchedule, postsOnDate, editSkipDates, MAX_SKIP_DATES, weeksBetween, WORKDAYS,
     TASK_KINDS, MAX_POLL_OPTIONS, validateTaskPayload, attributeToScheduler, endsWithCredit, isRelayedPost, stripCredit, groupAnswer, postKey, DUPLICATE_POST_WINDOW_MS, isValidLocalDate, tagMembers, scrubHandles, scrubTagged, untaggedHandles, refreshedRoster,

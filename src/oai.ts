@@ -2018,6 +2018,8 @@ async function generateReply(
   // particular to a 1:1 is what each call does.
   /** What this reply ends waiting for (goals.ts): a login, a job. */
   let waits = "";
+  // A picture went out: its tool's own words don't follow it (util.dropPictureWords).
+  let pictureSent = false;
   // Every step this turn takes, for the look back once it's sent (playbooks.ts).
   const tracer = new ways.Tracer();
   // A service opened in this reply can have a login that just lapsed: the same one refresh as on the first call.
@@ -2342,6 +2344,7 @@ async function generateReply(
         });
       } else if (name === "generate_image" || name === "edit_image") {
         result = await makePicture(userId, name, args, true);
+        pictureSent = pictureSent || typeof result === "string";
       } else if (name === "public_holidays") {
         result = await holidays.publicHolidays(args);
       } else if (name === "list_group_members") {
@@ -2461,15 +2464,16 @@ async function generateReply(
       }
       return result;
   }
+  const own = pictureSent ? u.dropPictureWords(done.answer) : done.answer;
   // Looked back at once it's sent, never waited for: the history ends with
   // their message, so what came before it is everything but the last line.
-  void ways.afterTurn(r => client.responses.create(r), userId, message, withoutCurrent(history, message), tracer, done.answer);
-  void works.afterTurn(r => client.responses.create(r), userId, message, withoutCurrent(history, message), tracer, done.answer, had);
+  void ways.afterTurn(r => client.responses.create(r), userId, message, withoutCurrent(history, message), tracer, own);
+  void works.afterTurn(r => client.responses.create(r), userId, message, withoutCurrent(history, message), tracer, own, had);
   // Several reminders set in one go: what was set is read back from what the
   // tool returned, not from his account of it (util.reminderReceipt). Not on
   // a call, where there is nothing to read.
   const receipt = onCall ? "" : u.reminderReceipt(setNow, timezone, u.conversationLanguage([message, ...[...history].reverse().filter(h => h.from && h.from !== "Gepetel").map(h => h.text)].slice(0, 6), userId), skippedNow);
-  const answer = receipt && !/^\W*$/.test(done.answer) ? `${done.answer.trim()}\n\n${receipt}` : done.answer;
+  const answer = receipt && !/^\W*$/.test(done.answer) ? [own.trim(), receipt].filter(Boolean).join("\n\n") : own;
   return { answer, responseId: done.responseId, waits, leftover: done.leftover || [] };
 }
 
@@ -3380,6 +3384,8 @@ async function groupReplyBehindWall(
   // at all here. The loop is shared with the 1:1 reply (toolLoop.ts).
   // Every step, for learning how this group does things (playbooks.ts).
   const groupTracer = new ways.Tracer();
+  // A picture went out: its tool's own words don't follow it (util.dropPictureWords).
+  let pictureSent = false;
   // What this request has already posted again (resend_group_file).
   const resent = groupFiles.newState(turn?.quotedIds);
   // And what it has already read (read_group_file).
@@ -3554,6 +3560,7 @@ async function groupReplyBehindWall(
         result = await wa.readUrl(args.url);
       } else if (name === "generate_image" || name === "edit_image") {
         result = await makePicture(chatId, name, args);
+        pictureSent = pictureSent || typeof result === "string";
       } else {
         if (!m.toolFunctions[name as keyof typeof m.toolFunctions]) {
           throw new Error(`Function not implemented: ${name}`);
@@ -3579,9 +3586,10 @@ async function groupReplyBehindWall(
     },
   });
   if (leftGroup) return { answer: "", responseId: done.responseId, consumedMessages, leftGroup: true };
+  const answer = pictureSent ? u.dropPictureWords(done.answer) || "no answer" : done.answer;
   // How this group does things, looked back at once it's sent (playbooks.ts).
-  void ways.afterTurn(r => client.responses.create(r), chatId, message, withoutCurrent(history, message, true), groupTracer, done.answer);
-  return { answer: done.answer, responseId: done.responseId, consumedMessages };
+  void ways.afterTurn(r => client.responses.create(r), chatId, message, withoutCurrent(history, message, true), groupTracer, answer);
+  return { answer, responseId: done.responseId, consumedMessages };
 }
 
 // The opener of a warm-up: a cold 1:1 hello to someone Gepetel only knows from
@@ -3862,11 +3870,11 @@ async function makePicture(chatId: string, name: "generate_image" | "edit_image"
     const prompt = String(args.prompt || "");
     const b64 = editing ? await editImage(src, prompt) : await generateImage(prompt);
     if (!b64) return { error: `The picture could not be ${editing ? "changed" : "made"}, so nothing was sent. Say so in one line.` };
-    if (!await say.showAndRemember(chatId, b64, args.caption || "", editing ? "edited image" : "generated image"))
+    if (!await say.showAndRemember(chatId, b64, args.caption || "", u.PICTURE_SENT[name].note))
         return { error: "WhatsApp did not accept the picture, so they did NOT get it. Say so in one line." };
     if (keep) await m.setLastImage(chatId, `data:image/png;base64,${b64}`)
         .catch((e: any) => console.error("the picture he made was not kept as the last one:", e?.message || e));
-    return editing ? "Edited image sent to the chat." : "Image generated and sent to the chat.";
+    return u.PICTURE_SENT[name].result;
 }
 
 // What someone is actually called, from the name their phone saved.
