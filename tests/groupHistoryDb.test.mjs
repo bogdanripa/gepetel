@@ -96,7 +96,8 @@ test("history in two parts: kept under its dates, read once, then the hello know
   const hello = asked.find(b => JSON.stringify(b.input).includes("Greet the group now") && JSON.stringify(b.input).includes("Petrecerea de Revelion"));
   assert.ok(hello, "the hello was given what the history is about");
   assert.match(hello.instructions, /caught up on the messages/);
-  const window = await m.getRecentMessages(B, 50);
+  // The hello is archived just after it is sent.
+  const window = await until("the archived hello", async () => { const w = await m.getRecentMessages(B, 50); return w.some(x => x.from === "Gepetel") && w; });
   assert.deepEqual(window.map(w => [w.from, w.text]), [["Ana", "eu aduc vin"], ["Ana", "12 sticle"], ["Gepetel", "Salut, sunt Gepetel."]]);
   assert.ok(Date.now() - window[0].at.getTime() > 7_000_000);
   const kept = await memory.forGroup(B);
