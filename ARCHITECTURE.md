@@ -483,7 +483,9 @@ goes in as text or numbers, never a formula, and bank, card and ID numbers are r
 owner reviews one made with `… run`; `… release` hands it over.
 
 **A sheet can be kept up to date from the chat** (`src/sheetPass.ts`, GEP-375), when its
-`keep` field is on. Nothing can turn it on yet: that is GEP-380. Every 5 minutes a sweep
+`keep` field is on: a member asks, and he calls `update_sheet` with `keep_current` (at most 3
+sheets in a group). Reading starts at his last change to the sheet from before that turn, at
+most 7 days back, because in that same turn he also updates the sheet himself. Every 5 minutes a sweep
 looks at the kept sheets; each gets a pass at most every 4 hours, and only when a person
 posted since the last one. A pass gives the sheet and the new messages (at most 200) to
 `MODEL_SHEET` (default `gpt-6-luna`), which has no tools and answers with rows to add and

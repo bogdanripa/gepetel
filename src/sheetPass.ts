@@ -27,7 +27,7 @@ import wall from "./wall.js";
 import m from "./mongo.js";
 import p from "./prompts.js";
 import u from "./util.js";
-import { GroupSheet, SheetError, cellAt, clean, contentsOf, editsOf, live as sheetsLive, locked, norm, tooPrivate, writeBatch, store as sheetStore,
+import { GroupSheet, SheetError, cellAt, clean, contentsOf, editsOf, startOf, live as sheetsLive, locked, norm, tooPrivate, writeBatch, store as sheetStore,
     type Cell, type Contents, type Google, type SheetRow } from "./groupSheets.js";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
@@ -35,7 +35,7 @@ export const EVERY_MS = 4 * HOUR, TICK_MS = 5 * 60_000;
 /** A message this new may still be in a live turn's hands, or be followed by an earlier one still being written. */
 export const SETTLED_MS = 2 * 60_000;
 export const MAX_MESSAGES = 200, MAX_CHARS = 60_000, MESSAGE_CHARS = 2000;
-export const TRIES = 3, FIRST_BACK_MS = 7 * DAY, IDLE_MS = 30 * DAY;
+export const TRIES = 3, IDLE_MS = 30 * DAY;
 /** All passes together, in 24 hours; and more than the dearest single pass. */
 export const CEILING_USD = 0.50, PASS_USD = 0.02;
 const MAX_OUTPUT = 8000;
@@ -154,6 +154,13 @@ export function allowed(answer: Answer, rows: string[][], messages: Line[], open
     return { cells: [...cells.values()], add, refused };
 }
 
+/** The rows as they are once the edits are in. What replays judge. */
+export function applied(rows: string[][], e: Edits): string[][] {
+    const out = rows.map(r => [...r]);
+    for (const x of e.cells) { while (out[x.at.row].length <= x.at.col) out[x.at.row].push(""); out[x.at.row][x.at.col] = String(x.value); }
+    return [...out, ...e.add.map(x => x.cells.map(String))];
+}
+
 // ── The records ─────────────────────────────────────────────────────────────
 
 const Archive = () => mongoose.models.MessageArchive;
@@ -187,12 +194,16 @@ export const store = {
 
 let openai: OpenAI | null = null;
 const client = () => (openai ||= meter(new OpenAI({ apiKey: process.env.OPENAI_API_KEY })));
+/** The request of a pass. Replays send this same one. */
+export const requestOf = (input: string): any => ({
+    model: MODELS.sheet(), instructions: p.loadPrompt("sheet-pass"), input: [{ role: "user", content: input }],
+    text: { format: { type: "json_schema", name: "sheet_pass", strict: true, schema: SCHEMA } }, max_output_tokens: MAX_OUTPUT, store: false,
+});
 async function ask(input: string): Promise<Answer> {
-    return answerOf(await client().responses.create({
-        model: MODELS.sheet(), instructions: p.loadPrompt("sheet-pass"), input: [{ role: "user", content: input }],
-        text: { format: { type: "json_schema", name: "sheet_pass", strict: true, schema: SCHEMA } }, max_output_tokens: MAX_OUTPUT, store: false,
+    return answerOf(await client().responses.create(requestOf(input), {
     // One retry: with at most two asks, never over the 4 calls a pass may make.
-    }, { maxRetries: 1, timeout: 120_000 }));
+        maxRetries: 1, timeout: 120_000,
+    }));
 }
 
 export type Deps = {
@@ -212,10 +223,6 @@ export const live: Deps = {
 const isOpen = (r: Kept) => r.access === "edit" || !!r.was_open;
 const DONE = { tries: 1, tries_to_at: 1, tries_to_id: 1 };
 
-/** Where reading starts for a sheet with no mark yet: his last change to it, or its making; at most 7 days back. */
-export function startOf(r: { rows_at?: Date; created_at?: Date }, now: Date): Date {
-    return new Date(Math.max(+(r.rows_at || r.created_at || 0), +now - FIRST_BACK_MS));
-}
 /** The messages for one pass: whole messages, from the oldest, while they fit. The rest waits. */
 export function batchOf(lines: Line[]): Line[] {
     let chars = 0, n = 0;
