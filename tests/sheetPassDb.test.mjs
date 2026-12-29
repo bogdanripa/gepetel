@@ -75,6 +75,19 @@ test("two processes at once, and one started again: never two passes over the sa
   assert.deepEqual(await P.sweep(deps()), [], "the 4 hours are in the record, not in the process");
 });
 
+test("two processes at once on a later pass: only one takes it, though the mark is where it was", { skip }, async () => {
+  await sheet(A, "SA"); await post(posted(A, "Ana", "vin"));
+  assert.deepEqual(await P.sweep(deps()), ["changed"]);
+  now = new Date(+now + 5 * HOUR); await post(posted(A, "Dan", "pâine"));
+  assert.ok((await rec("SA")).read_at);
+  // Both have read the record before either claims it.
+  let here = 0, go; const both = new Promise(r => { go = r; });
+  const d = () => ({ ...deps(), store: { ...P.store, claim: async (...x) => { if (++here === 2) go(); await both; return P.store.claim(...x); } } });
+  const out = (await Promise.all([P.sweep(d()), P.sweep(d())])).flat();
+  assert.deepEqual([out.sort(), here, asked.length], [["changed", "taken"], 2, 2]);
+  assert.deepEqual(g.files.SA.rows.slice(1), [["vin", "Ana"], ["pâine", "Dan"]]);
+});
+
 test("killed after the claim: read again 4 hours later, with the try counted", { skip }, async () => {
   await sheet(A, "SA"); await post(posted(A, "Ana", "vin"));
   const [r] = await P.store.kept(), [line] = await P.store.after(A, new Date(0), null, now);

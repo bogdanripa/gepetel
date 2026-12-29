@@ -185,13 +185,27 @@ function rowsOf(v: unknown, what: string): Cell[][] {
     if (v.some(r => r.length > MAX_COLS)) throw new SheetError(400, `at most ${MAX_COLS} columns`);
     return v.map(r => r.map(clean));
 }
+/** The text with every kind of space (no-break, narrow, zero-width) a plain one and every dash a "-", to look for
+ *  numbers in: text copied from a page looks the same and isn't (GEP-392). Line breaks stay. Never longer or
+ *  shorter, so a place found in it is that place in the original. */
+export const plain = (v: unknown) => String(v).replace(/[^\S\n]|\p{Cf}/gu, x => " ".repeat(x.length)).replace(/[\p{Pd}\u2212]/gu, x => "-".padEnd(x.length));
 /** A card number's check digit: dates and part numbers don't pass it by looks alone. */
 const luhn = (s: string) => [...s.replace(/\D/g, "")].reverse().reduce((sum, c, i) => sum + (i % 2 ? (Number(c) * 2 > 9 ? Number(c) * 2 - 9 : Number(c) * 2) : Number(c)), 0) % 10 === 0;
+// Both look at every place a number could start: a year or another number in front must not hide it.
+const CARD = /(?<![\d+])(?=(\d{4}(?:[ ./-]{0,3}\d{4}){2}[ ./-]{0,3}\d{1,7})(?!\d))/g;
+const IBAN = /\b(?=([A-Z]{2}\d{2}(?:[ ./-]{0,3}[A-Z0-9]){11,30}))/gi;
+/** Is there an IBAN in it, in any case and spacing? By its check digits: in small letters "nr12 vine toma mare" has the same shape. */
+const hasIban = (t: string) => [...t.matchAll(IBAN)].some(x => [...x[1].matchAll(/[A-Z0-9]\b/gi)].some(end => {
+    const s = x[1].slice(0, end.index + 1).replace(/[^A-Z0-9]/gi, "");
+    // The last character taken may be in the middle of a word.
+    if (s.length < 15 || /[A-Z0-9]/i.test(t[x.index + end.index + 1] || "")) return false;
+    return [...s.slice(4), ...s.slice(0, 4)].reduce((r, c) => { const n = parseInt(c, 36); return (r * (n > 9 ? 100 : 10) + n) % 97; }, 0) === 1;
+}));
 /** The internet can open this. An account, card or ID number is refused, whoever asks. */
 export function tooPrivate(cells: Cell[]): string {
     for (const c of cells) {
-        const t = String(c);
-        if (/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b/.test(t) || /(?<![\d+])\d{13}(?!\d)/.test(t) || (t.match(/(?<![\d+])\d{4}(?:[ -]?\d{4}){2}[ -]?\d{1,7}(?!\d)/g) || []).some(luhn)) return "it has a bank account, card or ID number in it, and anyone with the link can open the sheet. Nothing was written. Leave that out and say so in one line";
+        const t = plain(c).replace(/\n/g, " ");
+        if (/\b[A-Z]{2}\d{2}(?:[ ./-]{0,3}[A-Z0-9]{4}){3,7}(?:[ ./-]{0,3}[A-Z0-9]{1,3})?\b/.test(t) || hasIban(t) || /(?<![\d+])\d{13}(?!\d)/.test(t) || [...t.matchAll(CARD)].some(x => luhn(x[1]))) return "it has a bank account, card or ID number in it, and anyone with the link can open the sheet. Nothing was written. Leave that out and say so in one line";
     }
     return "";
 }

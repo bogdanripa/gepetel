@@ -27,7 +27,7 @@ import wall from "./wall.js";
 import m from "./mongo.js";
 import p from "./prompts.js";
 import u from "./util.js";
-import { GroupSheet, SheetError, cellAt, clean, contentsOf, editsOf, startOf, live as sheetsLive, locked, lookAlikes, norm, tooPrivate, writeBatch, store as sheetStore,
+import { GroupSheet, SheetError, cellAt, clean, contentsOf, editsOf, startOf, live as sheetsLive, locked, lookAlikes, norm, plain, tooPrivate, writeBatch, store as sheetStore,
     type Cell, type Contents, type Google, type SheetRow } from "./groupSheets.js";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
@@ -82,12 +82,25 @@ export function answerOf(res: any): Answer {
 // ── What may be written ─────────────────────────────────────────────────────
 
 const HANDLE = /@?\bMember-[0-9a-z]{3}(?![\p{L}\p{N}_-])/giu;
-const PHONE = /(?<!\d)\+?(?:\((?=\d{1,5}\)))?\d(?:[ .()/-]{0,2}\d){8,14}(?!\d)/g;
-const DATE = /(?<![\d./-])(?:(?:0?[1-9]|[12]\d|3[01])[./-](?:0?[1-9]|1[0-2])[./-](?:20\d\d(?!\d)|\d\d(?![./-]?\d))|20\d\d-\d\d-\d\d(?!\d))/;
+// One that starts like a phone number may have " - " between its parts; elsewhere that is a range.
+const PHONE = /(?<!\d)(?:(?:\+\d|0)(?:[ .()/-]{0,3}\d){8,14}|\+?(?:\((?=\d{1,5}\)))?\d(?:[ .()/-]{0,2}\d){8,14})(?!\d)/g;
+const DATE = /(?<![\d./-])(?:(?:0?[1-9]|[12]\d|3[01])[./-](?:0?[1-9]|1[0-2])[./-](?:20\d\d(?!\d)|\d\d(?![./-]?\d))|20\d\d-\d\d-\d\d(?!\d))/g;
+/** `v` without what `re` finds in `look`, a copy of the same length. */
+function cut(v: string, look: string, re: RegExp): string {
+    let out = "", at = 0;
+    for (const x of look.matchAll(re)) { out += v.slice(at, x.index); at = x.index + x[0].length; }
+    return out + v.slice(at);
+}
+/** Where phone numbers are looked for: a date is none, nor a part of one. */
+const undated = (v: string) => plain(v).replace(DATE, x => "_".repeat(x.length));
 /** The cell without a phone number or a Member-xxx handle: anyone with the link can read it. */
 export function unnamed(v: Cell): Cell {
-    const was = String(v), now = was.replace(HANDLE, "").replace(PHONE, x => DATE.test(x) ? x : "");
-    return now === was ? v : now.replace(/\(\s*\)/g, "").replace(/\s+/g, " ").replace(/^[\s,;:-]+|[\s,;:-]+$/g, "");
+    const was = String(v);
+    let now = cut(was, plain(was), HANDLE);
+    now = cut(now, undated(now), PHONE);
+    // Only then across line breaks: two numbers on two lines are two, not one and a rest.
+    now = cut(now, undated(now).replace(/\n/g, " "), PHONE);
+    return now === was ? v : now.replace(/\(\s*\)/g, "").replace(/\s+/g, " ").replace(/^[\s,;:\p{Pd}\p{Cf}]+|[\s,;:\p{Pd}\p{Cf}]+$/gu, "");
 }
 const wordsOf = (v: unknown) => norm(v).split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 1 && /\p{L}/u.test(w));
 /** Is one of the sender's names a whole word in one of these cells? */

@@ -58,6 +58,27 @@ test("a phone number or a handle never goes in; dates, times and amounts do", ()
     ["0722-12-11-10", ""], ["31.12.2026 20:00", "31.12.2026 20:00"], ["20:00 31.12.2026", "20:00 31.12.2026"], ["27.12.26 18:30", "27.12.26 18:30"], ["27-12-2026 28-12-2026", "27-12-2026 28-12-2026"], ["2026-12-31 20", "2026-12-31 20"], ["3x500 ml", "3x500 ml"], ["10:00-12:00", "10:00-12:00"], [3, 3], ["- 2 kg", "- 2 kg"]]) assert.equal(P.unnamed(v), want, String(v));
 });
 
+test("nor one copied with no-break spaces, other dashes or line breaks (GEP-392)", async () => {
+  const nb = "\u00a0";
+  for (const sep of [nb, "\u202f", "\u200b", "\u2011", "\u2013", " \u2013 ", " - ", "\n", nb + nb]) for (const parts of ["0722 123 456", "+40 722 123 456"]) {
+    const v = parts.replaceAll(" ", sep), said1 = said(["Radu", "x"]);
+    assert.equal(P.unnamed(v), "", JSON.stringify(v));
+    const r = P.allowed(answer([add(["bere", v, "Radu"])], [set("B4", v)]), ROWS, said1, false);
+    assert.deepEqual([r.add.map(x => x.cells), r.cells], [[["bere", "", "Radu"]], []], JSON.stringify(v));
+  }
+  for (const [v, want] of [["\u202a+40 722 123 456\u202c", ""], ["Member\u2011k3x", ""], [`Ana \u2013 0722${nb}123${nb}456`, "Ana"], ["0722 123 456\n0733 123 456", ""], ["27.12.2026\n0722 123 456", "27.12.2026"], ["1.1.27 0722 123 456", "1.1.27"],
+    // What isn't one stays exactly as it was written.
+    [`3\u20134${nb}kg`, `3\u20134${nb}kg`], ["27\u201312\u20132026 28\u201312\u20132026", "27\u201312\u20132026 28\u201312\u20132026"], ["10000 - 20000", "10000 - 20000"], [`3\u20134${nb}kg, 0722 123 456`, "3\u20134 kg"]]) assert.equal(P.unnamed(v), want, JSON.stringify(v));
+  for (const v of ["4111 1111 1111 1111", "RO49 AAAA 1B31 0075 9384 0000", "ro49 aaaa 1b31 0075 9384 0000"]) for (const sep of [nb, "  ", ".", "-", "\u2013"]) {
+    const x = v.replaceAll(" ", sep), r = P.allowed(answer([add(["bani", x])], [set("B4", x)]), ROWS, said(["Radu", "x"]), false);
+    assert.deepEqual([r.add, r.cells, r.refused.length], [[], [], 2], JSON.stringify(x));
+  }
+  // Through a whole pass: nothing of them reaches the sheet.
+  const w = world({ reply: () => answer([add(["bere", `0722${nb}123${nb}456`, "Radu"]), add(["bani", `4111${nb}1111${nb}1111${nb}1111`, "Radu"]), add(["cont", `RO49${nb}AAAA${nb}1B31${nb}0075${nb}9384${nb}0000`, "Radu"])]) });
+  assert.deepEqual(await w.sweep(), ["changed"]);
+  assert.deepEqual(w.rows().slice(4), [["bere", "", "Radu"]]);
+});
+
 test("an account, card or ID number keeps its row out, and only its row", () => {
   const r = P.allowed(answer([add(["bani", "RO49 AAAA 1B31 0075 9384 0000", "Radu"]), add(["bere", "", "Radu"])], [set("B4", "1900101123457")]), ROWS, said(["Radu", "x"]), false);
   assert.deepEqual([r.add.length, r.cells.length, r.refused.length], [1, 0, 2]);
@@ -93,6 +114,9 @@ test("nothing outside the entries: not the header, a new column, a new row, or a
   const rows = [...ROWS, [], ["apă", "", "Ana"]];
   const r = P.allowed(answer([], ["A1", "D1", "D2", "A9", "A5", "AA1", "", null].map(c => set(c, "Ana"))), rows, said(["Ana", "x"]), false);
   assert.deepEqual([r.cells, r.refused.length], [[], 8]);
+  // Nor a column's missing name: that cell is empty, and still not an entry's.
+  const unnamedColumn = P.allowed(answer([], [set("B1", "Cât")]), [["Ce", "", "Cine"], ["vin", "2", "Ana"]], said(["Ana", "x"]), false);
+  assert.deepEqual([unnamedColumn.cells, unnamedColumn.refused], [[], ["cell: not a cell of an entry"]]);
   assert.deepEqual(Object.keys(P.SCHEMA.properties), ["add_rows", "set_cells"], "the model has no way to ask for anything else");
 });
 
