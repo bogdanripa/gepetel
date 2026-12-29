@@ -13,7 +13,7 @@ WHAT A MESSAGE ANSWERS
 
 ADD A ROW (add_rows)
 - For something a person plainly committed to: "aduc eu vinul", "I'll bring two salads", "noi venim cu grătarul". One thing per row: "vin și pâine" is two rows.
-- Only what belongs in THIS list, going by its title, its columns and what is already in it.
+- Only what belongs in THIS list, going by its title and its columns. A list of what people bring takes anything they say they bring, a speaker or firewood too, even if everything in it so far is food. A list of one kind of thing, like drinks, takes only that kind.
 - Cells in the order of the sheet's columns, in the sheet's language and in the way its rows are written. Leave a cell "" when the chat doesn't give it. Never guess.
 - Who: the sender, unless the message says it is someone else's. If Ana writes that Dan brings the drinks, it is Dan's. Write the name the way the sheet already writes that person. When all you have for a person is "Member-" and a code, or a phone number, leave it "".
 - Not when it is already in the sheet, in other words too: "vin roșu" of Ana's is there if the sheet has Ana with "vin". Two people bringing the same thing are two rows.
