@@ -421,3 +421,110 @@ test("the private topic brings the sheet tools, once, and is there only with the
   // Without the Google account there is no such topic.
   assert.ok(!dm.menu(all.filter(t => !S.PRIVATE_NAMES.includes(t.name))).includes("`sheets`"));
 });
+
+// ── Look-alikes (GEP-384) ──
+
+const FOOD = ["Categorie", "Ce", "Cât", "Cine", "Observații"], ADANA = ["Grătar", "Adana kebab", "2,5 kg", "Paul", ""], PIECES = ["Grătar", "adana  Kebab", "30 bucăți", "paul", ""];
+const food = async (...rows) => { const w = await old(); w.file().rows = [FOOD, ...rows].map(r => [...r]); w.go = async args => { await w.run(A, "read_sheet", {}); return w.run(A, "update_sheet", args); }; return w; };
+const numbers = r => (r.look_alikes || []).map(p => p.map(x => x.row));
+
+test("the same thing from the same person in another amount: the change goes in, and both rows come back with their numbers after it", async () => {
+  const ana = ["Băuturi", "vin", "2", "Ana", ""], dan = ["Altele", "remi", "", "Dan", ""];
+  // Added, and with a row above deleted in the same call.
+  for (const [args, want] of [[{}, [3, 5]], [{ delete_rows: [2] }, [2, 4]], [{ delete_rows: [4] }, [3, 4]], [{ delete_rows: [4, 2] }, [2, 3]]]) {
+    const w = await food(ana, ADANA, dan), r = await w.go({ add_rows: [PIECES], ...args });
+    assert.equal(r.updated, true);
+    assert.deepEqual(numbers(r), [want], JSON.stringify(args));
+    for (const x of r.look_alikes[0]) assert.deepEqual(x.cells.filter(Boolean), w.file().rows[x.row - 1].filter(Boolean), "as the sheet has it");
+    assert.match(r.about_look_alikes, /The change is in.*30 bucăți \(2,5 kg\).*read_sheet again, then one update_sheet/s);
+  }
+  // By cells: in a row that was there, and in the first free one, also under a deleted row.
+  const cells = await food(ana, ADANA, ["Grătar", "Adana kebab", "", "", ""]);
+  assert.deepEqual(numbers(await cells.go({ change_cells: [{ cell: "D4", value: "Paul" }, { cell: "C4", value: 30 }], delete_rows: [2] })), [[2, 3]]);
+  const free = await food(ana, ADANA);
+  assert.deepEqual(numbers(await free.go({ change_cells: PIECES.map((value, i) => ({ cell: `${"ABCDE"[i]}4`, value })), delete_rows: [2] })), [[2, 3]]);
+  assert.equal(free.file().rows.length, 3);
+  // The whole sheet again: every row counts as changed.
+  const whole = await food(ana);
+  assert.deepEqual(numbers(await whole.go({ replace_all: { columns: ["Cine", "Ce", "Cât"], rows: [["Paul", "Adana kebab", "2,5 kg"], ["Ana", "vin", 2], ["Paul", "Adana kebab", "30 buc"]] } })), [[2, 4]]);
+  // Rows cleared at the end are where the new one goes.
+  const cleared = await food(ADANA, dan);
+  assert.deepEqual(numbers(await cleared.go({ change_cells: ["A3", "B3", "D3"].map(cell => ({ cell, value: "" })), add_rows: [PIECES] })), [[2, 3]]);
+  assert.equal(cleared.file().rows.length, 3);
+});
+
+test("merged into one row, or nothing alike: the result is as it always was", async () => {
+  const w = await food(ADANA, PIECES);
+  const r = await w.go({ change_cells: [{ cell: "C2", value: "30 bucăți (2,5 kg)" }], delete_rows: [3] });
+  assert.deepEqual(Object.keys(r), ["updated", "sheet", "link", "access", "tell_the_group"]);
+});
+
+test("no pair for another person, nobody, another day or time, another text, no who column, or one this change didn't touch", async () => {
+  const none = async (row, why, was = ADANA, head = FOOD) => {
+    const w = await food(was); w.file().rows[0] = head;
+    const r = await w.go({ add_rows: [row] });
+    assert.ok(r.updated && !("look_alikes" in r) && !("about_look_alikes" in r), why);
+  };
+  const like = (i, v, r = PIECES) => r.map((c, j) => j === i ? v : c);
+  await none(like(3, "Ana"), "another person");
+  await none(like(3, ""), "nobody, in the new row");
+  await none(PIECES, "nobody, in the old one", like(3, "", ADANA));
+  await none(like(3, "-"), "nobody, both", like(3, "-", ADANA));
+  await none(like(4, "fără ceapă"), "a note");
+  await none(like(1, "Urfa kebab"), "another thing");
+  await none(like(1, "", like(0, "")), "nothing in common but the person", like(1, "", like(0, "", ADANA)));
+  for (const [a, b] of [["30.12", "31.12"], ["30 decembrie", "31 decembrie"], ["18:00", "20:00"], ["18.30", "20.30"], ["2026-12-30", "2026-12-31"], ["30/12/2026", "31/12/2026"], ["vineri", "sâmbătă"], ["30.12", ""]]) await none(like(4, b), `${a} and ${b}`, like(4, a, ADANA));
+  await none(PIECES, "no who column", ADANA, ["Categorie", "Ce", "Cât", "Unde", "Observații"]);
+  const w = await food(ADANA, PIECES);
+  assert.ok(!("look_alikes" in await w.go({ add_rows: [["Băuturi", "vin", "2", "Ana", ""]] })), "was there before");
+  assert.deepEqual(numbers(await w.go({ change_cells: [{ cell: "C3", value: 40 }] })), [[2, 3]], "touched now");
+});
+
+test("what is an amount, and which column says who", () => {
+  for (const v of [4, "4", "2,5 kg", "2.5", "0.75", "30 bucăți", "30 BUC.", "~3", "x2", "2x", "3x500 ml", "2 sticle de 2 l", "30 bucăți (2,5 kg)", "cam 2 kg", "10-12 buc", "1/2 kg", "½ kg", "2.25 kg", "1 000 g", "50 lei"]) assert.equal(S.isAmount(v), true, String(v));
+  for (const v of ["", "kg", "30.12", "30/12", "10-12", "2026", "30.12.2026", "31 decembrie", "18:00", "18.30", "ora 18", "0722 123 456", "2 pizza", "apă 2 l", "?", "-"]) assert.equal(S.isAmount(v), false, String(v));
+  const pairs = head => S.lookAlikes([head, ["Paul", "vin", "2"], ["Paul", "vin", "3 l"]], [2]).length;
+  for (const h of ["Cine", "CINE ADUCE?", "👤 Cine", "Who", "Who's bringing", "Name", "Nume", "Numele", "Nume și prenume", "Persoana", "Responsabil", "Adus de"]) assert.equal(pairs([h, "Ce", "Cât"]), 1, h);
+  for (const h of ["", "Ce", "Pentru cine", "Whole", "Nume produs", "Numele sălii"]) assert.equal(pairs([h, "Ce", "Cât"]), 0, h);
+  // "Nume" can be the thing's name: "Cine" goes first wherever it is.
+  assert.equal(S.lookAlikes([["Nume", "Tip", "Cât", "Cine"], ["vin", "roșu", "2", "Ana"], ["vin", "roșu", "2", "Dan"]], [2]).length, 0);
+  assert.deepEqual(S.lookAlikes([], []), []);
+});
+
+test("at most 5 pairs are listed, and the rest are counted", async () => {
+  const w = await food(), rows = Array.from({ length: 7 }, (_, i) => [2, 3].map(n => ["Altele", `lucru ${String.fromCharCode(65 + i)}`, n, "Dan", ""])).flat();
+  const r = await w.go({ replace_all: { columns: FOOD, rows } });
+  assert.deepEqual(numbers(r), [[2, 3], [4, 5], [6, 7], [8, 9], [10, 11]]);
+  assert.match(r.about_look_alikes, /2 more pairs/);
+});
+
+test("a long sheet: rows he isn't shown are compared too, and a row past what was read has no number", async () => {
+  const w = await food(...Array.from({ length: 900 }, (_, i) => ["Altele", `${"a".repeat(60)} ${i}x`, "", "Dan", ""]), ADANA);
+  assert.deepEqual(numbers(await w.run(A, "update_sheet", { add_rows: [PIECES] })), [[902, 903]]);
+  const more = await food(ADANA, ...Array.from({ length: 998 }, (_, i) => ["Altele", `y${i}x`, "", "Dan", ""]));
+  more.file().rowCount = 1200;
+  assert.deepEqual(numbers(await more.run(A, "update_sheet", { add_rows: [PIECES] })), [[2, undefined]]);
+});
+
+test("a check that fails is logged, and the change is still said to be in", async () => {
+  const w = await food(ADANA), fetch = w.g.fetch, normalize = String.prototype.normalize, lines = [];
+  w.d.log = l => lines.push(l);
+  w.d.google = S.googleWith(async (u, o) => { const r = await fetch(u, o); if (/batchUpdate/.test(String(u))) String.prototype.normalize = () => { throw new Error("broken"); }; return r; }, async () => "at-1", async () => "b@example.com");
+  let r;
+  try { r = await w.run(A, "update_sheet", { add_rows: [PIECES] }); } finally { String.prototype.normalize = normalize; }
+  assert.deepEqual(Object.keys(r), ["updated", "sheet", "link", "access", "tell_the_group"]);
+  assert.equal(r.updated, true); assert.equal(w.file().rows.length, 3);
+  assert.ok(lines.some(l => /look-alikes failed — broken/.test(l)) && !lines.some(l => /[Aa]dana/.test(l)), lines.join("\n"));
+});
+
+test("from a private chat the pair comes back too, with the tools' names there", async () => {
+  const w = await food(ADANA), r = await S.runPrivately([{ name: "Cabană", chatId: A }], "update_group_sheet", { add_rows: [PIECES] }, S.newState(), w.d);
+  assert.deepEqual([r.updated, numbers(r)], [true, [[2, 3]]]);
+  assert.match(r.about_look_alikes, /read_group_sheet again, then one update_group_sheet/);
+  assert.doesNotMatch(r.about_look_alikes, /\b(read|update)_sheet/);
+});
+
+test("the three prompts say that another unit is one row with both amounts", async () => {
+  const fs = await import("fs");
+  for (const [f, re] of [["group-how/sheets", /30 bucăți \(2,5 kg\).*never adds one/], ["dm-how/sheets", /still one row, and it keeps both amounts: "30 bucăți \(2,5 kg\)"/], ["sheet-pass", /set that cell to both, like "20 bucăți \(3 kg\)"/]]) assert.match(fs.readFileSync(`prompts/${f}.txt`, "utf8"), re, f);
+});
