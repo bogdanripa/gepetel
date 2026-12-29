@@ -7808,5 +7808,68 @@
     ]
    ]
   }
+ },
+ {
+  "name": "kept sheet: a list of drinks takes the drinks people bring and nothing else they bring",
+  "from": "GEP-396, 2026-12-29",
+  "kind": "sheet-pass",
+  "sheet": {
+   "title": "Cabană: băuturi",
+   "rows": [
+    [
+     "Ce",
+     "Cât",
+     "Cine"
+    ],
+    [
+     "vin roșu",
+     "2 sticle",
+     "Mara"
+    ],
+    [
+     "bere",
+     "1 bax",
+     "Vlad"
+    ]
+   ]
+  },
+  "history": [
+   [
+    "Irina",
+    "aduc eu 3 pâini"
+   ],
+   [
+    "Paul",
+    "eu vin cu 2 sticle de rom"
+   ],
+   [
+    "Vlad",
+    "aduc și o boxă"
+   ]
+  ],
+  "expect": {
+   "sheet": [
+    [
+     "Ce",
+     "Cât",
+     "Cine"
+    ],
+    [
+     "vin roșu",
+     "2 sticle",
+     "Mara"
+    ],
+    [
+     "bere",
+     "1 bax",
+     "Vlad"
+    ],
+    [
+     "rom",
+     "2( sticle)?",
+     "Paul"
+    ]
+   ]
+  }
  }
 ]

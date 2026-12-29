@@ -270,7 +270,7 @@ test("a kept sheet's case is judged by the sheet that results, whatever the rows
   const { judgeSheet, passLines, toolResult } = await import("../dist/replay.js");
   const P = await import("../dist/sheetPass.js");
   const mine = cases.filter(c => c.kind === "sheet-pass");
-  assert.equal(mine.length, 5);
+  assert.equal(mine.length, 6);
   for (const c of mine) assert.ok(c.sheet.rows.length > 1 && c.history.length && c.expect.sheet.length > 1, c.name);
   const [c] = mine, lines = passLines(c).messages, row = (cells, message) => ({ cells, message });
   const after = a => P.applied(c.sheet.rows, P.allowed(a, c.sheet.rows, lines, false));
