@@ -181,7 +181,7 @@ test("every other reader of the archive gets no more of a long message than befo
   assert.ok(due.since.every(l => l.length <= 310));
 });
 
-test("a 1:1: an empty answer sends no text and archives nothing, and the turn ends as usual (GEP-397)", { skip }, async () => {
+test("a 1:1: an empty answer sends no text and archives nothing, logs one error, and the turn ends as usual (GEP-397, GEP-400)", { skip }, async () => {
   const sent = posts.length, logged = output.length;
   answer = "";
   const r = await fetch(`${base}/wa`, {
@@ -197,4 +197,7 @@ test("a 1:1: an empty answer sends no text and archives nothing, and the turn en
   assert.equal(posts.length, sent);
   assert.equal(await db.collection("messagearchives").countDocuments({ chatId: DM, from: "Gepetel" }), 0);
   assert.doesNotMatch(output.slice(logged), /send.*fail|failed to send/i);
+  const errors = output.slice(logged).split("\n").filter(l => l.includes("Empty answer"));
+  assert.equal(errors.length, 1);
+  assert.ok(errors[0].includes(DM) && !errors[0].includes("thanks"), "the chat, never what was said");
 });

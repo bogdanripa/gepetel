@@ -14,6 +14,7 @@
 // and pointing both at Gepetel at once is harmless.
 import axios from "axios";
 import u from "./util.js";
+import turns from "./turn.js";
 import whapi from "./whapi.js";
 import wagateway from "./wagateway.js";
 import type { WaEvents, WaProvider } from "./watypes.js";
@@ -82,20 +83,28 @@ export function supportsQuotes(): boolean {
 // (`m.fireDueReminders(wa.sendWhatsAppMessage)`), and the provider must be
 // resolved at call time, not at import time.
 
+// A send that went through is counted for its chat (turn.ts sentCount).
+async function counted<T>(to: String, send: Promise<T>): Promise<T> {
+    const r = await send;
+    if (r) turns.sent(String(to));
+    return r;
+}
+
 const getGroupInfo = (groupId: string) => provider().getGroupInfo(groupId);
 // `quotedId` is passed on only when given, so a provider sees exactly the call it
 // always saw from every other path (GEP-284).
 const sendWhatsAppMessage = (to: String, message: String, mentions: string[] = [], quotedId?: string) =>
-    quotedId ? provider().sendWhatsAppMessage(to, message, mentions, quotedId) : provider().sendWhatsAppMessage(to, message, mentions);
+    counted(to, quotedId ? provider().sendWhatsAppMessage(to, message, mentions, quotedId) : provider().sendWhatsAppMessage(to, message, mentions));
 const reactToMessage = (messageId: string, emoji: string, to?: string) => provider().reactToMessage(messageId, emoji, to);
 const sendWhatsAppPoll = (to: string, question: string, options: string[], allowMultiple: boolean = false) =>
-    provider().sendWhatsAppPoll(to, question, options, allowMultiple);
+    counted(to, provider().sendWhatsAppPoll(to, question, options, allowMultiple));
 // `messageId` lets wa-gateway show "typing…" (it types in reply to a message);
 // whapi ignores it and types into the chat.
 const sendTypingIndicator = (to: String, messageId?: string) => provider().sendTypingIndicator(to, messageId);
-const sendWhatsAppImage = (to: String, image: string, caption: string = "") => provider().sendWhatsAppImage(to, image, caption);
+const sendWhatsAppImage = (to: String, image: string, caption: string = "") =>
+    counted(to, provider().sendWhatsAppImage(to, image, caption));
 const sendWhatsAppDocument = async (to: String, base64: string, filename: string, mimetype?: string, caption?: string) =>
-    (await provider().sendWhatsAppDocument?.(to, base64, filename, mimetype, caption)) ?? false;
+    counted(to, provider().sendWhatsAppDocument?.(to, base64, filename, mimetype, caption) ?? Promise.resolve(false));
 const markAsRead = (messageId: string) => provider().markAsRead(messageId);
 const fetchDocument = async (mediaId: string) => provider().fetchDocument?.(mediaId) ?? null;
 // Leaving a group: wa-gateway can, whapi can't (GEP-198). The tool is offered

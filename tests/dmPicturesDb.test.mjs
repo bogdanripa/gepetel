@@ -3,6 +3,7 @@
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { getTestServer } from "@google-cloud/functions-framework/testing";
 import { testDbUrl } from "./helpers/testDb.mjs";
 import { nextCall, offered } from "./helpers/howDoI.mjs";
 const TEST_DB = testDbUrl(); // throws on a URL that is not a throwaway
@@ -11,6 +12,7 @@ const DM = "40711364364@s.whatsapp.net", G = "120363364000000001@g.us";
 const b64 = s => Buffer.from(s).toString("base64"), uri = s => `data:image/png;base64,${b64(s)}`;
 let m, oai, whapi, mongoose, db, api, send, seq = 0;
 let script, outputs, tools, paid, sent, imageFails, refused, says;
+let server, base, texts, sendText;
 
 before(async () => {
   if (skip) return;
@@ -40,6 +42,8 @@ before(async () => {
   process.env.OPENAI_API_KEY = "stub";
   process.env.OPENAI_BASE_URL = `http://127.0.0.1:${api.address().port}`;
   delete process.env.TELEGRAM_BOT_TOKEN;
+  process.env.K_SERVICE = "test";   // the app does not listen or start its minute tick
+  delete process.env.WA_GATEWAY_TOKEN;
   delete process.env.WA_PROVIDER;   // whapi, whose send is stubbed below
   mongoose = (await import("mongoose")).default;
   m = (await import("../dist/mongo.js")).default;
@@ -47,15 +51,24 @@ before(async () => {
   whapi = (await import("../dist/whapi.js")).default;
   send = whapi.sendWhatsAppImage;
   whapi.sendWhatsAppImage = async (to, image, caption) => { sent.push({ to, image, caption }); return refused ? null : `img-${sent.length}`; };
+  sendText = whapi.sendWhatsAppMessage;
+  whapi.sendWhatsAppMessage = async (to, text) => { texts.push({ to, text }); return true; };
+  Object.assign(whapi, { sendTypingIndicator: async () => {}, markAsRead: async () => {} });
+  await import("../dist/app.js");
+  server = getTestServer("app");
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  base = `http://127.0.0.1:${server.address().port}`;
   for (let i = 0; i < 100 && mongoose.connection.readyState !== 1; i++) await new Promise(r => setTimeout(r, 100));
   db = mongoose.connection.db;
 });
-const clean = async () => { for (const c of ["groups", "messagearchives"]) await db.collection(c).deleteMany({ chatId: { $in: [DM, G] } }); };
-beforeEach(async () => { if (skip) return; script = []; outputs = []; tools = []; paid = []; sent = []; imageFails = refused = false; says = "ok"; await clean(); });
+const clean = async () => { for (const c of ["groups", "messagearchives", "interactions", "messages", "dmquotas"]) await db.collection(c).deleteMany({ chatId: { $in: [DM, G] } }); };
+beforeEach(async () => { if (skip) return; script = []; outputs = []; tools = []; paid = []; sent = []; texts = []; imageFails = refused = false; says = "ok"; await clean(); });
 after(async () => {
   if (skip) return;
   await clean();
   whapi.sendWhatsAppImage = send;
+  whapi.sendWhatsAppMessage = sendText;
+  server.close(); server.closeAllConnections();
   api.close(); api.closeAllConnections();
   await mongoose.disconnect();
   setTimeout(() => process.exit(process.exitCode || 0), 200).unref();
@@ -148,4 +161,41 @@ test("no picture went out (none asked for, or it failed): the answer is not chan
   assert.equal((await askGroup(["generate_image", { prompt: "x" }])).answer, STRAY);
   imageFails = false; refused = true;
   assert.equal((await ask("please", ["generate_image", { prompt: "x" }])).answer, STRAY);
+});
+
+/** A private message through the webhook and the whole reply: the "Empty answer" errors it logged. */
+async function arrives(body, ...calls) {
+  script = calls;
+  const errors = [], real = console.error;
+  console.error = (...a) => { errors.push(a.join(" ")); real(...a); };
+  try {
+    const r = await fetch(`${base}/wa`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field: "messages", value: {
+        contacts: [{ wa_id: DM.split("@")[0], profile: { name: "Ana" } }],
+        messages: [{ id: `pic-in-${++seq}`, from: DM.split("@")[0], timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body } }],
+      } }] }] }),
+    });
+    assert.equal(r.status, 200);
+    let over;
+    for (let i = 0; i < 200 && !over; i++) { over = await db.collection("interactions").findOne({ chatId: DM, action: "replied" }); await new Promise(r => setTimeout(r, 50)); }
+    assert.equal(over?.reply, "", "the turn ended, with nothing to say");
+  } finally { console.error = real; }
+  assert.deepEqual(texts, [], "no text went out");
+  return errors.filter(e => e.includes("Empty answer"));
+}
+
+// GEP-400: an empty answer is a problem only when nothing went out in the turn.
+test("an empty answer after a picture that went out logs no error; after one that failed or was refused, one", { skip }, async () => {
+  says = "";
+  const draw = ["generate_image", { prompt: "a chessboard" }];
+  assert.deepEqual(await arrives("Make me a picture of a chessboard", draw), []);
+  assert.equal(sent.length, 1);
+  for (const how of ["fails", "refused"]) {
+    await clean();
+    imageFails = how === "fails"; refused = how === "refused";
+    const errors = await arrives("Make me a picture of a chessboard", draw);
+    assert.equal(errors.length, 1, how);
+    assert.ok(errors[0].includes(DM) && !errors[0].includes("chessboard"));
+  }
 });

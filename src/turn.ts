@@ -104,6 +104,14 @@ export async function waitWhileTyping(turn: Turn | null | undefined, pollMs = 40
     return turn.pending.length > 0;
 }
 
+// Everything that went out to a chat, whoever sent it: counted in wa.ts, where
+// every send passes. Compared before and after a turn, it says whether the
+// person got anything from it (GEP-400).
+const wentOut = new Map<string, number>();
+/** Something just went out to this chat. */
+export function sent(chatId: string): void { wentOut.set(chatId, sentCount(chatId) + 1); }
+export function sentCount(chatId: string): number { return wentOut.get(chatId) || 0; }
+
 /** Did they write since then? */
 export function heardSince(chatId: string, since: number): boolean { return (lastHeard.get(chatId) || 0) > since; }
 
@@ -240,4 +248,4 @@ export async function admit(chatId: string, max = ADMIT_MAX_MS): Promise<() => v
 /** The message being let in for this chat has started its turn. */
 export function admitted(chatId: string): void { letIn.get(chatId)?.(); }
 
-export default { admit, admitted, ADMIT_MAX_MS, beginTurn, offerToTurn, pullPending, closeTurn, hasLiveTurn, withTurn, heard, heardSince, delivered, settled, typing, typingState, waitWhileTyping };
+export default { admit, admitted, ADMIT_MAX_MS, beginTurn, offerToTurn, pullPending, closeTurn, hasLiveTurn, withTurn, heard, heardSince, sent, sentCount, delivered, settled, typing, typingState, waitWhileTyping };

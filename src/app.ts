@@ -546,6 +546,10 @@ async function processIncoming(chatId: string, text: string, author: string, gro
     // that arrives joins this reply rather than starting another.
     const turn = turns.beginTurn(chatId);
     if (quotedId) turn.quotedIds.push(quotedId);
+    // What had gone out to this chat before the turn, and whether "On it…" did
+    // during it: that line promises an answer, it isn't one.
+    const sentBefore = turns.sentCount(chatId);
+    let acked = 0;
     // Requests this chat made of him while the balance was empty (GEP-272) or
     // its daily limit was reached (GEP-374):
     // this reply takes them and answers them too, so no separate catch-up
@@ -572,7 +576,7 @@ async function processIncoming(chatId: string, text: string, author: string, gro
                 return;
             }
             const ro = u.replyLanguage({ text: u.ownWords(text), chatId }) === "Romanian";
-            void sayAndRemember(chatId, ro ? "Mă ocup…" : "On it…").catch(() => {});
+            void sayAndRemember(chatId, ro ? "Mă ocup…" : "On it…").then(ok => { if (ok) acked++; }).catch(() => {});
         };
         ackTimer = setTimeout(() => ack(true), 15_000);
         typingTimer = setInterval(() => { void wa.sendTypingIndicator(chatId, messageId).catch(() => {}); }, 20_000);
@@ -680,7 +684,9 @@ async function processIncoming(chatId: string, text: string, author: string, gro
             const hisLast = [...history].reverse().find(h => h.from === "Gepetel" && !/^\[(reacted|poll|generated image|edited image|file posted again)\b/.test(h.text))?.text || "";
             reply.answer = u.dropRepeatedEmoji(reply.answer, hisLast);
             // Nothing left to say, as after a picture (GEP-397): nothing is sent.
+            // When nothing else went out this turn, they are left without a reply.
             if (reply.answer.trim()) await sayAndRemember(chatId, reply.answer);
+            else if (!isGroupMessage && turns.sentCount(chatId) - acked <= sentBefore) console.error(`Empty answer in ${chatId} and nothing else sent this turn: they got no reply.`);
         }
         if (isGroupMessage) {
             await m.markGroupReplied(chatId, reply.answer);
