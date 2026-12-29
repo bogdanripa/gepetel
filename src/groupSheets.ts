@@ -213,6 +213,14 @@ function whoColumn(header: string[]): number {
     const sure = heads.findIndex(h => /^(cine|who)\b|^(adus|luat|adaugat|propus|cerut) de\b|^(brought|added|taken|requested) by\b|^(persoan[ae]|person|people|participant\w*|responsabil\w*|responsible|assigned to|assignee)\b/.test(h));
     return sure >= 0 ? sure : heads.findIndex(h => /^((pre)?nume(le)?|(first |full )?names?)( (si|and|persoan|participant|complet)\b.*)?$/.test(h));
 }
+/** Does the header name a day or a time ("Când", "Data sosirii", "La ce oră", "Start time")? A "30" or a "1/1" under it is not an amount.
+ *  Not "Ziua 1" or "Lei pe zi", which hold amounts. */
+function isWhen(header: unknown): boolean {
+    const h = norm(header).replace(/^[^\p{L}]+/u, "");
+    if (/^(data|ziua|zi|ora|day|date|time|hour)[\s.:#-]*\d/.test(h)) return false;
+    return /^((de|din|pana|pe) )?cand\b|^((la|in|pe|din|de la|pana la) )?ce (data|zi|ora)\b|^(data|ziua|zi|ora|when|date|day|time|hour)\b/.test(h)
+        || /\bdate$|\b(what|which|arrival|departure|start|end|due|delivery|pick-?up|meeting) (day|time|hour)\b/.test(h);
+}
 const UNITS = new Set(("kg kgs kil kile kilogram kilograme kilograms g gr gram grame grams mg l litru litri liter liters litre litres ml cl dl m metru metri cm mm oz lb lbs "
     + "buc bucata bucati pc pcs piece pieces pachet pachete pack packs packet packets sticla sticle bottle bottles doza doze can cans cutie cutii box boxes borcan borcane jar jars "
     + "punga pungi bag bags bax baxuri lada lazi crate crates tava tavi tray trays caserola caserole portie portii portion portions serving servings felie felii slice slices "
@@ -220,7 +228,7 @@ const UNITS = new Set(("kg kgs kil kile kilogram kilograme kilograms g gr gram g
     + "pers persoana persoane person persons people lei ron eur euro usd").split(" "));
 const AROUND = new Set("x de a of si and sau or plus cam circa cca ca aprox aproximativ approx about around vreo minim min maxim max".split(" "));
 /** Is the cell only an amount: numbers, with or without units ("4", "2,5 kg", "~3", "x2", "30 bucăți (2,5 kg)")?
- *  A bare "30.12" or "18.30" may be a date or a time, so it isn't one. */
+ *  A bare "30.12" or "18.30" may be a date or a time, so it isn't one. "1/1" and "30" can't be told by the cell: see isWhen. */
 export function isAmount(v: unknown): boolean {
     const t = norm(v);
     if (!/\d/.test(t) || /[^\p{L}\p{N}\s.,()+~≈<>×*⁄/€$–-]/u.test(t)) return false;
@@ -234,20 +242,22 @@ export function isAmount(v: unknown): boolean {
 /**
  * The pairs of rows that look like one entry written twice, as positions in
  * `rows` (the header is 0): the same person, the same thing, and nothing
- * different but the amount. Only pairs with a row in `touched`.
+ * different but the amount. Under a header that names a day or a time nothing is
+ * an amount. Only pairs with a row in `touched`.
  */
 export function lookAlikes(rows: string[][], touched: Iterable<number>): [number, number][] {
     const who = whoColumn(rows[0] || []);
     if (who < 0) return [];
+    const when = rows[0].map(isWhen);
     // An empty "who" is nobody known, and so is "-" or "?".
     const whose = rows.map(r => /[\p{L}\p{N}]/u.test(r[who] ?? "") ? norm(r[who]) : "");
     const alike = (a: string[], b: string[]) => {
         let thing = false;
         for (let c = 0; c < Math.max(a.length, b.length); c++) {
             const x = norm(a[c]), y = norm(b[c]);
-            const amounts = (!x || isAmount(x)) && (!y || isAmount(y));
+            const amounts = !when[c] && (!x || isAmount(x)) && (!y || isAmount(y));
             if (x !== y && !amounts) return false;
-            if (c !== who && x === y && !amounts) thing = true;
+            if (c !== who && x && x === y && !amounts) thing = true;
         }
         return thing;
     };

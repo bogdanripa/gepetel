@@ -491,6 +491,24 @@ test("what is an amount, and which column says who", () => {
   assert.deepEqual(S.lookAlikes([], []), []);
 });
 
+test("under a header that names a day or a time, nothing is an amount (GEP-393)", async () => {
+  const pairs = (head, a, b, what = "cozonac") => S.lookAlikes([["Ce", "Cât", head, "Cine"], [what, "2", a, "Paul"], [what, "3", b, "Paul"]], [2]).length;
+  for (const [head, a, b] of [["Când", "1/1", "2/1"], ["Când", "1.1", "2.1"], ["Când", "1-1", "2-1"], ["Data", "9/1", "10/1"], ["Ora", "18", "20"], ["Ziua", "30", "31"],
+    ["Data", "01/01", "02/01"], ["Data", "30.12", "31.12"], ["Ora", "18:00", "20:00"], ["Ziua", "30", ""]]) {
+    assert.equal(pairs(head, a, b), 0, `${head}: ${a} and ${b}`);
+    assert.equal(pairs(head, a, a), 1, `${head}: ${a} twice`);
+  }
+  for (const h of ["CÂND?", "📅 Data", "Data sosirii", "Data și ora", "Zi", "Oră", "La ce oră", "În ce zi", "De când", "When", "Date", "Day", "Time", "What time", "Start time", "Due date"]) assert.equal(pairs(h, "1/1", "2/1"), 0, h);
+  // These hold amounts, whatever else they name.
+  for (const h of ["Cât", "Cantitate", "Ziua 1", "Day 2", "Lei pe zi", "Pe zi", "Price per day", "Câte zile", "Zile", "Ore", "Days", "Candy", "Oraș"]) for (const [a, b] of [["1/2", "2.5"], ["30", "31"]]) assert.equal(pairs(h, a, b), 1, h);
+  // An empty day on both sides is nothing in common.
+  assert.equal(pairs("Când", "", "", ""), 0);
+  // Through the tool.
+  const w = await food(); w.file().rows = [["Ce", "Cât", "Când", "Cine"], ["cozonac", "2", "1/1", "Paul"]];
+  const r = await w.go({ add_rows: [["cozonac", "2", "2/1", "Paul"]] });
+  assert.ok(r.updated && !("look_alikes" in r)); assert.equal(w.file().rows.length, 3);
+});
+
 test("at most 5 pairs are listed, and the rest are counted", async () => {
   const w = await food(), rows = Array.from({ length: 7 }, (_, i) => [2, 3].map(n => ["Altele", `lucru ${String.fromCharCode(65 + i)}`, n, "Dan", ""])).flat();
   const r = await w.go({ replace_all: { columns: FOOD, rows } });
