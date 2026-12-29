@@ -5,6 +5,9 @@
 //   - a sheet belongs to the one group it was made in. The chat comes from the
 //     turn, every lookup filters on it, and the model names a sheet by its
 //     title: a Google id or link of another group's sheet finds nothing;
+//   - from a private chat a member reads and changes the sheets of the groups
+//     they are in, and no others (runPrivately). Making one, who can open it,
+//     and whether he keeps it up to date stay with the group;
 //   - a sheet is view-only for anyone with the link unless it was opened for
 //     editing on purpose. It is never listed or searchable (allowFileDiscovery);
 //   - what people typed into an open sheet is not overwritten blind: a change
@@ -464,4 +467,65 @@ export const TOOLS: any[] = [
     }, ["access"]),
 ];
 
-export default { run, block, newState, TOOLS, NAMES, store };
+// ── From a member's private chat ─────────────────────────────────────────────
+// "Add what I'm bringing to the Excel", written to him in private, got a pairing
+// code for the person's Mac and then "I have no access to the file" (2026-12-28).
+
+/** The groups this person is in, as the database has them at this turn. */
+export type Theirs = { name: string; chatId: string }[];
+
+/** A group's sheets, for its line in the private chat's group list. "" when there are none to show. */
+export const lineOf = (sheets: SheetRow[]): string => !sheets.length ? "" : ` | its Google Sheets ("Excel"), which YOU keep: ${sheets.slice(0, LISTED).map(s => `"${s.title}"${s.access === "nobody" ? " (closed, no link to give)" : ` ${linkOf(s)}`}`).join("; ")}`;
+
+/** Those lines by group id. A group on hold has none. */
+export async function linesFor(theirs: Theirs, s: Store = store): Promise<Map<string, string>> {
+    const all = await Promise.all(theirs.map(async g => [g.chatId, lineOf(await s.list(g.chatId))] as const));
+    const out = new Map<string, string>();
+    for (const [id, line] of all) if (line && !(await s.held(id))) out.set(id, line);
+    return out;
+}
+
+const PRIVATE: Record<string, string> = { read_group_sheet: "read_sheet", update_group_sheet: "update_sheet" };
+export const PRIVATE_NAMES = Object.keys(PRIVATE);
+
+/** Turning keep_current on or off is the group's, where everyone sees it happen. */
+const KEEP_IN_GROUP = "Whether you keep a sheet up to date is turned on or off only in the group, so nothing about that was changed. Say in one line that anyone can ask you for it there.";
+
+/** One of the private chat's tools. `theirs` comes from the turn, never from the model. */
+export async function runPrivately(theirs: Theirs, name: string, args: any, state: State, d: Deps = live): Promise<any> {
+    const { keep_current, ...a } = args || {}, tool = PRIVATE[name];
+    if (!tool) return { error: `unknown tool: ${name}` };
+    const asked = String(a.group_chat_id ?? "").trim();
+    let group = theirs.find(g => g.chatId === asked);
+    if (asked && !group) return { error: "They are not in that group, or it doesn't exist: nothing was opened. Use an id from the group list." };
+    if (!group) {
+        const having = [...(await linesFor(theirs, d.store)).keys()];
+        if (having.length !== 1) return { error: having.length ? `Several of their groups have a sheet: ${theirs.filter(g => having.includes(g.chatId)).map(g => `"${g.name}"`).join(", ")}. Take the one the chat is about, or ask which.` : "None of their groups has a sheet. One is made in the group itself, when someone asks you there." };
+        group = theirs.find(g => g.chatId === having[0])!;
+    }
+    if (await d.store.held(group.chatId)) return { error: "That group's sheet is still being put together, so nothing was changed. Say so in one line." };
+    const keeping = keep_current === undefined ? {} : { about_keeping: KEEP_IN_GROUP };
+    const changes = a.replace_all || a.new_title || [a.add_rows, a.change_cells, a.delete_rows].some(x => x?.length);
+    if (keep_current !== undefined && !changes) return { group: group.name, updated: false, ...keeping };
+    const { tell_the_group, ...r } = await run(group.chatId, tool, a, state, d);
+    // What it says about the tools, by the names they have here.
+    for (const k of ["why", "error"]) if (typeof r[k] === "string") r[k] = r[k].replace(/\b(read|update)_sheet\b/g, "$1_group_sheet");
+    return { group: group.name, ...r, ...keeping, ...(r.updated ? { tell_them: "one short line saying what is in the sheet now. The link only if they asked for it." } : {}) };
+}
+
+const inPrivate = (name: string, description: string): any => {
+    const { parameters } = TOOLS.find(t => t.name === PRIVATE[name]);
+    const { keep_current, ...theirs } = parameters.properties;
+    const properties = JSON.parse(JSON.stringify(theirs).replace(/\b(read|update)_sheet\b/g, "$1_group_sheet"));
+    return fn(name, description, {
+        group_chat_id: { type: "string", description: "The group whose sheet it is, its id exactly as in the group list. Leave out when only one of their groups has a sheet." },
+        ...properties,
+        sheet: { type: "string", description: "The sheet's title, as in the group list. Leave out when that group has only one." },
+    }, []);
+};
+export const PRIVATE_TOOLS: any[] = [
+    inPrivate("read_group_sheet", "Read the Google Sheet you keep for one of THEIR groups, as it is now, with row numbers. Before answering from it and before changing it."),
+    inPrivate("update_group_sheet", "Change the Google Sheet you keep for one of THEIR groups, because they asked you to here: add what they bring, correct or remove an entry. Call read_group_sheet first in this same turn. All of one call goes in together."),
+];
+
+export default { run, runPrivately, linesFor, lineOf, block, newState, TOOLS, NAMES, PRIVATE_TOOLS, PRIVATE_NAMES, store };

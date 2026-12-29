@@ -113,7 +113,8 @@ Gepetel can make Google Sheets for a group. When a member asks him to keep one u
 a message to the group.
 
 - **The setting** is per sheet and off by default. Any member turns it on or off by asking him;
-  being asked once to update a sheet doesn't turn it on. A group can have 3 such sheets. It turns
+  being asked once to update a sheet doesn't turn it on. Only in the group: from a private chat it can't be
+  turned on or off. A group can have 3 such sheets. It turns
   itself off when the sheet is deleted or too long to be read whole, and after 30 days in which
   nothing had to be changed.
 - **The passes**: at most one every 4 hours for each sheet, and only when people have posted since

@@ -350,3 +350,74 @@ test("the rules come with the topic: once is not from now on, a few times a day,
   for (const re of [/keep_current: true/, /Asked once to update a sheet/, /a few times a day/, /Never say or suggest it is immediate/, /can't pin a message/]) assert.match(text, re);
   assert.match(howTo.TOPICS.sheets.when, /pinning or keeping up to date/);
 });
+
+test("from a private chat: a member's own groups only, whatever the model passes", async () => {
+  const w = world(), mine = [{ name: "Cabană", chatId: A }, { name: "Părinți", chatId: "120363000000000003@g.us" }];
+  await w.run(A, "create_sheet", LIST);
+  await w.run(B, "create_sheet", { title: "Altceva", columns: ["x"], rows: [["secret"]] });
+  const other = w.rows.find(r => r.chat === B).sheet_id, before = JSON.stringify(w.g.files[other]);
+  const state = S.newState(), go = (name, args, who = mine) => S.runPrivately(who, name, args, state, w.d);
+  // The only group with a sheet needs no naming, and what goes in goes into that group's sheet.
+  const r = await go("update_group_sheet", { add_rows: [["Băutură", "bere", "Irina"]] });
+  assert.equal(r.updated, true); assert.equal(r.group, "Cabană"); assert.ok(!r.tell_the_group && r.tell_them);
+  const file = w.g.files[w.rows.find(x => x.chat === A).sheet_id];
+  assert.deepEqual(file.rows.at(-1), ["Băutură", "bere", "Irina"]);
+  // A change over cells not read yet shows them first, by the names the tools have here.
+  const blind = await go("update_group_sheet", { change_cells: [{ cell: "C2", value: "Dan" }] });
+  assert.equal(blind.updated, false); assert.match(blind.why, /update_group_sheet/);
+  assert.equal((await go("update_group_sheet", { change_cells: [{ cell: "C2", value: "Dan" }] })).updated, true);
+  // Another group: by its id, by the sheet's title or link, and for someone who is in no group at all.
+  w.g.calls.length = 0;
+  for (const args of [{ group_chat_id: B }, { sheet: "Altceva" }, { group_chat_id: A, sheet: S.linkOf({ sheet_id: other }) }]) {
+    for (const name of S.PRIVATE_NAMES) { const got = await go(name, { ...args, add_rows: [["y"]] }); assert.ok(got.error, JSON.stringify(got)); assert.doesNotMatch(JSON.stringify(got), /secret|"Altceva"/); }
+  }
+  assert.ok((await go("read_group_sheet", { group_chat_id: A }, [])).error);
+  assert.equal(w.g.calls.length, 0, "Google isn't even asked");
+  assert.equal(JSON.stringify(w.g.files[other]), before);
+  // Making and sharing are the group's.
+  for (const name of ["create_sheet", "share_sheet"]) assert.ok((await go(name, LIST)).error);
+});
+
+test("from a private chat keeping a sheet up to date can't be turned on or off, also when it is sent anyway", async () => {
+  const mine = [{ name: "Cabană", chatId: A }];
+  const props = S.PRIVATE_TOOLS.find(t => t.name === "update_group_sheet").parameters.properties;
+  assert.ok(!("keep_current" in props) && "add_rows" in props);
+  assert.ok("keep_current" in S.TOOLS.find(t => t.name === "update_sheet").parameters.properties, "the group's keeps it");
+  for (const keep of [false, true]) {
+    const w = await old({ keep }), go = args => S.runPrivately(mine, "update_group_sheet", args, S.newState(), w.d);
+    w.d.store.keep = async () => assert.fail("the setting was touched");
+    const alone = await go({ keep_current: !keep });
+    assert.deepEqual([alone.updated, w.file().rows.length], [false, 3]);
+    assert.match(alone.about_keeping, /only in the group/);
+    // The rest of the call works as it does without it. A kept sheet is shown first.
+    const state = S.newState(), both = () => S.runPrivately(mine, "update_group_sheet", { ...ROW, keep_current: !keep }, state, w.d);
+    let r = await both(); if (keep) { assert.equal(r.updated, false); r = await both(); }
+    assert.deepEqual([r.updated, "kept_up_to_date" in r, w.file().rows.length, w.rows[0].keep], [true, false, 4, keep]);
+    assert.match(r.about_keeping, /only in the group/);
+    assert.ok(!("about_keeping" in await S.runPrivately(mine, "read_group_sheet", {}, state, w.d)));
+  }
+  const text = (await import("fs")).readFileSync("prompts/dm-how/sheets.txt", "utf8").trim().split("\n").at(-1);
+  assert.match(text, /keep one up to date.*done in the group/);
+});
+
+test("the private chat's group list names each group's sheets; a held group's stay out of it", async () => {
+  const w = world(), both = [{ name: "a", chatId: A }, { name: "b", chatId: B }];
+  await w.run(A, "create_sheet", LIST); await w.run(B, "create_sheet", { title: "Altceva", columns: ["x"], rows: [] });
+  const lines = await S.linesFor(both, w.d.store);
+  assert.match(lines.get(A), /Revelion: ce aducem.*https:/); assert.ok(!lines.get(A).includes("Altceva"));
+  assert.match((await S.runPrivately(both, "read_group_sheet", {}, S.newState(), w.d)).error, /"a", "b"/);
+  w.held.add(A);
+  assert.deepEqual([...(await S.linesFor(both, w.d.store)).keys()], [B]);
+  assert.ok((await S.runPrivately(both, "read_group_sheet", { group_chat_id: A }, S.newState(), w.d)).error);
+});
+
+test("the private topic brings the sheet tools, once, and is there only with the account", async () => {
+  const dm = (await import("../dist/dmHowTo.js")).default, kit = replayKit(), all = [...kit.dm, ...kit.dmGroups];
+  assert.ok(!dm.always(all).some(t => S.PRIVATE_NAMES.includes(t.name)));
+  const asking = dm.asking(all, { botPhone: "+40" });
+  asking.ask(["sheets", "groups"]);
+  const names = asking.items().flatMap(i => i.tools.map(t => t.name));
+  for (const n of [...S.PRIVATE_NAMES, "catch_up_on_group"]) assert.equal(names.filter(x => x === n).length, 1, n);
+  // Without the Google account there is no such topic.
+  assert.ok(!dm.menu(all.filter(t => !S.PRIVATE_NAMES.includes(t.name))).includes("`sheets`"));
+});
