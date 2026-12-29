@@ -264,6 +264,10 @@ test("a phone call is hung up once the goodbyes are said, whatever trails them, 
     assert.deepEqual(CALLS.map((_, i) => cut.has(i)), CALLS.map(([, hangsUp]) => hangsUp));
     sockets.forEach(ws => ws.close());
     await ended;
+    // Each call's row is written as it ends: here before the next test wipes, not after.
+    const billed = async () => (await rows()).map(r => r.ref).filter(ref => /^live_bye\d$/.test(ref)).sort();
+    await until("a row for each call", async () => (await billed()).length >= CALLS.length);
+    assert.deepEqual(await billed(), CALLS.map((_, i) => `live_bye${i}`));
   } finally {
     https.request = real.request;
     wss.close(); server.close();
