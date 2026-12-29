@@ -196,6 +196,14 @@ test("what the model sees around the new messages: his posts among them, 10 line
   assert.deepEqual([next.length, next.at(-2).text, next.at(-1).n], [11, "dupa", 1]);
 });
 
+test("lines before the first new message: only from the 24 hours before it, also when there are fewer than 10", { skip }, async () => {
+  await sheet(A, "SA", { read_at: back(100) });
+  const day = 24 * 60;
+  await post(posted(A, "Dan", "prea vechi", back(60 + day + 1)), posted(A, "Dan", "la limita", back(60 + day - 1)), posted(A, "Ana", "vin", back(60)));
+  assert.deepEqual(await P.sweep(deps()), ["changed"]);
+  assert.deepEqual(shown(asked[0]).map(x => x.text), ["la limita", "vin"]);
+});
+
 test("the same millisecond: his post stays where it was written", { skip }, async () => {
   await sheet(A, "SA", { read_at: back(100) });
   await post(...["q0", "m1", "q1", "m2", "q2"].map(t => posted(A, t[0] === "q" ? "Gepetel" : "Ana", t, back(60))));
