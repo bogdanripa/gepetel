@@ -61,6 +61,7 @@ export const DB_SUITES = [
     "tests/limitCatchUpDb.test.mjs",
     "tests/modelAlertDb.test.mjs",
     "tests/voiceUsageDb.test.mjs",
+    "tests/postedCodeDb.test.mjs",
 ];
 
 async function main() {

@@ -1327,6 +1327,15 @@ case — OpenAI's servers must receive it — so it stays sealed in the connecto
 row. All compares are constant-time. Disconnecting the connector revokes the
 device and closes its socket, so an unpaired Mac is unpaired at once.
 
+**A code posted in a group is cancelled** (GEP-383). Whoever types a code first
+links their computer to its owner's chat, so `handleIncoming` looks for live
+codes in a group message's text or caption before anything else is done with it
+(`cancelPostedCodes`), awake or not, with no model call. The code is claimed in
+one update, as pairing does, so it is either used or cancelled; its owner gets
+one fixed line in private and the group hears nothing. The "connected" line names
+the computer, by a name cleaned in `util.computerName` because the computer picks
+it, and says how to disconnect it.
+
 **It is a 1:1 thing, structurally.** `addDeviceConnector` refuses any chat that
 is not private, the device row carries its own `chat_id`, and the MCP endpoint
 re-checks that the connector's chat and the device's chat are the same before it

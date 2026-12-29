@@ -122,6 +122,46 @@ export async function redeemPairingCode(code: string, now = new Date()): Promise
     return row ? { chatId: row.chat_id } : null;
 }
 
+/** Numbers looked up per message: a wall of them must not cancel codes at random. */
+export const MAX_POSTED_CODES = 20;
+
+/**
+ * The numbers in a message that could be a pairing code: six digits standing
+ * alone, also as "123 456" or "123-456", in WhatsApp formatting or not. Digits
+ * that continue a longer number (a phone number, an IBAN, an amount) are not.
+ */
+export function postedCodes(text: string): string[] {
+    const plain = String(text || "")
+        .replace(/\p{Cf}/gu, "")                              // invisible marks pasted along
+        .replace(/[*_~`]+/g, m => m.includes("_") ? " " : "")  // formatting; "_" also joins words
+        .replace(/\((\+?[0-9]+)\)/g, "$1");                   // "(0723) 123456" is one number
+    const found = new Set<string>();
+    // A whole number as people write it: digits, single separators between them.
+    for (const [run] of plain.matchAll(/(?<![\p{L}\p{N}])[0-9]+(?:[ \t\u00a0\u202f.,/\-\u2010-\u2013][0-9]+)*(?![\p{L}\p{N}])/gu)) {
+        if (/^[0-9]{3}[ \u00a0\u202f\-\u2010-\u2013]?[0-9]{3}$/.test(run)) found.add(run.replace(/[^0-9]/g, ""));
+        // Several six-digit numbers in a row are a list, not one long number.
+        else if (/^[0-9]{6}(?:[^0-9][0-9]{6})+$/.test(run)) for (const n of run.split(/[^0-9]/)) found.add(n);
+    }
+    return [...found].slice(0, MAX_POSTED_CODES);
+}
+
+/**
+ * Cancel the live pairing codes in a message posted in a group. Returns the
+ * chats they belonged to, once per code: a code is claimed in one update, the
+ * same way redeemPairingCode spends it, so it is either used or cancelled, and
+ * a second copy of the message finds nothing.
+ */
+export async function cancelPostedCodes(text: string, now = new Date()): Promise<string[]> {
+    const done = await Promise.allSettled(postedCodes(text).map(code => PairingCode.findOneAndUpdate(
+        { code_hash: hashSecret(code), used_at: null, expires_at: { $gt: now } },
+        { $set: { used_at: now } },
+    ).lean()));
+    // One lookup failing doesn't lose the owners of the codes that were cancelled.
+    const failed = done.filter(r => r.status === "rejected");
+    if (failed.length) console.error(`cancelling a posted pairing code: ${failed.length} of ${done.length} lookups failed:`, (failed[0] as PromiseRejectedResult).reason?.message);
+    return done.flatMap(r => r.status === "fulfilled" && r.value ? [String((r.value as any).chat_id)] : []);
+}
+
 /**
  * Register the computer for a chat. One device per person for now, so pairing
  * again replaces the old row and the previous token stops working immediately.
@@ -195,7 +235,7 @@ export async function unpairDevice(chatId: string): Promise<boolean> {
 }
 
 export default {
-    createPairingCode, redeemPairingCode, registerDevice, setDeviceConnector,
+    createPairingCode, redeemPairingCode, postedCodes, cancelPostedCodes, registerDevice, setDeviceConnector,
     deviceForToken, deviceForChat, deviceForConnector, noteSeen, unpairDevice,
     hashSecret, sameSecret, newToken, newPairingCode,
     attemptsLocked, noteFailedAttempt, clearAttempts,
