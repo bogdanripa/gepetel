@@ -764,6 +764,21 @@ Unprompted gossip messages and reminder deliveries do **not** count toward the d
 
 `POST /cron/fire-reminders` also runs hourly. It queries due reminders and calls `sendWhatsAppMessage` for each one. Recurring reminders (daily / weekly / monthly) have their next occurrence computed and re-saved after firing.
 
+**A group reminder for the person asking** (GEP-404, `reminderFor.ts`). The model is
+never given a member's number. In a group it says `for_me`, and the code fills in the
+number WhatsApp gave for the message; a number the model wrote beside `for_me` is
+ignored. When due, it goes to that person's private chat.
+
+- No number, or only WhatsApp's hidden id (`privateHello.recipientFor`): it is a group
+  reminder with their name in the title, so they are tagged.
+- More than one person asking in the same turn (a catch-up note, or a request folded in
+  while he was answering: `turn.askers`, `turn.caughtUp`): `for_me` sets nothing, and he
+  is told to set a group reminder with that person's name.
+- What the reminder tools answer in a group carries no phone numbers: only whether a
+  reminder is private, and whether it is for the person asking.
+
+Private chats, voice and the user MCP call the same `toolFunctions` without this step.
+
 The same hourly tick then runs the scheduled tasks (see below); their failures are caught so they can never fail the reminders run.
 
 ---

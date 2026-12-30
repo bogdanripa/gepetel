@@ -37,6 +37,8 @@ import getToKnow from "./getToKnow.js";
 import voiceAsk, { type VoiceCtx } from "./voiceAsk.js";
 import outbound from "./voiceOutbound.js";
 import voice from "./voice.js";
+import * as reminderFor from "./reminderFor.js";
+import * as backlog from "./creditsBacklog.js";
 import { setReminderList, listAsks, type SkippedNowItem } from "./reminderList.js";
 import vm from "./voiceMinutes.js";
 import { PLACE_ANSWER_RULE, cleanQuestion, withAnswerLine } from "./placeAnswer.js";
@@ -3053,8 +3055,9 @@ const ALL_TOOLS: OpenAI.Responses.Tool[] = [
       properties: {
         title: { type: "string", description: "The whole reminder as it will be posted. If it is about who brings or does what, list EVERY person by name with their own items, one per line (\"Ana: blanket, cups\\nRadu: grill\"), taken from the allocations in the chat or remembered facts — never a summary like \"bring your assigned items\". If you don't know who has what, ask for the list instead of calling this; if it is more than ~20 people, ask whether to send it as one or split it." },
         due_date: { type: "string", format: "date-time" },
-        is_individual: { type: "boolean", description: "True if the reminder is just for a user, false if it's for the entire group" },
-        phone_number: { type: "string", description: "The phone number of the user to whom the reminder is addressed, in international format (e.g. +40750271099). To be used only if is_individual is true." }
+        is_individual: { type: "boolean", description: "True if it goes privately to one person (with for_me, or with phone_number), false if it is posted in the group" },
+        for_me: { type: "boolean", description: "True when it is for the person who wrote the message you are answering (\"remind me…\", or their yes to your offer): it reaches them privately, on the number the system has. Never ask for it. Not for anyone else, and not when they want it here in the group." },
+        phone_number: { type: "string", description: "Only for someone OTHER than the person asking, and only a number a member wrote in this chat, in international format (e.g. +40750271099). Never ask for one: without it, set a group reminder with their name in the title." }
       },
       required: ["title", "due_date", "is_individual"],
       additionalProperties: false
@@ -3095,8 +3098,9 @@ const ALL_TOOLS: OpenAI.Responses.Tool[] = [
         reminder_id: { type: "string" },
         title: { type: "string" },
         due_date: { type: "string", format: "date-time" },
-        is_individual: { type: "boolean" },
-        phone_number: { type: "string", description: "The phone number of the user to whom the reminder is addressed, in international format (e.g. +40750271099). To be used only if is_individual is true." }
+        is_individual: { type: "boolean", description: "Only to change who it is for: true if it goes privately to one person (with for_me, or with phone_number), false if it is posted in the group. Leave it out to keep who it is for." },
+        for_me: { type: "boolean", description: "True when it is for the person who wrote the message you are answering (\"remind me…\", or their yes to your offer): it reaches them privately, on the number the system has. Never ask for it. Not for anyone else, and not when they want it here in the group." },
+        phone_number: { type: "string", description: "Only for someone OTHER than the person asking, and only a number a member wrote in this chat, in international format (e.g. +40750271099). Never ask for one: without it, set a group reminder with their name in the title." }
       },
       required: ["reminder_id"],
       additionalProperties: false
@@ -3125,8 +3129,9 @@ const ALL_TOOLS: OpenAI.Responses.Tool[] = [
         title: { type: "string" },
         due_date: { type: "string", format: "date-time", description: "First occurrence." },
         recurrence: { type: "string", enum: ["daily", "weekly", "monthly"] },
-        is_individual: { type: "boolean" },
-        phone_number: { type: "string", description: "Required only if is_individual is true; international format e.g. +40750271099." }
+        is_individual: { type: "boolean", description: "True if it goes privately to one person (with for_me, or with phone_number), false if it is posted in the group" },
+        for_me: { type: "boolean", description: "True when it is for the person who wrote the message you are answering (\"remind me…\", or their yes to your offer): it reaches them privately, on the number the system has. Never ask for it. Not for anyone else, and not when they want it here in the group." },
+        phone_number: { type: "string", description: "Only for someone OTHER than the person asking, and only a number a member wrote in this chat, in international format (e.g. +40750271099). Never ask for one: without it, set a group reminder with their name in the title." }
       },
       required: ["title", "due_date", "recurrence"],
       additionalProperties: false
@@ -3276,7 +3281,10 @@ async function groupReplyBehindWall(
   turn: import("./turn.js").Turn | null = null,
   // The gateway's from_lid for the speaker. Equal to authorPhone's digits when
   // WhatsApp gave no number: then there is no private chat to write to (GEP-264).
-  authorLid: string = ""
+  authorLid: string = "",
+  // Whose requests `message` holds, for a reminder "for me" (reminderFor.ts): a
+  // catch-up note can hold several people's. Absent: the speaker's.
+  askedBy: reminderFor.Asker[] | null = null
 ): Promise<{ answer: string; responseId: string; consumedMessages: { from: string; text: string; timestamp?: Date }[]; leftGroup?: boolean }> {
   // Set once leave_group has taken him out: from then on nothing in this turn
   // may reach the group (see leaveGroup.ts and the caller in app.ts).
@@ -3504,11 +3512,18 @@ async function groupReplyBehindWall(
         const src = await m.getLastImage(chatId);
         if (!src) result = { error: "There is no recent picture in this group to look at." };
         else { try { result = { read_from_the_picture: await lookAtPicture(src, String(args.question || "")) }; } catch (e: any) { result = { error: "The picture could not be opened again. Say you are not sure of that detail." }; } }
-      } else if (name === "create_reminder") {
-        // GEP-290: a repeat or refinement of a reminder just set updates it
-        // (mongo.createGroupReminder). due_date goes through as the model
-        // wrote it, as the generic path passed it, so a plain create is unchanged.
-        result = await m.createGroupReminder({ ...args, chat_id: chatId });
+      } else if (reminderFor.TOOLS.includes(name)) {
+        // Who it is for comes from the webhook, never from the model, and no
+        // number goes back to it (GEP-404). Everyone asking in this turn: whose
+        // message this is, what was folded in, what an outage or the limit left.
+        const askers = [...(askedBy || [{ author: message.split(":")[0].trim(), phone: authorPhone, lid: authorLid }]), ...(turn?.askers || []), ...backlog.askersOf((turn?.caughtUp || []) as backlog.Item[])];
+        result = await reminderFor.run(name, args, chatId, askers, members, {
+          // GEP-290: a repeat or refinement of a reminder just set updates it
+          // (mongo.createGroupReminder). due_date goes through as the model
+          // wrote it, as the generic path passed it, so a plain create is unchanged.
+          run: (tool, a) => tool === "create_reminder" ? m.createGroupReminder(a) : m.toolFunctions[tool](a),
+          title: (c, id) => m.reminderTitle(c, id),
+        });
       } else if (name === "set_house_rule") {
         const why = memory.unsafe(String(args.rule || ""));
         if (why) result = { ok: false, why: `Not kept: ${why}.` };
