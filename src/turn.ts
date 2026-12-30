@@ -30,6 +30,9 @@ export type Turn = {
     mergedAddressed: boolean[];
     /** True once something addressed at Gepetel was folded in. */
     sawMention: boolean;
+    /** Who wrote the folded-in lines that were addressed to him: a line itself
+     *  is only text, and two members can share a name (reminderFor.ts). */
+    askers?: import("./reminderFor.js").Asker[];
     /** The messages this turn's requests replied to, by id: the one being
      *  answered and any folded in. From the webhook, never from the model
      *  (resend_group_file, GEP-297). */
@@ -151,7 +154,7 @@ export function beginTurn(chatId: string): Turn {
  * composed. False means there is nothing in flight (or it just finished), and
  * the caller should handle the message normally.
  */
-export function offerToTurn(chatId: string, line: string, isMention = false, quotedId = ""): boolean {
+export function offerToTurn(chatId: string, line: string, isMention = false, quotedId = "", from?: import("./reminderFor.js").Asker): boolean {
     const turn = live.get(chatId);
     if (!turn || turn.closed || !String(line || "").trim()) return false;
     turn.pending.push(line);
@@ -159,6 +162,7 @@ export function offerToTurn(chatId: string, line: string, isMention = false, quo
     turn.merged.push(line);
     turn.mergedAddressed.push(!!isMention);
     if (isMention) turn.sawMention = true;
+    if (isMention && from) (turn.askers ??= []).push(from);
     if (quotedId) turn.quotedIds.push(quotedId);
     return true;
 }

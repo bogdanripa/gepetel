@@ -47,6 +47,7 @@ export const DB_SUITES = [
     "tests/pulseToolsDb.test.mjs",
     "tests/reauthDb.test.mjs",
     "tests/remindersDb.test.mjs",
+    "tests/groupRemindersDb.test.mjs",
     "tests/signinDb.test.mjs",
     "tests/skipDatesDb.test.mjs",
     "tests/usermcpStoreDb.test.mjs",

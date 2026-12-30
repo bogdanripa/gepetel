@@ -48,7 +48,7 @@ before(async () => {
   // The real one closes the turn it was given when it is done.
   oai.generateGroupReply = async (...a) => {
     const turn = a[9];
-    asked.push({ message: a[4], folded: turns.pullPending(turn) });
+    asked.push({ message: a[4], askedBy: a[11], folded: turns.pullPending(turn) });
     try { return { answer: await reply(), responseId: "r" }; } finally { turns.closeTurn(turn); }
   };
   oai.shouldRespondToGroup = async () => true;
@@ -147,6 +147,7 @@ test("AC2/AC9: the raise announces, then answers once quoting the request; the c
   assert.ok(toGroup().at(-1).rest.includes(id), "quotes the request");
   assert.equal(asked.length, 1);
   assert.match(asked[0].message, /daily message limit was reached[\s\S]*pin the sheet/);
+  assert.deepEqual(asked[0].askedBy, [{ author: "Dan", phone: DAN, lid: "" }], "whose requests the note holds (GEP-404)");
   assert.deepEqual(await pending(), []);
   assert.equal((await db.collection("groups").findOne({ chatId: G })).dailyReplyCount, LIMIT + 1, "one reply towards the limit");
 });

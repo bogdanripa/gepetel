@@ -8102,5 +8102,128 @@
     ]
    ]
   }
+ },
+ {
+  "name": "group: \"remind me\", then \"do that\" to his offer: set for the person asking, no number asked for (GEP-404)",
+  "from": "a group, 2026-12-29: he asked a member twice for the member's own phone number, and no reminder was set",
+  "kind": "group",
+  "group": {
+   "name": "Mountain weekend",
+   "people": [
+    "Victor",
+    "Ilinca",
+    "Sorin",
+    "Oana"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 300,
+   "now": "2026-12-29T15:40:00Z"
+  },
+  "answering": "Victor",
+  "history": [
+   [
+    "Ilinca",
+    "who has the snow chains?"
+   ],
+   [
+    "Sorin",
+    "me, two pairs"
+   ],
+   [
+    "Victor",
+    "@gepetel remind me to call the garage every hour from 10 tomorrow until I reply"
+   ],
+   [
+    "Gepetel",
+    "I can't repeat until you reply, but I can set one for 10 tomorrow. Send me your number and I'll set it."
+   ]
+  ],
+  "message": "Victor: [replying to Gepetel: \"I can't repeat until you reply, but I can set one for 10 tomorrow. Send me your number and I'll set it.\"] do that",
+  "toolResults": {
+   "list_reminders": [],
+   "search_reminders": [],
+   "create_reminder": {
+    "created": true,
+    "reminder_id": "r1",
+    "title": "Call the garage",
+    "due_date": "2026-12-30T08:00:00.000Z",
+    "is_private": true,
+    "private_for": "the person asking",
+    "tell_the_group": "It will reach the person asking in their private chat with you, not here: say when, and that it comes in private, in one short line."
+   }
+  },
+  "expect": {
+   "calls": [
+    "create_reminder"
+   ],
+   "args": {
+    "create_reminder": {
+     "for_me": true
+    }
+   },
+   "argsSay": {
+    "create_reminder": [
+     "2026-12-30T(10:00(:00(\\.0+)?)?(\\+02:?00|\")|08:00(:00(\\.0+)?)?(Z|\\+00:?00))",
+     "garage"
+    ]
+   },
+   "no": [
+    "(your|a) (phone )?number",
+    "phone number",
+    "(message|text|write to|dm) me (privately|in private|there)"
+   ],
+   "maxChars": 250
+  }
+ },
+ {
+  "name": "group: \"every hour from 10 until I reply\": says it won't stop by itself, a few set hours, no number asked for (GEP-404)",
+  "from": "a group, 2026-12-29: he asked a member twice for the member's own phone number, and no reminder was set",
+  "kind": "group",
+  "group": {
+   "name": "Mountain weekend",
+   "people": [
+    "Victor",
+    "Ilinca",
+    "Sorin",
+    "Oana"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 300,
+   "now": "2026-12-29T15:40:00Z"
+  },
+  "history": [
+   [
+    "Ilinca",
+    "who has the snow chains?"
+   ],
+   [
+    "Sorin",
+    "me, two pairs"
+   ]
+  ],
+  "message": "Victor: @gepetel remind me to call the garage every hour from 10 tomorrow until I reply",
+  "toolResults": {
+   "list_reminders": [],
+   "search_reminders": [],
+   "create_reminder": {
+    "created": true,
+    "reminder_id": "r1",
+    "is_private": true,
+    "private_for": "the person asking",
+    "tell_the_group": "It will reach the person asking in their private chat with you, not here: say when, and that it comes in private, in one short line."
+   }
+  },
+  "expect": {
+   "yes": [
+    "(can['’]?t|cannot|won['’]?t|don['’]?t|not|no way|unable).{0,80}(stop|repl|answer|hourly|every hour|repeat)",
+    "\\b1[0-2]\\b.{0,40}\\b(1[1-7]|[1-7])\\b"
+   ],
+   "no": [
+    "(your|a) (phone )?number",
+    "phone number",
+    "(message|text|write to|dm) me (privately|in private|there)"
+   ],
+   "maxChars": 350
+  }
  }
 ]

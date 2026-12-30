@@ -1875,6 +1875,11 @@ async function listReminders(chatId: string) {
     return reminders.map(r => r.toJSON());
 }
 
+/** The title a reminder of this chat has now, "" when there is none. */
+async function reminderTitle(chatId: string, reminderId: string): Promise<string> {
+    return String(((await Reminder.findOne({ chat_id: chatId, reminder_id: reminderId }, { title: 1 }).lean()) as any)?.title || "");
+}
+
 // GEP-114: the list form of set_reminder dedups against what is already
 // pending, so this has no cap — listReminders stops at 50, and a dedup that
 // cannot see row 51 creates a duplicate of it.
@@ -4051,6 +4056,7 @@ export default {
     getRecentMemoriesText,
     listReminders,
     pendingReminders,
+    reminderTitle,
     createGroupReminder,
     listActionItems,
     searchActionItems,

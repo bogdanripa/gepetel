@@ -45,11 +45,12 @@ const MAX_TEXT = 500;
 export type Reason = "limit" | "credits";
 export const reasonOf = (i: { reason?: string | null } | null | undefined): Reason => i?.reason === "limit" ? "limit" : "credits";
 
-export type Item = { author: string; authorPhone: string; messageId: string; text: string; at: Date; reason?: Reason };
+export type Item = { author: string; authorPhone: string; /** The gateway's from_lid: the same digits as authorPhone when it gave no number. */ authorLid?: string; messageId: string; text: string; at: Date; reason?: Reason };
 
 const itemSchema = new mongoose.Schema({
     author: { type: String, default: "" },
     authorPhone: { type: String, default: "" },
+    authorLid: { type: String, default: "" },
     messageId: { type: String, default: "" },
     text: { type: String, default: "" },
     at: { type: Date, required: true },
@@ -101,6 +102,9 @@ export function itemsFromLines(lines: string[], at = new Date()): Item[] {
     }
     return out;
 }
+
+/** Who the items are from, for a reminder "for me" (reminderFor.ts). */
+export const askersOf = (items: Item[]) => items.map(i => ({ author: i.author || "", phone: i.authorPhone || "", lid: i.authorLid || "" }));
 
 /** "05:29 UTC", or "yesterday 23:10 Europe/Bucharest" — in the chat's zone. */
 export function whenSaid(at: Date, timezone = "UTC", now = new Date()): string {
@@ -157,7 +161,7 @@ const ready = () => mongoose.connection.readyState === 1;
  *  change what the chat sees. */
 export async function record(chatId: string, isGroup: boolean, items: Item[]): Promise<boolean> {
     const clean = items.filter(i => i && String(i.text || "").trim()).map(i => ({
-        author: String(i.author || ""), authorPhone: String(i.authorPhone || ""), messageId: String(i.messageId || ""),
+        author: String(i.author || ""), authorPhone: String(i.authorPhone || ""), authorLid: String(i.authorLid || ""), messageId: String(i.messageId || ""),
         text: String(i.text).slice(0, MAX_TEXT), at: new Date(i.at || Date.now()), reason: reasonOf(i),
     }));
     if (!chatId || !clean.length) return false;
@@ -505,6 +509,6 @@ export async function startup(isOpen: () => Promise<boolean | null>, run: () => 
 export function _reset(): void { hasPending.clear(); running = false; }
 
 export default {
-    MAX_ITEMS, MAX_AGE_MS, CATCH_UP_GAP_MS, CreditsBacklog, shouldRecord, keepLatest, fresh, itemsFromLines, whenSaid, catchUpNote, isStale,
+    MAX_ITEMS, MAX_AGE_MS, CATCH_UP_GAP_MS, CreditsBacklog, shouldRecord, keepLatest, fresh, itemsFromLines, askersOf, whenSaid, catchUpNote, isStale,
     hasPending, record, claim, requeue, backlogChats, loadPending, quoteTarget, requester, namesRequester, withRequester, sendTied, catchUpTurn, runCatchUp, catchUpChat, reasonOf, startup, _reset,
 };

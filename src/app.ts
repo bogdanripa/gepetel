@@ -145,7 +145,7 @@ const catchUpDeps: import("./creditsBacklog.js").TurnDeps = {
         const turn = turns.beginTurn(chatId);
         try {
             const r = await outage.withChat({ id: chatId, name }, () =>
-                oai.generateGroupReply(chatId, name, meta.numberOfParticipants || participants.length, history, note, 0, true, zone, authorPhone, turn));
+                oai.generateGroupReply(chatId, name, meta.numberOfParticipants || participants.length, history, note, 0, true, zone, authorPhone, turn, "", backlog.askersOf(items)));
             return { answer: r.answer, leftGroup: r.leftGroup || turn.leftGroup };
         } catch (e) {
             turns.closeTurn(turn);
@@ -342,7 +342,7 @@ async function processIncoming(chatId: string, text: string, author: string, gro
     //
     // Only what the model has not already seen: the archive it reads from was
     // written before this line arrived.
-    if (turns.offerToTurn(chatId, `${author}: ${text}`, mentioned, quotedId)) {
+    if (turns.offerToTurn(chatId, `${author}: ${text}`, mentioned, quotedId, { author, phone: authorPhone, lid: authorLid })) {
         console.log(`Message from ${author} folded into the reply already being written for ${chatId}.`);
         // He is plainly awake for it — it is going into the answer — so the read
         // receipt is honest here.
@@ -479,7 +479,7 @@ async function processIncoming(chatId: string, text: string, author: string, gro
             // Asked of him and not answered: written down, to be done once the
             // limit is raised (GEP-374). Before the notice, which takes seconds
             // to write — the limit can be raised meanwhile. record never throws.
-            if (mentioned) await backlog.record(chatId, true, [{ author, authorPhone, messageId, text: incoming, at: new Date(), reason: "limit" }]);
+            if (mentioned) await backlog.record(chatId, true, [{ author, authorPhone, authorLid, messageId, text: incoming, at: new Date(), reason: "limit" }]);
             // Atomically claim a warning slot so we never exceed two warnings,
             // even if several messages arrive concurrently after the limit hits.
             if (await m.claimDailyLimitWarning(chatId)) {
@@ -587,7 +587,7 @@ async function processIncoming(chatId: string, text: string, author: string, gro
     const outageChat = { id: chatId, name: isGroupMessage ? (groupName || "") : (author || chatId) };
     try { await outage.withChat(outageChat, async () => {
         if (isGroupMessage) {
-            reply = await oai.generateGroupReply(chatId, groupName || '', numberOfParticipants, history, `${author}: ${text}`, numUnsentMessages, mentioned, groupZone!, authorPhone, turn, authorLid);
+            reply = await oai.generateGroupReply(chatId, groupName || '', numberOfParticipants, history, `${author}: ${text}`, numUnsentMessages, mentioned, groupZone!, authorPhone, turn, authorLid, [{ author, phone: authorPhone, lid: authorLid }]);
         } else {
             const userGroups = await m.getGroupsByParticipant(chatId);
             // If Gepetel opened this chat himself, this is a reply inside that
@@ -647,7 +647,7 @@ async function processIncoming(chatId: string, text: string, author: string, gro
         // limit, go back as well.
         if (caughtUp.length) await backlog.requeue(chatId, isGroupMessage, caughtUp);
         const missed: BacklogItem[] = backlog.shouldRecord({ isGroup: isGroupMessage, mentioned, outOfCredits: true })
-            ? [{ author, authorPhone: authorPhone || (isGroupMessage ? "" : chatId), messageId, text: incoming, at: new Date() }] : [];
+            ? [{ author, authorPhone: authorPhone || (isGroupMessage ? "" : chatId), authorLid, messageId, text: incoming, at: new Date() }] : [];
         missed.push(...backlog.itemsFromLines(mergedAddressed));
         if (missed.length) await backlog.record(chatId, isGroupMessage, missed);
         return;
