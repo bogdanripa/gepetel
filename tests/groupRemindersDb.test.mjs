@@ -56,11 +56,11 @@ after(async () => {
 
 const rows = () => reminders.find({ chat_id: G }).sort({ _id: 1 }).toArray();
 /** One group reply for each of these calls by the model; the last tool's answer. */
-async function ask(calls, { phone = ANA, lid = LID, turn = null, askedBy, message = "Ana: @gepetel remind me" } = {}) {
+async function ask(calls, { zone, phone = ANA, lid = LID, turn = null, askedBy, message = "Ana: @gepetel remind me" } = {}) {
   outputs = [];
   for (const c of calls) {
     script = [c];
-    await oai.generateGroupReply(G, "Trip", 3, [], message, 0, true, undefined, phone, turn, lid, ...(askedBy ? [askedBy] : []));
+    await oai.generateGroupReply(G, "Trip", 3, [], message, 0, true, zone, phone, turn, lid, ...(askedBy ? [askedBy] : []));
     assert.equal(script.length, 0, "the call was made");
   }
   assert.doesNotMatch(outputs.join("\n"), /\+?407\d{8}/, "no number in any tool result");
@@ -145,4 +145,9 @@ test("list and search carry no number, of the asker or of anyone else", { skip }
     const r = await ask([[tool, tool === "search_reminders" ? { text: "form" } : {}]]);
     assert.deepEqual(r.map(x => [x.title, x.private_for]).sort(), [["Dan's form", "another member, not the person asking"], ["Mine form", "the person asking"]]);
   }
+});
+
+test("a time written without a zone is saved as the group's hour", { skip }, async () => {
+  await ask([create({ due_date: "2030-12-30T10:00:00" })], { zone: { timezone: "Europe/Bucharest", source: "inferred" } });
+  assert.equal((await rows())[0].due_date.toISOString(), "2030-12-30T08:00:00.000Z");
 });

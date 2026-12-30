@@ -779,6 +779,7 @@ ignored. When due, it goes to that person's private chat.
 - More than one person asking in the same turn (a catch-up note, or a request folded in
   while he was answering: `turn.askers`, `turn.caughtUp`): `for_me` sets nothing, and he
   is told to set a group reminder with that person's name.
+- A time the model wrote without a zone is the group's clock, not the server's UTC.
 - What the reminder tools answer in a group carries no phone numbers: only whether a
   reminder is private, and whether it is for the person asking.
 

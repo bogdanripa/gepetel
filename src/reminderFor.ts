@@ -21,6 +21,8 @@ export type Deps = {
     run: (name: string, args: any) => Promise<any>;
     /** The title a reminder of this chat has now, "" when there is none. */
     title: (chatId: string, reminderId: string) => Promise<string>;
+    /** The group's zone. */
+    timezone: string;
 };
 
 /** Neither the person asking nor a number (spec, rule 4). */
@@ -75,6 +77,13 @@ export function forModel(row: any, asker: ReturnType<typeof onlyAsker>): any {
     return out;
 }
 
+/** A time with no zone is the group's clock. The model leaves the zone out now
+ *  and then ("2026-12-30T10:00:00", a replay of this very case), and the server
+ *  runs in UTC: 10:00 in Bucharest rang at 12:00. */
+export function dueDate(v: unknown, timezone: string): unknown {
+    return typeof v === "string" && /^\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v.trim()) ? u.localTimeToDate(v, timezone) ?? v : v;
+}
+
 const yes = (v: unknown) => v === true || v === "true";
 
 /** One reminder tool call in a group, from the model's arguments to what it is
@@ -88,6 +97,7 @@ export async function run(name: string, args: any, chatId: string, askers: Asker
     const { for_me, ...rest } = args || {};
     const call: any = { ...rest, chat_id: chatId };
     if (!u.phoneDigits(call.phone_number)) delete call.phone_number;   // "" is not a number, nor "no longer theirs"
+    if (call.due_date !== undefined) call.due_date = dueDate(call.due_date, deps.timezone);
     let tell = "";
     if (yes(for_me)) {
         if (!asker) return { error: SEVERAL_ASKING };
@@ -117,4 +127,4 @@ export async function run(name: string, args: any, chatId: string, askers: Asker
     return out;
 }
 
-export default { TOOLS, NO_RECIPIENT, SEVERAL_ASKING, onlyAsker, named, forModel, run };
+export default { TOOLS, NO_RECIPIENT, SEVERAL_ASKING, onlyAsker, named, dueDate, forModel, run };

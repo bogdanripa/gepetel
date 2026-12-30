@@ -3519,10 +3519,10 @@ async function groupReplyBehindWall(
         const askers = [...(askedBy || [{ author: message.split(":")[0].trim(), phone: authorPhone, lid: authorLid }]), ...(turn?.askers || []), ...backlog.askersOf((turn?.caughtUp || []) as backlog.Item[])];
         result = await reminderFor.run(name, args, chatId, askers, members, {
           // GEP-290: a repeat or refinement of a reminder just set updates it
-          // (mongo.createGroupReminder). due_date goes through as the model
-          // wrote it, as the generic path passed it, so a plain create is unchanged.
+          // (mongo.createGroupReminder).
           run: (tool, a) => tool === "create_reminder" ? m.createGroupReminder(a) : m.toolFunctions[tool](a),
           title: (c, id) => m.reminderTitle(c, id),
+          timezone: zone.timezone,
         });
       } else if (name === "set_house_rule") {
         const why = memory.unsafe(String(args.rule || ""));

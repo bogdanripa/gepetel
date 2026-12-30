@@ -16,7 +16,7 @@ const call = async (name, args, askers = [ANA], { row, title = "", members = ["A
   const got = [];
   const result = await rf.run(name, args, G, askers, members, {
     run: async (n, a) => { got.push(a); if (a.is_individual && !a.phone_number) throw new Error("phone_number is required when is_individual is true"); return row ?? { _id: "x", __v: 0, reminder_id: "r1", is_individual: false, phone_number: null, ...a }; },
-    title: async () => title,
+    title: async () => title, timezone: "Europe/Bucharest",
   });
   return { got, result };
 };
@@ -64,6 +64,16 @@ test("several people asking: for_me sets nothing", async () => {
   }
   const { got } = await call("create_reminder", { title: "Dan: x", is_individual: false }, [ANA, DAN]);
   assert.equal(got.length, 1, "a group reminder still works");
+});
+
+test("a time with no zone is the group's clock; one with a zone is left as it is", async () => {
+  for (const v of ["2026-12-30T10:00:00", "2026-12-30 10:00", "2026-12-30T10:00:00.000"]) assert.equal(rf.dueDate(v, "Europe/Bucharest").toISOString(), "2026-12-30T08:00:00.000Z", v);
+  for (const v of ["2026-12-30T10:00:00+02:00", "2026-12-30T08:00:00Z", "2026-12-30", "tomorrow"]) assert.equal(rf.dueDate(v, "Europe/Bucharest"), v);
+  for (const name of ["create_reminder", "create_recurring_reminder", "update_reminder"]) {
+    const { got } = await call(name, { title: "x", due_date: "2026-07-30T10:00:00", is_individual: false });
+    assert.equal(got[0].due_date.toISOString(), "2026-07-30T07:00:00.000Z", name);
+  }
+  assert.equal("due_date" in (await call("update_reminder", { reminder_id: "r1", title: "x" })).got[0], false, "no time given: none sent");
 });
 
 test("who is the same person", () => {
