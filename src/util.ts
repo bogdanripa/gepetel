@@ -1497,9 +1497,10 @@ export type ReplyFor = { answering: string[]; currentId?: string; quotedId?: str
  * The texts of a conversation window, oldest first. Every message has its
  * ordinary limit. For a reply (`reply` given), these are shown whole instead,
  * while together they stay within WINDOW_LONG_CHARS: the message being
- * answered (always), the one it quotes, then the last few from the people
- * being answered, newest first. Only these rows are looked at, so a quoted id
- * from another chat finds nothing.
+ * answered (always), the one it quotes, then everything in the window from the
+ * people being answered, newest first: in a busy group their list is 20
+ * messages back within minutes (GEP-403). Only these rows are looked at, so a
+ * quoted id from another chat finds nothing.
  */
 export function windowTexts(rows: WindowRow[], reply?: ReplyFor): string[] {
     const n = rows.length;
@@ -1514,7 +1515,7 @@ export function windowTexts(rows: WindowRow[], reply?: ReplyFor): string[] {
         const at = (id?: string) => id ? rows.findIndex(r => r.id === id) : -1;
         const current = at(reply.currentId);
         const wanted = [current, at(reply.quotedId)];
-        for (let i = n - 1; i >= Math.max(0, n - WINDOW_RECENT); i--) if (rows[i].from !== "Gepetel" && people.has(rows[i].from)) wanted.push(i);
+        for (let i = n - 1; i >= 0; i--) if (rows[i].from !== "Gepetel" && people.has(rows[i].from)) wanted.push(i);
         let left = WINDOW_LONG_CHARS;
         for (const i of wanted) {
             if (i < 0 || whole.has(i)) continue;
