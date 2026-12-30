@@ -2282,8 +2282,9 @@ async function resolveMentionNames(text: string): Promise<string> {
 // gaps.
 //
 // `reply` is for the turns that write a reply to a person, and nobody else: they
-// get the long messages it is about in full (util.windowTexts). Everyone else —
-// the gate, check-ins, name days — keeps the ordinary limits. `current` marks
+// get in full the message it answers, the one that quotes, and whatever that
+// person wrote in the window (util.windowTexts). Everyone else — the gate,
+// check-ins, name days — keeps the ordinary limits. `current` marks
 // the row being answered, which the model is also sent as the message itself
 // (oai.withoutCurrent).
 async function getRecentMessages(chatId: string, limit = 50, reply?: ReplyFor): Promise<{ from: string; text: string; at?: Date; current?: boolean }[]> {
