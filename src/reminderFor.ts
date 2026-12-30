@@ -54,7 +54,9 @@ export function onlyAsker(askers: Asker[]): { name: string; digits: string } | n
  *  it is — judged by the tagging itself (util.tagMembers), so "Ana" is enough
  *  for Ana Pop unless there is another Ana in the group. */
 export function named(title: string, name: string, members: string[] = []): string {
-    if (!name || title.includes(name)) return title;
+    // A plain search only for a name with no letters (🌻), which tagMembers never
+    // tags: on any other it finds "Dan" in "Danube".
+    if (!name || (!/\p{L}/u.test(name) && title.includes(name))) return title;
     const others = members.filter(m => m !== name).map((m, i) => ({ phone: String(i + 2), name: m }));
     return u.tagMembers(title, [{ phone: "1", name }, ...others]).mentions.includes("1") ? title : `@${name}: ${title}`;
 }

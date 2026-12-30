@@ -49,6 +49,10 @@ test("the name is added once, and only when the title would not tag them", () =>
   assert.equal(rf.named("Banana bread", "Ana"), "@Ana: Banana bread");
   assert.equal(rf.named(rf.named("Send it", "🌻"), "🌻"), "@🌻: Send it");
   assert.equal(rf.named("Send it", ""), "Send it");
+  // A name inside another word, or at the start of someone else's, is not theirs.
+  assert.equal(rf.named("Danube trip tickets", "Dan"), "@Dan: Danube trip tickets");
+  assert.equal(rf.named("Anastasia's gift", "Ana"), "@Ana: Anastasia's gift");
+  assert.equal(rf.named("Ana Popescu's cake", "Ana Pop", ["Ana Pop", "Ana Popescu"]), "@Ana Pop: Ana Popescu's cake");
 });
 
 test("update to theirs with no number: the name goes on the title it has", async () => {
