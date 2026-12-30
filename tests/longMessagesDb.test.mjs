@@ -144,6 +144,22 @@ test("someone else quoting it gets it whole, past the last ten; unquoted it is c
   assert.equal(having(t, "PLAN-END"), 0);
 });
 
+for (const [where, chat, call] of [["a group", A, "@gepetel "], ["a 1:1", DM, ""]]) {
+  test(`${where}: their own list, 20 messages back, reaches him whole; the 51st message isn't there (GEP-403)`, { skip }, async () => {
+    const list = PLAN(1550);
+    await m.archiveMessage(chat, "gone", "Ana", `TOO-OLD ${PLAN(1550)}`);
+    for (let i = 0; i < 28; i++) await m.archiveMessage(chat, `e${i}`, "Ana", `earlier ${i}`);
+    await m.archiveMessage(chat, "list", "Ana", list);
+    // In a 1:1 the others are Gepetel's lines.
+    for (let i = 0; i < 20; i++) await m.archiveMessage(chat, `f${i}`, i % 3 ? (chat === DM ? "Gepetel" : "Dan") : "Ana", `line ${i}`);
+    const t = await answered(`${call}make that short points`, { chat });
+    assert.equal(having(t, list), 1);
+    assert.equal(having(t, "TOO-OLD"), 0);
+    assert.equal(having(t, "earlier 0"), 1, "the oldest of the 50");
+    assert.equal(having(t, "not shown to you"), 0);
+  });
+}
+
 test("a reply is archived with the id it quotes, and any other message without one", { skip }, async () => {
   await answered("@gepetel me too", { id: "in-reply", context: { id: "x" } });
   await answered("@gepetel hello", { id: "in-plain" });

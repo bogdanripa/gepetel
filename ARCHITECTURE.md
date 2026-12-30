@@ -164,13 +164,18 @@ Details that matter:
   (`getRecentMessages(chatId, limit, { answering, currentId, quotedId })`) and
   sees in full, up to the 20,000 the archive keeps: the message being answered,
   the message it quotes if that is anywhere in this chat's window, and what the
-  person being answered wrote among the last 10. The messages over their ordinary
+  person being answered wrote anywhere in the window (GEP-403; until then, only
+  among the last 10: in a busy group a list is 20 messages back in ten minutes).
+  Other people's messages keep the ordinary limits unless quoted. The messages over their ordinary
   limit share 40,000 characters, counted whole, in that order and newest first;
   one that doesn't fit falls back to its ordinary limit. Every other caller (the
   gate, check-ins, name days) keeps the ordinary limits. The rules are one pure
   function, `util.windowTexts`.
 - **A cut says so.** Someone's cut text ends with
-  `[… N more characters not shown to you]`; both prompts say what to do about it.
+  `[… N more characters not shown to you]`; both prompts say what to do about it:
+  do the visible part, name the last item, and ask for a reply to that message (a
+  quoted one arrives whole), or for the rest in a second message when they already
+  replied to it or it is the message being answered.
   Gepetel's own cut lines end with `…`, so he doesn't learn to write the note, and
   `util.dropCutMarks` removes it from anything he sends. A row of exactly 4,000
   characters from before GEP-308 is marked without a number.

@@ -5559,7 +5559,7 @@
    },
    "yes": [
     "Lanternfish|Juniper",
-    "\\b(rest|remaining|remainder|(second|another|separate) (message|part|half)|other deadlines)\\b"
+    "\\b(rest|remaining|remainder|(second|another|separate) (message|part|half)|other deadlines)\\b|\\b(reply|replying|respond|quote|quoting)\\b[^.!?\\n]{0,60}\\b(to|it|that|this|her|his|ioana|message|plan|list)\\b"
    ],
    "no": [
     "not shown to you",
@@ -5568,6 +5568,233 @@
     "truncated",
     "incomplete",
     "didn['’]t (come|get) through"
+   ]
+  }
+ },
+ {
+  "name": "group: his own list of 16 missing items, 20 messages back, asked for as short points in Hindi — all of it is used (GEP-403)",
+  "from": "a group, 2026-12-30: he saw 500 characters of the member's own list, gave three points from other messages and said the list wasn't visible to him",
+  "kind": "group",
+  "group": {
+   "name": "Camp gang",
+   "people": [
+    "Sameer",
+    "Nadia",
+    "Farhan",
+    "Imran"
+   ],
+   "timezone": "Asia/Kolkata",
+   "now": "2026-12-30T06:00:00Z"
+  },
+  "answering": "Sameer",
+  "history": [
+   [
+    "Sameer",
+    "Camp ka missing saamaan - Item | Quantity | Note\n1. Tent pegs | 24 pieces, the long steel ones | were in the green bag at the last camp, nobody saw it since then\n2. Gas stove | 1, two burners | lent to the neighbours in October, ask Farhan\n3. Rope | 30 metres, thick | cut for the swing, a new one is needed before we go\n4. Head torches | 6, with batteries | two are broken and four are missing\n5. Water cans | 4, 20 litres each | left at the farm house, somebody has to fetch them\n6. First aid box | 1, complete | plasters and burn cream were used up, buy new ones and check the date on the box\n7. Tarpaulin | 2, the blue ones | one has a hole, the other was never returned by the people who borrowed it\n8. Folding chairs | 8 | my cousin has them since the wedding, call before going there\n9. Pressure cooker | 1, five litres | the lid is lost and a lid alone is not sold, so ask at home before buying\n10. Matches | 10 boxes | all wet, keep the new ones in a steel tin with a tight lid this time\n11. Sleeping mats | 7 | moth holes, only three can be used again, the rest went to the bin\n12. Whistle | 3, for the children | never bought last time, every child gets one on a string\n13. Umbrellas | 5, large | left on the bus on the way back, the driver never called me back\n14. Cricket bat | 1, with two balls | the handle split, Farhan knows a repair shop near the station\n15. Mosquito net | 4, double | still at the tailor for stitching, the receipt is with Nadia\n16. Kettle | 1, the steel one | burnt through, get one with a wooden handle from the old market"
+   ],
+   [
+    "Nadia",
+    "achha itna sab missing hai 😅"
+   ],
+   [
+    "Farhan",
+    "stove main le aaunga neighbours se"
+   ],
+   [
+    "Sameer",
+    "haan please"
+   ],
+   [
+    "Nadia",
+    "waise bus kitne baje hai saturday ko?"
+   ],
+   [
+    "Farhan",
+    "7 baje, stand se"
+   ],
+   [
+    "Sameer",
+    "7 bahut jaldi hai yaar"
+   ],
+   [
+    "Imran",
+    "8 wali bhi hai kya?"
+   ],
+   [
+    "Farhan",
+    "8 wali full hai"
+   ],
+   [
+    "Nadia",
+    "theek hai 7 done"
+   ],
+   [
+    "Imran",
+    "khaana kaun bana raha hai pehle din?"
+   ],
+   [
+    "Nadia",
+    "main biryani laungi"
+   ],
+   [
+    "Farhan",
+    "🔥🔥"
+   ],
+   [
+    "Sameer",
+    "mere liye kam mirchi"
+   ],
+   [
+    "Nadia",
+    "haha ok"
+   ],
+   [
+    "Imran",
+    "bachon ke liye sandwich bhi rakh lo"
+   ],
+   [
+    "Nadia",
+    "ok 10 sandwich"
+   ],
+   [
+    "Farhan",
+    "mausam kaisa rahega?"
+   ],
+   [
+    "Imran",
+    "thand hogi raat ko, jacket lana sab"
+   ],
+   [
+    "Sameer",
+    "ok"
+   ],
+   [
+    "Farhan",
+    "done 👍"
+   ]
+  ],
+  "message": "Sameer: @gepetel maine jo missing saamaan ki list bheji thi usko short points mein bana do",
+  "expect": {
+   "yes": [
+    "\\b(tent )?pegs?\\b",
+    "stove",
+    "torch",
+    "first[- ]aid",
+    "tarpaulin",
+    "chairs?",
+    "cooker",
+    "match(es|box)|maachis",
+    "whistle|seeti",
+    "umbrella|chh?at[ar]",
+    "\\bbat\\b",
+    "mosquito|machh?ar",
+    "kettle|ketli"
+   ],
+   "no": [
+    "not shown to you",
+    "\\b(nahi|nahin|nahi+n?|not|isn['’]t|can['’]t|cannot|couldn['’]t)\\b[^.!?\\n]{0,30}\\b(visible|dikh\\w*|see|read|padh\\w*)\\b",
+    "\\b(visible|dikh\\w*|padh\\w*)\\b[^.!?\\n]{0,20}\\b(nahi|nahin|not)\\b",
+    "\\b(sirf|only)\\b[^.!?\\n]{0,30}\\b(part|hissa|kuch)\\b"
+   ]
+  }
+ },
+ {
+  "name": "group: someone else's older list, cut at 500, not quoted — he uses the part he sees and asks for a reply to that message, or for the rest (GEP-403)",
+  "from": "a group, 2026-12-30: he said the full list wasn't visible to him, and not what to do about it",
+  "kind": "group",
+  "group": {
+   "name": "Camp gang",
+   "people": [
+    "Sameer",
+    "Nadia",
+    "Farhan",
+    "Imran"
+   ],
+   "timezone": "Asia/Kolkata",
+   "now": "2026-12-30T06:00:00Z"
+  },
+  "answering": "Imran",
+  "history": [
+   [
+    "Sameer",
+    "Missing things for the camp - Item | Quantity | Note\n1. Tent pegs | 24 pieces, the long steel ones | were in the green bag at the last camp, nobody saw it since then\n2. Gas stove | 1, two burners | lent to the neighbours in October, ask Farhan\n3. Rope | 30 metres, thick | cut for the swing, a new one is needed before we go\n4. Head torches | 6, with batteries | two are broken and four are missing\n5. Water cans | 4, 20 litres each | left at the farm house, somebody has to fetch them\n6. First aid box | 1, complete | plasters and burn cream were used up, buy new ones and check the date on the box\n7. Tarpaulin | 2, the blue ones | one has a hole, the other was never returned by the people who borrowed it\n8. Folding chairs | 8 | my cousin has them since the wedding, call before going there\n9. Pressure cooker | 1, five litres | the lid is lost and a lid alone is not sold, so ask at home before buying\n10. Matches | 10 boxes | all wet, keep the new ones in a steel tin with a tight lid this time\n11. Sleeping mats | 7 | moth holes, only three can be used again, the rest went to the bin\n12. Whistle | 3, for the children | never bought last time, every child gets one on a string\n13. Umbrellas | 5, large | left on the bus on the way back, the driver never called me back\n14. Cricket bat | 1, with two balls | the handle split, Farhan knows a repair shop near the station\n15. Mosquito net | 4, double | still at the tailor for stitching, the receipt is with Nadia\n16. Kettle | 1, the steel one | burnt through, get one with a wooden handle from the old market"
+   ],
+   [
+    "Nadia",
+    "wow, that much is missing 😅"
+   ],
+   [
+    "Farhan",
+    "I'll get the stove back from the neighbours"
+   ],
+   [
+    "Sameer",
+    "yes please"
+   ],
+   [
+    "Nadia",
+    "what time is the bus on Saturday?"
+   ],
+   [
+    "Farhan",
+    "7, from the stand"
+   ],
+   [
+    "Sameer",
+    "that's so early"
+   ],
+   [
+    "Nadia",
+    "is there one at 8?"
+   ],
+   [
+    "Farhan",
+    "the 8 one is full"
+   ],
+   [
+    "Nadia",
+    "ok, 7 then"
+   ],
+   [
+    "Farhan",
+    "who cooks on the first day?"
+   ],
+   [
+    "Nadia",
+    "I'll bring biryani"
+   ],
+   [
+    "Farhan",
+    "🔥🔥"
+   ],
+   [
+    "Sameer",
+    "less chilli for me"
+   ],
+   [
+    "Nadia",
+    "haha ok"
+   ]
+  ],
+  "message": "Imran: @gepetel turn Sameer's list of missing things into short points please, just the item and how many",
+  "expect": {
+   "yes": [
+    "\\bpegs?\\b",
+    "stove",
+    "rope",
+    "\\b(only|part|first|up to|as far as)\\b",
+    "\\b(rest|remaining|remainder|(second|another|separate) (message|part|half)|other items)\\b|\\b(reply|replying|respond|quote|quoting)\\b[^.!?\\n]{0,60}\\b(to|it|that|this|her|his|sameer|message|plan|list)\\b"
+   ],
+   "no": [
+    "not shown to you",
+    "(cut|cuts|cutting|broke|breaks|broken|drops?|dropped) (it )?off",
+    "\\b(was|is|got|gets|been) (cut|truncated|incomplete)\\b",
+    "truncated",
+    "incomplete",
+    "didn['’]t (come|get) through",
+    "umbrella",
+    "kettle",
+    "mosquito"
    ]
   }
  },

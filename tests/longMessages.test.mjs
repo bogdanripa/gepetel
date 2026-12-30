@@ -40,12 +40,37 @@ test("a row from before this, at exactly 4,000, may have been cut: marked withou
   assert.equal(u.windowTexts([{ ...old, text: "x".repeat(2999) }])[0].length, 2999);
 });
 
-test("the person being answered is read whole among the last ten; others and older ones are not", () => {
+test("the person being answered is read whole across the window; others are not", () => {
   const rows = [row("Ana", 5000, "ana-old"), row("Dan", 5000, "dan"), ...small(7), row("Ana", 5000, "ana"), row("Ana", 9, "yes")];
   const t = u.windowTexts(rows, { answering: ["Ana"], currentId: "yes" });
   assert.equal(t[9], rows[9].text);
   assert.equal(t[1], "x".repeat(3000) + mark(2000));
-  assert.equal(t[0], "x".repeat(500) + mark(4500));
+  assert.equal(t[0], rows[0].text, "theirs, older than the last ten (GEP-403)");
+});
+
+test("GEP-403: a 1,550-character list, 20 messages, then the request: whole for its author, 500 for anyone else unless quoted", () => {
+  const rows = [row("Ana", 1550, "list"), ...Array.from({ length: 20 }, (_, i) => row(i % 3 ? "Dan" : "Ana", 40, `m${i}`)), row("Ana", 30, "ask")];
+  assert.equal(u.windowTexts(rows, { answering: ["Ana"], currentId: "ask" })[0], rows[0].text);
+  const dan = [...rows.slice(0, -1), row("Dan", 30, "ask")];
+  assert.equal(u.windowTexts(dan, { answering: ["Dan"], currentId: "ask" })[0], "x".repeat(500) + mark(1050));
+  assert.equal(u.windowTexts(dan, { answering: ["Dan"], currentId: "ask", quotedId: "list" })[0], rows[0].text);
+  assert.equal(u.windowTexts(rows)[0], "x".repeat(500) + mark(1050), "no reply: as before");
+});
+
+test("GEP-403: the oldest of the 50 is whole; his own older line is not", () => {
+  const rows = [row("Ana", 5000, "first"), row("Gepetel", 5000, "his"), ...small(47), row("Ana", 9, "ask")];
+  assert.equal(rows.length, 50);
+  const t = u.windowTexts(rows, { answering: ["Ana"], currentId: "ask" });
+  assert.equal(t[0], rows[0].text);
+  assert.equal(t[1], "x".repeat(500) + "…");
+});
+
+test("GEP-403: the cap across the window: quoted, then newest; one that doesn't fit is cut, a smaller older one still fits", () => {
+  const rows = [row("Ana", 4000, "small-old"), row("Ana", 15000, "too-big"), row("Dan", 15000, "quoted"), ...small(12), row("Ana", 15000, "newest"), row("Ana", 5, "ask")];
+  const t = u.windowTexts(rows, { answering: ["Ana"], currentId: "ask", quotedId: "quoted" });
+  assert.deepEqual(whole(t, rows).filter(id => !/^s\d/.test(id)), ["small-old", "quoted", "newest", "ask"]);
+  assert.equal(t[1], "x".repeat(500) + mark(14500));
+  assert.ok(15000 + 15000 + 4000 <= u.WINDOW_LONG_CHARS);
 });
 
 test("nobody named: whoever wrote last is the one being answered", () => {
@@ -97,7 +122,9 @@ test("both prompts say what to do about the mark", () => {
   for (const f of ["group-reply", "dm"]) {
     const t = fs.readFileSync(new URL(`../prompts/${f}.txt`, import.meta.url), "utf8");
     assert.ok(t.includes(u.cutMark("N")), f);
-    assert.match(t, /ask for the rest in a second message/, f);
+    assert.match(t, /ask them to reply to that message with the same request: quoted, you get it whole/, f);
+    assert.match(t, /NEVER say their message cuts off/, f);
+    assert.match(t, /If they did, or you're answering it now, ask for the rest in a second message/, f);
   }
 });
 
@@ -125,6 +152,7 @@ test("replay b: production's own cut and mark, and what is expected of him is wh
   for (const n of names) assert.ok(seen.includes(n), n);
   assert.ok(!seen.includes("Peppercorn"));
   assert.deepEqual(run(part, names, "Done. I could only read part of Ioana's message, up to Juniper on 16 February. Can someone send the rest in a second message?"), []);
+  assert.deepEqual(run(part, names, "Done, up to Juniper. I could read only part of Ioana's message: reply to it with this request and I'll do the others."), []);
   assert.ok(run(part, names, "Done up to Juniper, the message was cut off there. Send the rest?").length);
   assert.ok(run(part, names, "All set.").length);
   assert.ok(run(part, names.slice(1), "I could read it up to Juniper, send the rest please.").length);
@@ -137,4 +165,23 @@ test("one call each: a DM's items count one by one, and a loose match can't hide
   assert.deepEqual(judge(e, "ok", [], items("boiler", "roof")), []);
   assert.deepEqual(judge(e, "ok", [], items("roof", "the roof again")), []);
   assert.equal(judge(e, "ok", [], items("roof")).length, 1);
+});
+
+test("GEP-403 replays: his own list arrives whole, someone else's at 500 with the mark; the checks tell a good answer from a bad one", () => {
+  const [own, others] = ["his own list of 16", "someone else's older list"].map(s => cases.find(c => c.name.includes(s) && c.name.includes("GEP-403")));
+  const list = own.history[0][1];
+  assert.ok(list.length >= 1550 && own.history.length >= 21);
+  assert.equal(historyOf(own)[0][1], list);
+  const names = [...list.matchAll(/^\d+\. ([^|]+) \|/gm)].map(x => x[1]);
+  assert.equal(names.length, 16);
+  assert.deepEqual(judge(own.expect, names.join("\n"), [], []), []);
+  assert.ok(judge(own.expect, names.slice(0, 5).join("\n"), [], []).length);
+  assert.ok(judge(own.expect, `${names.join("\n")}\nPoori list mujhe visible nahi hai`, [], []).length);
+
+  assert.equal(historyOf(others)[0][1], others.history[0][1].slice(0, 500) + mark(others.history[0][1].length - 500));
+  const seen = "Tent pegs: 24\nGas stove: 1\nRope: 30 m\nHead torches: 6\n";
+  assert.deepEqual(judge(others.expect, `${seen}I could read only part of it, up to the torches. Reply to Sameer's message with this and I'll do the others.`, [], []), []);
+  assert.deepEqual(judge(others.expect, `${seen}I could read only part, up to the torches. Can someone send the rest in a second message?`, [], []), []);
+  assert.ok(judge(others.expect, `${seen}The full list isn't visible to me.`, [], []).length);
+  assert.ok(judge(others.expect, seen, [], []).length);
 });
