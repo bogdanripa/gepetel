@@ -122,7 +122,8 @@ test("both prompts say what to do about the mark", () => {
   for (const f of ["group-reply", "dm"]) {
     const t = fs.readFileSync(new URL(`../prompts/${f}.txt`, import.meta.url), "utf8");
     assert.ok(t.includes(u.cutMark("N")), f);
-    assert.match(t, /ask them to reply to that message with the request: quoted, you get it whole/, f);
+    assert.match(t, /ask them to reply to that message with the same request: quoted, you get it whole/, f);
+    assert.match(t, /NEVER say their message cuts off/, f);
     assert.match(t, /If they did, or you're answering it now, ask for the rest in a second message/, f);
   }
 });
