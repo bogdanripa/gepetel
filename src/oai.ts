@@ -2863,8 +2863,8 @@ const ALL_TOOLS: OpenAI.Responses.Tool[] = [
   {
     type: "function",
     name: "search_memory",
-    description: "Look through everything saved for this group and the group's last month of messages, by a few words — for something you don't see in what's shown to you.",
-    parameters: { type: "object", properties: { words: { type: "string" } }, required: ["words"], additionalProperties: false },
+    description: "Look through everything saved for this group and the group's last month of messages, by a few words. Call it BEFORE you answer, recommend, ask or search the web, whenever someone mentions something of the group's own (a project, a plan, a name, a file) that isn't explained in the chat you see or that you aren't sure of (one of the options you're asked to choose between counts), or tells you to look above or scroll up: search for the thing they are talking about. A result with `cut` is longer than what you got.",
+    parameters: { type: "object", properties: { words: { type: "string", description: "The name of the thing itself. For several (the options they're choosing between), all the names together in one search. Try other words for it if nothing comes back." } }, required: ["words"], additionalProperties: false },
     strict: false
   },
   {

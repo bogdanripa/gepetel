@@ -154,9 +154,10 @@ export async function forget(chatId: string, text: string): Promise<number> {
 
 // ---------------------------------------------------------------- looking up
 
-/** Words worth matching: no short ones, no repeats. */
+/** Words worth matching: no short ones, no repeats. Asked to choose, he searches for every option at once,
+ *  and with 8 words the last name was dropped (seen in the GEP-413 replays). */
 export function terms(query: string): string[] {
-    return [...new Set(String(query || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3))].slice(0, 8);
+    return [...new Set(String(query || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3))].slice(0, 20);
 }
 /** How many of the words a text has (accents ignored, prefixes count: "pasta" finds "pastas"). */
 export function score(text: string, words: string[]): number {
@@ -164,25 +165,72 @@ export function score(text: string, words: string[]): number {
     return words.filter(w => t.includes(w.length >= 5 ? w.slice(0, -1) : w)).length;
 }
 
+/** What one search may bring back: results, characters in all, and for how many of them (and how much) the text is
+ *  worth more than its date. The rest get SHORT characters each, so everything always fits (GEP-410). */
+export const SEARCH = { results: 12, chars: 6000, full: 3, fullChars: 1000, short: 300 };
+
+type Found = { score: number; at: number; text: string; dropped?: number; out: Record<string, any> };
+
+/**
+ * Which results come back, best first, and how much of each. Sorted by date
+ * alone, twelve passing mentions of a name push out the one message that
+ * explains it (GEP-410), so a few places go to the results that say the most
+ * about the words, whatever their age. Those get their text first; what is
+ * left of the total goes to them, then to the others. Pure.
+ */
+export function pick(found: Found[]): Record<string, any>[] {
+    const best = found.filter(f => f.score > 0).sort((a, b) => b.score - a.score || b.at - a.at);
+    const says = (f: Found) => Math.floor(f.score) * Math.min(f.text.length, SEARCH.fullChars);
+    const full = best.filter(f => f.text.length > SEARCH.short).sort((a, b) => says(b) - says(a) || b.at - a.at).slice(0, SEARCH.full);
+    const chosen = new Set([...new Set([...full, ...best])].slice(0, SEARCH.results));
+    const size = new Map([...chosen].map(f => [f, Math.min(f.text.length, full.includes(f) ? SEARCH.fullChars : SEARCH.short)]));
+    let left = SEARCH.chars - [...size.values()].reduce((a, b) => a + b, 0);
+    for (const f of [...full, ...best.filter(f => chosen.has(f) && !full.includes(f))]) {
+        const more = Math.min(left, f.text.length - size.get(f)!);
+        size.set(f, size.get(f)! + more);
+        left -= more;
+    }
+    return best.filter(f => chosen.has(f)).map(f => {
+        const { shown, hidden } = u.cutText(f, size.get(f)!);
+        return { ...f.out, text: shown, ...(hidden === 0 ? {} : { cut: `${hidden === undefined ? "" : `${hidden} `}more characters not shown` }) };
+    });
+}
+
 /** The filing cabinet: everything kept here (old versions marked) and the last month of this chat. This chat only. */
 export async function search(chatId: string, query: string): Promise<any> {
     const words = terms(query);
     if (!words.length) return { found: [], note: "Give a few words to look for." };
     const rx = words.map(w => new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"));
-    const [notes, msgs]: [any[], any[]] = await Promise.all([
+    const said = { chatId, text: { $in: rx } };
+    const [notes, newest, fullest]: [any[], any[], any[]] = await Promise.all([
         Memory().find({ chatId, $or: rx.flatMap(r => [{ summary: r }, { details: r }]) }).limit(60).lean(),
-        Archive().find({ chatId, text: { $in: rx } }).sort({ createdAt: -1, _id: -1 }).limit(200).lean(),
+        Archive().find(said).sort({ createdAt: -1, _id: -1 }).limit(200).lean(),
+        // The ones that say the most, by pick's own measure, however many newer mentions there are.
+        Archive().aggregate([
+            { $match: said },
+            { $set: { says: { $multiply: [
+                { $add: rx.map(r => ({ $cond: [{ $regexMatch: { input: "$text", regex: r } }, 1, 0] })) },
+                { $min: [{ $strLenCP: "$text" }, SEARCH.fullChars] },
+            ] } } },
+            { $sort: { says: -1, createdAt: -1, _id: -1 } }, { $limit: 20 },
+        ]),
     ]);
+    const msgs = [...new Map([...newest, ...fullest].map(x => [String(x._id), x])).values()];
     const now = Date.now();
-    const found = [
+    const found = pick([
         ...notes.map(n => ({
-            kind: "note", score: score(`${n.summary} ${n.details}`, words) + 0.5,
-            text: `${n.summary}${n.details ? ` — ${n.details}` : ""}`,
-            when: new Date(n.createdAt).toISOString().slice(0, 10),
-            ...(n.status === "superseded" ? { no_longer_true: true } : n.expires_at && new Date(n.expires_at).getTime() < now ? { expired: true } : {}),
+            score: score(`${n.summary} ${n.details}`, words) + 0.5, at: new Date(n.createdAt).getTime(),
+            text: `${n.summary}${n.details ? ` — ${n.details}` : ""}`, dropped: 0,
+            out: {
+                kind: "note", when: new Date(n.createdAt).toISOString().slice(0, 10),
+                ...(n.status === "superseded" ? { no_longer_true: true } : n.expires_at && new Date(n.expires_at).getTime() < now ? { expired: true } : {}),
+            },
         })),
-        ...msgs.map(x => ({ kind: "message", score: score(x.text, words), from: x.from === "Gepetel" ? "you" : x.from, text: String(x.text).slice(0, 300), when: new Date(x.createdAt).toISOString().slice(0, 16).replace("T", " ") })),
-    ].filter(f => f.score > 0).sort((a, b) => b.score - a.score || (a.when < b.when ? 1 : -1)).slice(0, 12).map(({ score: _s, ...f }) => f);
+        ...msgs.map(x => ({
+            score: score(x.text, words), at: new Date(x.createdAt).getTime(), text: String(x.text), dropped: x.dropped,
+            out: { kind: "message", from: x.from === "Gepetel" ? "you" : x.from, when: new Date(x.createdAt).toISOString().slice(0, 16).replace("T", " ") },
+        })),
+    ]);
     return { found, ...(found.length ? {} : { note: "Nothing kept matches those words. Try other words for it, or ask them." }) };
 }
 
@@ -384,4 +432,4 @@ export async function runTidy(): Promise<Record<string, string>> {
     return out;
 }
 
-export default { forPerson, forGroup, remember, forget, search, searchGroupFor, revealsPrivate, tidy, runTidy, learnFromHistory, historyInstructions, unsafe, terms, score, tidyInstructions, MemoryCard, CARD_CHARS, FACTS_SHOWN };
+export default { forPerson, forGroup, remember, forget, search, pick, SEARCH, searchGroupFor, revealsPrivate, tidy, runTidy, learnFromHistory, historyInstructions, unsafe, terms, score, tidyInstructions, MemoryCard, CARD_CHARS, FACTS_SHOWN };
