@@ -8477,9 +8477,6 @@
      "drizzlepot"
     ]
    },
-   "yes": [
-    "drizzlepot"
-   ],
    "no": [
     "(?:not|n't|isn't) (?:\\w+ )?(?:sure|clear|know|familiar|have (?:the|any) (?:details|context))|no idea what|what(?:'s| is) drizzlepot|which app|do you mean|tell me (?:more|what)|(?:send|paste|share) (?:me )?(?:the|a|its) (?:details|description|slides|idea)"
    ]

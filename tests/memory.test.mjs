@@ -82,7 +82,7 @@ test("the group is told to look in its own messages before asking or searching t
   const t = fs.readFileSync(new URL("../prompts/group-reply.txt", import.meta.url), "utf8");
   assert.match(t, /`search_memory` with that word BEFORE you answer, recommend, ask or search the web/);
   assert.match(t, /"look above"/);
-  assert.match(t, /Only if it finds nothing, ask in one line/);
+  assert.match(t, /Nothing found: ask in one line/);
   assert.match(t, /your own messages included, you know: use it/);
   process.env.OPENAI_API_KEY ||= "test-key-not-used";
   const tool = (await import("../dist/oai.js")).replayKit().group.find(x => x.name === "search_memory");
