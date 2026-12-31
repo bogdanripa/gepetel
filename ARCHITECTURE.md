@@ -585,17 +585,29 @@ the pointer is gone and the tool says he no longer has the file.
 
 **The gatekeeper** (`should-reply.txt` / `gpt-5.6-luna`): given Gepetel's last message and the recent conversation, it answers "yes" only if the new message is a direct follow-up *to Gepetel's own line* — an answer, a follow-up question, or a clear continuation. Any topic change, side comment, or conversation between other members returns "no". When in doubt the gatekeeper says "no".
 
+**The over-talking brake** comes first, for any group message without his name in it that would otherwise get a reply or go to the gatekeeper. It counts his lines (words, not reactions) in the last 10 minutes (`BURST_WINDOW_MS`), and code decides, not a prompt: nine replies in four minutes went out in a family group under prompts that said not to overdo it. `brakeDecision` in `util.ts`:
+
+| His lines | The message quotes him | It doesn't quote him |
+|---|---|---|
+| under 5 (`BURST_REPLIES`) | reply | the gate above |
+| 5 to 9 | the gatekeeper decides (GEP-411) | silent |
+| 10 or more (`BURST_QUOTE_LIMIT`) | silent | silent |
+
+- *Quotes him* is `quotesHim`: not a laugh, a tag at someone else, or a reply to a post he only relayed. The gatekeeper then gets the line that was quoted, which may not be his last, and 400 characters of the message's own words besides the quote.
+- Three things lift the brake at any count: his name; the answer to a question he asked (`answersHisQuestion`); and one-on-one, when all those lines went to one member and nobody else wrote in between (`oneOnOne`, GEP-246). Without the brake, the gate above applies.
+- Logged as `silent:talked-enough` when the brake stops a message and `silent:gate-no` when the gatekeeper does. The `Reply gate:` lines in the app log give the count, and the verdict or the limit.
+
 The 5-minute window exists because reacting to messages that arrived long after Gepetel last spoke would be intrusive random interjections. Re-engaging a quiet group is handled deliberately by the unprompted cron, not reactively here.
 
 ---
 
 ## When Gepetel Stays Silent
 
-If the gate decision is "silent" (out-of-window) or the gatekeeper says "no":
+If the gate decision is "silent" (out-of-window), the brake is on, or the gatekeeper says "no":
 
 1. The message is cached in MongoDB (`saveMessage`).
 2. An `Interaction` record is logged with `action: "silent:<reason>"`.
-3. No model call is made, no reply is sent.
+3. No reply is written or sent.
 
 **Catchup mode** (bulk-message processing): if the cached message count for a group exceeds 20, Gepetel calls `updateMessages()` — a silent model pass that consumes the backlog and updates `previousMessageId`. This keeps the conversation thread current so that when Gepetel does eventually reply (reactively or via gossip), the model's context isn't stale. No message is sent to the group.
 

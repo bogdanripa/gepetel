@@ -1208,10 +1208,45 @@ export function addressing(o: { isGroup: boolean; ownText: string; repliedToBot:
 // answers when called by name or when someone answers a question he asked, and
 // lets everything else go. A model's judgement is not what holds this — nine
 // replies in four minutes went out under prompts that said "don't overdo it".
+//
+// A message that quotes him is the exception with a limit of its own (GEP-411):
+// that is how people ask him for more or correct him, and three such messages
+// in five days got silence. From BURST_REPLIES the gatekeeper decides on it;
+// from BURST_QUOTE_LIMIT it is dropped like the rest.
 export const BURST_WINDOW_MS = 10 * 60 * 1000;
 export const BURST_REPLIES = 5;
+export const BURST_QUOTE_LIMIT = 10;
 export function overTalking(hisRecentReplies: number): boolean {
     return hisRecentReplies >= BURST_REPLIES;
+}
+/**
+ * What the brake does with a group message. "off": it doesn't apply, and
+ * replyGateDecision stands. `lines` is his count in the window, `quotesHim` is
+ * quotesHim() above, and `spared` is an answer to a question he asked or the
+ * one-on-one exception below: like his name, those hold at any count.
+ */
+export function brakeDecision(o: { lines: number; byName: boolean; quotesHim: boolean; spared: boolean }): "off" | "gatekeeper" | "silent" {
+    if (o.byName || o.spared || !overTalking(o.lines)) return "off";
+    return o.quotesHim && o.lines < BURST_QUOTE_LIMIT ? "gatekeeper" : "silent";
+}
+
+// The recent conversation as the gatekeeper reads it, oldest first.
+const GATE_LINE_CHARS = 400;
+const gateLine = (from: string, text: string) => `${from === "Gepetel" ? "Gepetel (me)" : from}: ${text}`;
+export function gateConversation(recent: { from: string; text: string }[]): string {
+    return recent.map(m => gateLine(m.from, m.text.slice(0, GATE_LINE_CHARS))).join("\n");
+}
+/**
+ * The same, ending with a new message that quotes him. `recent` comes from the
+ * archive, which already has the message (`current`) but not that it quotes:
+ * that row, and anything that came after it, gives way to the line with the
+ * quote in it. The limit is on their own words, so the quote takes none of it.
+ */
+export function gateConversationQuoting(recent: { from: string; text: string; current?: boolean }[], author: string, ownText: string, quotedText: string): string {
+    const now = recent.findIndex(m => m.current);
+    const before = now < 0 ? recent : recent.slice(0, now);
+    const line = gateLine(author, formatQuotedContext({ from: "Gepetel", text: quotedText }, ownText.slice(0, GATE_LINE_CHARS)));
+    return [...(before.length ? [gateConversation(before)] : []), line].join("\n");
 }
 
 // The brake is for a group talking among itself, not for one person who is
@@ -3085,7 +3120,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     publicBaseUrl, localTimeToDate, looksLikeExtractionAttempt,
     documentMark, unreadMark, readFromLine, lineOnceRead, gapMarker, humanGap, CONVERSATION_GAP_MS, gossipConversation,
     isGroupChatId, isPrivateChatId, normalizeMentions, isMentioned, anonymousHandle, isAnonymousHandle, isPlaceholderName,
-    cleanWhatsAppText, productLink, urlsIn, toolUrlsOf, productKeys, guardProductLinks, logLinkFix, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, sameReminderSubject, refinesReminder, refinedTitle, REFINE_WINDOW_MS, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, quotesHim, addressing, overTalking, oneOnOne, BURST_WINDOW_MS, BURST_REPLIES, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
+    cleanWhatsAppText, productLink, urlsIn, toolUrlsOf, productKeys, guardProductLinks, logLinkFix, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, sameReminderSubject, refinesReminder, refinedTitle, REFINE_WINDOW_MS, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, quotesHim, addressing, overTalking, brakeDecision, gateConversation, gateConversationQuoting, oneOnOne, BURST_WINDOW_MS, BURST_REPLIES, BURST_QUOTE_LIMIT, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
     CALLING_CODES, dominantBy, countryOf, inferRegion, inferLanguage, replyLanguage, secretEquals, basicAuthPassword, inferTimezone, currentTimeString,
     GROUP_LOCATION_DAYS, isTimeZone, canonicalZone, groupZone, groupZoneLapses, groupNowLine, groupLocationInput,
     activeHoursFromHistogram, pickSendHourUTC, computeNextUnpromptedAt,

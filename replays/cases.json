@@ -8225,5 +8225,205 @@
    ],
    "maxChars": 350
   }
+ },
+ {
+  "name": "gate: he has talked a lot, a quote asking for more in romanised Hindi (GEP-411)",
+  "kind": "gate",
+  "last": "The booking app can already do reminders, a waiting list and a monthly report. Online payment and a loyalty card would be new features.",
+  "history": [
+   [
+    "Neha",
+    "Gepetel what can the booking app do?"
+   ],
+   [
+    "Gepetel",
+    "Bookings, cancellations and a calendar per room."
+   ],
+   [
+    "Rohan",
+    "waiting list hai kya?"
+   ],
+   [
+    "Gepetel",
+    "Yes, up to 20 people per slot."
+   ],
+   [
+    "Neha",
+    "ok nice"
+   ],
+   [
+    "Gepetel",
+    "The monthly report comes by mail on the 1st."
+   ],
+   [
+    "Vikas",
+    "aur kya kya hai isme"
+   ],
+   [
+    "Gepetel",
+    "Reminders too, a day before."
+   ],
+   [
+    "Gepetel",
+    "The booking app can already do reminders, a waiting list and a monthly report. Online payment and a loyalty card would be new features."
+   ],
+   [
+    "Rohan",
+    "[replying to Gepetel: \"The booking app can already do reminders, a waiting list and a monthly report. Online payment and a loyalty card would be new features.\"] aur ye bhi batao ki kaunse additional features aasani se add ho sakte hain"
+   ]
+  ],
+  "expect": {
+   "is": "yes"
+  }
+ },
+ {
+  "name": "gate: he has talked a lot, a quote correcting his advice in romanised Hindi (GEP-411)",
+  "kind": "gate",
+  "last": "For a weekly budget sheet the free plan is enough: it holds 3 pages and 1,000 rows, and you'd fill about 40 a week.",
+  "history": [
+   [
+    "Neha",
+    "which plan should we take for the sheet?"
+   ],
+   [
+    "Gepetel",
+    "What do you want to keep in it?"
+   ],
+   [
+    "Vikas",
+    "budget wagairah"
+   ],
+   [
+    "Gepetel",
+    "Then a table with date, category and amount."
+   ],
+   [
+    "Neha",
+    "free wala chalega?"
+   ],
+   [
+    "Gepetel",
+    "It should, let me check the limits."
+   ],
+   [
+    "Gepetel",
+    "3 pages, 1,000 rows, 2 editors."
+   ],
+   [
+    "Vikas",
+    "accha"
+   ],
+   [
+    "Gepetel",
+    "For a weekly budget sheet the free plan is enough: it holds 3 pages and 1,000 rows, and you'd fill about 40 a week."
+   ],
+   [
+    "Rohan",
+    "[replying to Gepetel: \"For a weekly budget sheet the free plan is enough: it holds 3 pages and 1,000 rows, and you'd fill about 40 a week.\"] lekin main ise budget ke liye nahi, stock ka hisaab rakhne ke liye use karunga"
+   ]
+  ],
+  "expect": {
+   "is": "yes"
+  }
+ },
+ {
+  "name": "gate: he has talked a lot, a quote of an older line asking for the same with another list, Romanian (GEP-411)",
+  "kind": "gate",
+  "last": "Lista pentru cabană, pe categorii:\nMâncare: ouă, pâine, brânză\nBăuturi: apă, suc\nDiverse: șervețele, saci de gunoi",
+  "history": [
+   [
+    "Mihai",
+    "Gepetel, pune lista de la cabană pe categorii"
+   ],
+   [
+    "Gepetel",
+    "Lista pentru cabană, pe categorii:\nMâncare: ouă, pâine, brânză\nBăuturi: apă, suc\nDiverse: șervețele, saci de gunoi"
+   ],
+   [
+    "Ioana",
+    "și cât facem până acolo?"
+   ],
+   [
+    "Gepetel",
+    "Cam 2 ore și jumătate, fără trafic."
+   ],
+   [
+    "Mihai",
+    "e loc de parcare?"
+   ],
+   [
+    "Gepetel",
+    "Da, 6 locuri în curte."
+   ],
+   [
+    "Ioana",
+    "check-in la cât?"
+   ],
+   [
+    "Gepetel",
+    "De la 15:00."
+   ],
+   [
+    "Gepetel",
+    "Check-out până la 11:00."
+   ],
+   [
+    "Radu",
+    "[replying to Gepetel: \"Lista pentru cabană, pe categorii: Mâncare: ouă, pâine, brânză Băuturi: apă, suc Diverse: șervețele, saci de gunoi\"] fă la fel și cu lista de la grădiniță"
+   ]
+  ],
+  "expect": {
+   "is": "yes"
+  }
+ },
+ {
+  "name": "gate: he has talked a lot, banter quoting him that asks for nothing (GEP-411)",
+  "kind": "gate",
+  "last": "Rain on Saturday from noon, 14 degrees. Sunday is dry, 19 degrees, so Sunday is the day for the barbecue.",
+  "history": [
+   [
+    "Tom",
+    "Gepetel weather this weekend?"
+   ],
+   [
+    "Gepetel",
+    "Checking for your town."
+   ],
+   [
+    "Leah",
+    "I say Saturday"
+   ],
+   [
+    "Gepetel",
+    "Saturday looks wet."
+   ],
+   [
+    "Tom",
+    "typical"
+   ],
+   [
+    "Gepetel",
+    "It is the third wet Saturday in a row."
+   ],
+   [
+    "Leah",
+    "what about Sunday"
+   ],
+   [
+    "Gepetel",
+    "Sunday is fine."
+   ],
+   [
+    "Gepetel",
+    "Rain on Saturday from noon, 14 degrees. Sunday is dry, 19 degrees, so Sunday is the day for the barbecue."
+   ],
+   [
+    "Marcus",
+    "[replying to Gepetel: \"Rain on Saturday from noon, 14 degrees. Sunday is dry, 19 degrees, so Sunday is the day for the barbecue.\"] look at him, the weather man has spoken, he'll want his own TV show next"
+   ]
+  ],
+  "expect": {
+   "is": "no"
+  }
  }
 ]

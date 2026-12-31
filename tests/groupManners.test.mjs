@@ -268,3 +268,58 @@ test("GEP-296: quoting a line of his own still wakes him", () => {
     assert.equal(decide({ ownText: "and tomorrow?", quotedFrom: "Gepetel", quotedText }).mentioned, true, quotedText);
   }
 });
+
+// GEP-411: while the brake is on, a message that quotes him goes to the
+// gatekeeper up to a second limit. Three requests that quoted him in five days
+// were dropped as talked-enough. The same steps app.ts takes, without a model.
+function braked({ lines, ownText = "and which ones are easy to add", quotedFrom = null, quotedText = "It can do A, B and C.", spared = false }) {
+  const { byName, mentioned, repliedToBot } = decide({ ownText, quotedFrom, quotedText });
+  const brake = u.brakeDecision({ lines, byName, quotesHim: repliedToBot, spared });
+  return brake === "off" ? u.replyGateDecision({ isGroupMessage: true, mentioned, gapMs: 60_000 }).decision : brake;
+}
+
+test("GEP-411: a quote of him: replied to under 5 lines, judged from 5 to 9, silent from 10", () => {
+  const at = lines => braked({ lines, quotedFrom: "Gepetel" });
+  assert.deepEqual([0, 4, 5, 9, 10, 25].map(at), ["reply", "reply", "gatekeeper", "gatekeeper", "silent", "silent"]);
+  assert.deepEqual([u.BURST_REPLIES, u.BURST_QUOTE_LIMIT], [5, 10]);
+});
+
+test("GEP-411: no quote of him and no name: as before", () => {
+  assert.deepEqual([4, 5, 9, 10].map(lines => braked({ lines })), ["consult", "silent", "silent", "silent"]);
+  assert.equal(braked({ lines: 5, quotedFrom: "Ana" }), "silent", "a quote of somebody else is not a quote of him");
+});
+
+test("GEP-411: a laugh, a tag at someone else and a relayed post stay silent under the brake", () => {
+  for (const lines of [5, 9, 10]) {
+    assert.equal(braked({ lines, ownText: "haha 😂", quotedFrom: "Gepetel" }), "silent");
+    assert.equal(braked({ lines, ownText: "@Dan look at this", quotedFrom: "Gepetel" }), "silent");
+    for (const quotedText of RELAYED) assert.equal(braked({ lines, quotedFrom: "Gepetel", quotedText }), "silent", quotedText);
+  }
+});
+
+test("GEP-411: his name, an answer to his question and one-on-one hold at any count", () => {
+  for (const lines of [5, 9, 10, 25]) {
+    assert.equal(braked({ lines, ownText: "@gepetel and which are easy?" }), "reply");
+    assert.equal(braked({ lines, ownText: "@gepetel and which are easy?", quotedFrom: "Gepetel" }), "reply");
+    assert.equal(braked({ lines, spared: true }), "consult", "handed to the gate, not forced");
+    assert.equal(braked({ lines, spared: true, quotedFrom: "Gepetel" }), "reply");
+  }
+});
+
+test("GEP-411: the gatekeeper reads the quoted line and 400 characters of their own words", () => {
+  const own = "x".repeat(399) + "Y" + "z".repeat(200), quoted = "q".repeat(300);
+  const recent = [
+    { from: "Ana", text: "a".repeat(500) },
+    { from: "Gepetel", text: "Something newer." },
+    { from: "Dan", text: own, current: true },
+    { from: "Ana", text: "written after it" },
+  ];
+  const lines = u.gateConversationQuoting(recent, "Dan", own, quoted).split("\n");
+  assert.equal(lines.length, 3, "the archived copy of the message is replaced, not repeated");
+  assert.equal(lines[0], `Ana: ${"a".repeat(400)}`);
+  assert.equal(lines[1], "Gepetel (me): Something newer.");
+  assert.ok(lines[2].startsWith('Dan: [replying to Gepetel: "qqq'));
+  assert.ok(lines[2].endsWith(own.slice(0, 400)), "none of the 400 goes to the quote");
+  // The archive failed or doesn't have it yet: the new line is still there.
+  assert.equal(u.gateConversationQuoting([], "Dan", "and B?", "A."), 'Dan: [replying to Gepetel: "A."] and B?');
+});
