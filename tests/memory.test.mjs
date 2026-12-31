@@ -45,3 +45,46 @@ test("from a 1:1 a member can look into their group; never the other way", async
 test("nothing private goes into a group from a group's chat id", async () => {
   await assert.rejects(() => mem.revealsPrivate("120363392171791536@g.us", "hi"), /only in their own private chat/);
 });
+
+// GEP-410: what a search brings back.
+const said = (text, at, score = 1) => ({ score, at, text, dropped: 0, out: { kind: "message", at } });
+const total = r => r.reduce((n, x) => n + x.text.length, 0);
+
+test("an old explanation keeps its place among newer mentions, and most of its text", () => {
+  const r = mem.pick([said("E".repeat(1200), 1), ...Array.from({ length: 20 }, (_, i) => said("drizzlepot?", 10 + i))]);
+  assert.equal(r.length, 12);
+  assert.equal(r.at(-1).text.length, 1200);
+  assert.equal(r.at(-1).cut, undefined);
+  assert.deepEqual(r.slice(0, 11).map(x => x.at), Array.from({ length: 11 }, (_, i) => 29 - i));
+});
+
+test("a better match still comes first, and a long message with one of the words doesn't beat one with both", () => {
+  const long = [1, 2, 3].map(i => said("x".repeat(3000), 100 + i));
+  const r = mem.pick([said("both", 5, 2), said("B".repeat(900), 1, 2), ...long]);
+  assert.deepEqual(r.map(x => x.at), [5, 1, 103, 102, 101]);
+  assert.equal(r[1].text.length, 900);
+});
+
+test("the total holds, every result keeps something, and a cut says how much is missing", () => {
+  const r = mem.pick(Array.from({ length: 15 }, (_, i) => said(String(i % 10).repeat(5000), i)));
+  assert.equal(r.length, 12);
+  assert.ok(total(r) <= mem.SEARCH.chars, `${total(r)}`);
+  assert.ok(r.every(x => x.text.length >= 300 && x.cut === `${5000 - x.text.length} more characters not shown`));
+  assert.equal(r.filter(x => x.text.length >= 1000).length, 3);
+  const [archived] = mem.pick([{ ...said("a".repeat(400), 1), dropped: 70 }]);
+  assert.equal(archived.cut, "70 more characters not shown");
+  const [old] = mem.pick([{ ...said("a".repeat(4000), 1), dropped: undefined }]);
+  assert.equal(old.cut, "more characters not shown", "cut before cuts were counted");
+});
+
+test("the group is told to look in its own messages before asking or searching the web", async () => {
+  const fs = await import("node:fs");
+  const t = fs.readFileSync(new URL("../prompts/group-reply.txt", import.meta.url), "utf8");
+  assert.match(t, /call `search_memory` with its name BEFORE you answer, recommend, ask or search the web/);
+  assert.match(t, /unless the chat explains EACH one they mention, options to pick from included, and when told to "look above"/);
+  assert.match(t, /Nothing found: ask in one line/);
+  assert.match(t, /your own messages included, you know: use it/);
+  process.env.OPENAI_API_KEY ||= "test-key-not-used";
+  const tool = (await import("../dist/oai.js")).replayKit().group.find(x => x.name === "search_memory");
+  assert.match(tool.description, /BEFORE you answer, recommend, ask or search the web/);
+});

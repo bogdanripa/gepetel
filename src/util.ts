@@ -1483,11 +1483,16 @@ export type WindowRow = { id?: string; from: string; text: string; dropped?: num
 /** Up to `max` characters of a stored message. A cut is marked, counted from the
  *  original's length. His own lines end in a plain "…": he copies how he talks. */
 export function shownText(row: WindowRow, max: number): string {
+    const { shown, hidden } = cutText(row, max);
+    if (hidden === 0) return shown;
+    return row.from === "Gepetel" ? `${shown}…` : `${shown} ${cutMark(hidden)}`;
+}
+/** The first `max` characters of a stored message, and how many of the original
+ *  are left out: 0 when it is whole, undefined when it was cut before cuts were counted. */
+export function cutText(row: Pick<WindowRow, "text" | "dropped">, max: number): { shown: string; hidden: number | undefined } {
     const text = String(row.text || ""), shown = firstChars(text, max);
-    const uncounted = row.dropped === undefined && text.length === ARCHIVE_TEXT_WAS;
-    const hidden = text.length - shown.length + (row.dropped || 0);
-    if (!hidden && !uncounted) return text;
-    return row.from === "Gepetel" ? `${shown}…` : `${shown} ${cutMark(uncounted ? undefined : hidden)}`;
+    if (row.dropped === undefined && text.length === ARCHIVE_TEXT_WAS) return { shown, hidden: undefined };
+    return { shown, hidden: text.length - shown.length + (row.dropped || 0) };
 }
 
 /** Who and what a reply is for. `answering`: the people, by the name their
@@ -3093,7 +3098,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     CONTINUATION_WINDOW_MS, replyGateDecision, answersHisQuestion, reactionOnly, looksReadOnlyTool, ASKED_ONLY_MS, askedOnlyUntil, isAskedOnly,
     BOT_PHONE_DIGITS, BOT_PHONE_DISPLAY, rosterHasBot, groupMembership, removesBot, stripBot, phoneDigits, isParticipant, firstName, shouldGreetGroup, REJOIN_SILENCE_MS,
     CREATOR_NAME, isOutOfCredits, outOfCreditsMessage, OUT_OF_CREDITS_NOTE, dmLimitMessage, dmUnlimited, memoryArgsBrief,
-    splitBill, nextOccurrence, htmlToText, parseSince, timeAgo, ARCHIVE_TEXT_MAX, WINDOW_LONG_CHARS, cutMark, dropCutMarks, PICTURE_SENT, dropPictureWords, archivedText, shownText, windowTexts, formatQuotedContext, formatReaction,
+    splitBill, nextOccurrence, htmlToText, parseSince, timeAgo, ARCHIVE_TEXT_MAX, WINDOW_LONG_CHARS, cutMark, dropCutMarks, PICTURE_SENT, dropPictureWords, archivedText, shownText, cutText, windowTexts, formatQuotedContext, formatReaction,
     splitEvenly, computeBalances, settleUp, formatAmount, currencyForRegion, convertBook,
     localParts, isTaskDue, isTaskMissed, CATCHUP_HOURS, normalizeDaysOfWeek, normalizeDaysOfMonth, describeSchedule, postsOnDate, editSkipDates, MAX_SKIP_DATES, weeksBetween, WORKDAYS,
     TASK_KINDS, MAX_POLL_OPTIONS, validateTaskPayload, attributeToScheduler, endsWithCredit, isRelayedPost, stripCredit, groupAnswer, postKey, DUPLICATE_POST_WINDOW_MS, isValidLocalDate, tagMembers, scrubHandles, scrubTagged, untaggedHandles, refreshedRoster,

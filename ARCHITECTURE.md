@@ -198,8 +198,16 @@ Details that matter:
   is what carries the tool results back to the model. It is short-lived by
   construction and never stored.
 - **Long-range facts live in `Memory`** (`remember_fact` / `list_memories`), not in
-  the window. Anything older than 50 messages is recoverable only if it was saved
-  there.
+  the window. Anything older than 50 messages is reached with `search_memory`: the
+  notes, and this chat's last month in the archive.
+- **`search_memory` (`memory.search`, GEP-410).** In a group he calls it before he
+  answers, asks or searches the web about something of the group's own that he can't
+  see. It returns at most 12 results and 6,000 characters of text (`memory.SEARCH`).
+  Best match first, then newest, except that up to 3 places go to the results that
+  say the most about the words, whatever their age: twelve newer mentions of a name
+  don't push out the message that explains it. Those get at least 1,000 characters
+  each, the others 300, and what is left of the total is shared out in that order.
+  A result that is cut says so in `cut`.
 
 ---
 
