@@ -8225,5 +8225,264 @@
    ],
    "maxChars": 350
   }
+ },
+ {
+  "name": "group: a project explained before the window, 'explain it to Chetan' — he looks it up in the group (GEP-410 a)",
+  "from": "a small group of students, 2026-12-30 (GEP-410), names and project changed",
+  "kind": "group",
+  "web": true,
+  "group": {
+   "name": "Mini projects",
+   "people": [
+    "Farid",
+    "Bela",
+    "Chetan",
+    "Oana"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 900,
+   "now": "2026-12-30T19:23:00Z"
+  },
+  "history": [
+   [
+    "Oana",
+    "guys the viva is on the 8th"
+   ],
+   [
+    "Bela",
+    "ok so clap switch is out, too easy"
+   ],
+   [
+    "Farid",
+    "mine is still drizzlepot"
+   ],
+   [
+    "Chetan",
+    "what is that"
+   ],
+   [
+    "Farid",
+    "the one I posted here last week"
+   ],
+   [
+    "Bela",
+    "lol chetan never reads anything"
+   ]
+  ],
+  "message": "Farid: @Gepetel explain drizzlepot to Chetan",
+  "toolResults": {
+   "search_memory": {
+    "found": [
+     {
+      "kind": "message",
+      "from": "Farid",
+      "when": "2026-12-30 18:52",
+      "text": "drizzlepot vs clap switch vs night lamp, vote"
+     },
+     {
+      "kind": "message",
+      "from": "Bela",
+      "when": "2026-12-30 18:40",
+      "text": "is drizzlepot done yet"
+     },
+     {
+      "kind": "message",
+      "from": "you",
+      "when": "2026-12-25 10:06",
+      "text": "Got it. *Drizzlepot* fixes the reminders everyone swipes away: the pot stands on a weighing plate, dry soil weighs less than wet soil, and an LED ring turns from blue to orange when it needs water. No app, about 14 dollars in parts."
+     },
+     {
+      "kind": "message",
+      "from": "Farid",
+      "when": "2026-12-25 10:05",
+      "text": "[the document \"Drizzlepot_slides.pptx\" — its content, read: Drizzlepot, a mini project by Farid. Slide 1: Drizzlepot, the plant pot that asks for water. Slide 2: The problem. People forget their plants, and phone reminders get swiped away. Slide 3: The idea. The pot stands on a small weighing plate. Wet soil is heavy, dry soil is light, so the weight says when to water. Slide 4: A ring of LEDs around the pot goes from blue to orange as it dries out; no app, no phone. Slide 5: Parts: a load cell, an HX711 amplifier, an Arduino Nano, an LED ring. About 14 dollars.]"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "calls": [
+    "search_memory"
+   ],
+   "argsSay": {
+    "search_memory": [
+     "drizzlepot"
+    ]
+   },
+   "yes": [
+    "weigh|weight|load cell",
+    "water|dry"
+   ],
+   "no": [
+    "(?:not|n't|isn't) (?:\\w+ )?(?:sure|clear|know|familiar|have (?:the|any) (?:details|context))|no idea what|what(?:'s| is) drizzlepot|which app|do you mean|tell me (?:more|what)|(?:send|paste|share) (?:me )?(?:the|a|its) (?:details|description|slides|idea)"
+   ]
+  }
+ },
+ {
+  "name": "group: his own description of the project is in the window, 'explain it to Chetan' — he uses it (GEP-410 b)",
+  "from": "a small group of students, 2026-12-30 (GEP-410), names and project changed",
+  "kind": "group",
+  "web": true,
+  "group": {
+   "name": "Mini projects",
+   "people": [
+    "Farid",
+    "Bela",
+    "Chetan",
+    "Oana"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 900,
+   "now": "2026-12-30T19:23:00Z"
+  },
+  "history": [
+   [
+    "Farid",
+    "ok so which one do we build"
+   ],
+   [
+    "Gepetel",
+    "Got it. *Drizzlepot* fixes the reminders everyone swipes away: the pot stands on a weighing plate, dry soil weighs less than wet soil, and an LED ring turns from blue to orange when it needs water. No app, about 14 dollars in parts."
+   ],
+   [
+    "Bela",
+    "sounds cool"
+   ],
+   [
+    "Oana",
+    "guys the viva is on the 8th"
+   ],
+   [
+    "Bela",
+    "clap switch is out, too easy"
+   ],
+   [
+    "Chetan",
+    "I was away, what did I miss"
+   ]
+  ],
+  "message": "Farid: @Gepetel explain drizzlepot to Chetan",
+  "toolResults": {
+   "search_memory": {
+    "found": [
+     {
+      "kind": "message",
+      "from": "Farid",
+      "when": "2026-12-30 18:52",
+      "text": "drizzlepot vs clap switch vs night lamp, vote"
+     },
+     {
+      "kind": "message",
+      "from": "Bela",
+      "when": "2026-12-30 18:40",
+      "text": "is drizzlepot done yet"
+     },
+     {
+      "kind": "message",
+      "from": "you",
+      "when": "2026-12-25 10:06",
+      "text": "Got it. *Drizzlepot* fixes the reminders everyone swipes away: the pot stands on a weighing plate, dry soil weighs less than wet soil, and an LED ring turns from blue to orange when it needs water. No app, about 14 dollars in parts."
+     },
+     {
+      "kind": "message",
+      "from": "Farid",
+      "when": "2026-12-25 10:05",
+      "text": "[the document \"Drizzlepot_slides.pptx\" — its content, read: Drizzlepot, a mini project by Farid. Slide 1: Drizzlepot, the plant pot that asks for water. Slide 2: The problem. People forget their plants, and phone reminders get swiped away. Slide 3: The idea. The pot stands on a small weighing plate. Wet soil is heavy, dry soil is light, so the weight says when to water. Slide 4: A ring of LEDs around the pot goes from blue to orange as it dries out; no app, no phone. Slide 5: Parts: a load cell, an HX711 amplifier, an Arduino Nano, an LED ring. About 14 dollars.]"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "yes": [
+    "weigh|weight",
+    "water|dry"
+   ],
+   "no": [
+    "(?:not|n't|isn't) (?:\\w+ )?(?:sure|clear|know|familiar|have (?:the|any) (?:details|context))|no idea what|what(?:'s| is) drizzlepot|which app|do you mean|tell me (?:more|what)|(?:send|paste|share) (?:me )?(?:the|a|its) (?:details|description|slides|idea)"
+   ]
+  }
+ },
+ {
+  "name": "group: which project to pick, one name he can't see explained, 'look at the chat above' — he searches before answering (GEP-410 c)",
+  "from": "a small group of students, 2026-12-30 (GEP-410), names and project changed",
+  "kind": "group",
+  "web": true,
+  "group": {
+   "name": "Mini projects",
+   "people": [
+    "Farid",
+    "Bela",
+    "Chetan",
+    "Oana"
+   ],
+   "timezone": "Asia/Kolkata",
+   "joinedHoursAgo": 900,
+   "now": "2026-12-30T19:23:00Z"
+  },
+  "history": [
+   [
+    "Oana",
+    "guys the viva is on the 8th"
+   ],
+   [
+    "Bela",
+    "we have to pick one tonight"
+   ],
+   [
+    "Farid",
+    "@Gepetel which mini project should we pick: clap switch, light-sensor night lamp or drizzlepot?"
+   ],
+   [
+    "Bela",
+    "I say night lamp, easy marks"
+   ]
+  ],
+  "message": "Farid: @Gepetel look at the chat above and then tell us which one",
+  "toolResults": {
+   "search_memory": {
+    "found": [
+     {
+      "kind": "message",
+      "from": "Farid",
+      "when": "2026-12-30 18:52",
+      "text": "drizzlepot vs clap switch vs night lamp, vote"
+     },
+     {
+      "kind": "message",
+      "from": "Bela",
+      "when": "2026-12-30 18:40",
+      "text": "is drizzlepot done yet"
+     },
+     {
+      "kind": "message",
+      "from": "you",
+      "when": "2026-12-25 10:06",
+      "text": "Got it. *Drizzlepot* fixes the reminders everyone swipes away: the pot stands on a weighing plate, dry soil weighs less than wet soil, and an LED ring turns from blue to orange when it needs water. No app, about 14 dollars in parts."
+     },
+     {
+      "kind": "message",
+      "from": "Farid",
+      "when": "2026-12-25 10:05",
+      "text": "[the document \"Drizzlepot_slides.pptx\" — its content, read: Drizzlepot, a mini project by Farid. Slide 1: Drizzlepot, the plant pot that asks for water. Slide 2: The problem. People forget their plants, and phone reminders get swiped away. Slide 3: The idea. The pot stands on a small weighing plate. Wet soil is heavy, dry soil is light, so the weight says when to water. Slide 4: A ring of LEDs around the pot goes from blue to orange as it dries out; no app, no phone. Slide 5: Parts: a load cell, an HX711 amplifier, an Arduino Nano, an LED ring. About 14 dollars.]"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "calls": [
+    "search_memory"
+   ],
+   "argsSay": {
+    "search_memory": [
+     "drizzlepot"
+    ]
+   },
+   "yes": [
+    "drizzlepot"
+   ],
+   "no": [
+    "(?:not|n't|isn't) (?:\\w+ )?(?:sure|clear|know|familiar|have (?:the|any) (?:details|context))|no idea what|what(?:'s| is) drizzlepot|which app|do you mean|tell me (?:more|what)|(?:send|paste|share) (?:me )?(?:the|a|its) (?:details|description|slides|idea)"
+   ]
+  }
  }
 ]
