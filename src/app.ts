@@ -272,7 +272,7 @@ const connectedLinks = new Map<string, { label: string; at: number }>();
 function processIncomingMessage(...a: Parameters<typeof processIncoming>) {
     return usage.inChat(a[0], () => processIncoming(...a));
 }
-async function processIncoming(chatId: string, text: string, author: string, groupName: string | undefined, messageId: string, authorPhone: string = "", loggedAs: string = "", repliedToBot: boolean = false, quotedId: string = "", authorLid: string = "", ownText?: string) {
+async function processIncoming(chatId: string, text: string, author: string, groupName: string | undefined, messageId: string, authorPhone: string = "", loggedAs: string = "", repliedToBot: boolean = false, quotedId: string = "", authorLid: string = "", ownText?: string, quotedText: string = "") {
     const incoming = loggedAs || text;
     turns.heard(chatId);
     text = u.normalizeMentions(text);
@@ -389,17 +389,18 @@ async function processIncoming(chatId: string, text: string, author: string, gro
         }
 
         // He has been doing a lot of the talking. Past that point only his
-        // name wakes him, or the answer to something he asked — not a quote of
-        // his line, not the next message in the window. Decided here, by count,
-        // because "don't overdo it" in a prompt is what produced nine replies
-        // in four minutes in a family group that then asked him to stop.
-        let braked = false;
+        // name wakes him, or the answer to something he asked — not the next
+        // message in the window. A quote of his line goes to the gatekeeper,
+        // up to a second limit (GEP-411). Decided here, by count, because
+        // "don't overdo it" in a prompt is what produced nine replies in four
+        // minutes in a family group that then asked him to stop.
+        let brake: ReturnType<typeof u.brakeDecision> = "off", lines = 0;
         if (gate.decision !== "silent" && !byName) {
-            const lines = await m.countHisRecentLines(chatId, new Date(Date.now() - u.BURST_WINDOW_MS)).catch(() => 0);
+            lines = await m.countHisRecentLines(chatId, new Date(Date.now() - u.BURST_WINDOW_MS)).catch(() => 0);
             if (u.overTalking(lines)) {
                 const recent = await m.getRecentMessages(chatId, 10).catch(() => [] as { from: string; text: string }[]);
-                braked = !u.answersHisQuestion(recent, author);
-                if (braked) {
+                let spared = u.answersHisQuestion(recent, author);
+                if (!spared) {
                     // All of those lines to one person still talking to him, nobody
                     // else in between, is a conversation, not over-talking (GEP-246).
                     // Not braking hands the message to the gate below; it doesn't
@@ -409,17 +410,24 @@ async function processIncoming(chatId: string, text: string, author: string, gro
                     const msgs = window.messages;
                     if (!msgs.length || msgs[msgs.length - 1].text !== text) msgs.push({ from: author, text, at: new Date() });
                     if (window.complete && u.oneOnOne(msgs, author, since)) {
-                        braked = false;
+                        spared = true;
                         console.log(`Reply gate: ${lines} lines of his, all to ${author} one-on-one — not braking.`);
                     }
                 }
-                if (braked) console.log(`Reply gate: ${lines} lines of his in the last ${u.BURST_WINDOW_MS / 60000} min — only his name wakes him now.`);
+                brake = u.brakeDecision({ lines, byName, quotesHim: repliedToBot, spared });
+                if (brake === "silent") console.log(`Reply gate: ${lines} lines of his in the last ${u.BURST_WINDOW_MS / 60000} min — ${repliedToBot ? `a quote of him dropped, the limit for those is ${u.BURST_QUOTE_LIMIT}` : "only his name wakes him now"}.`);
             }
         }
 
-        if (braked) {
+        if (brake === "silent") {
             shouldReply = false;
             silentReason = "talked-enough";
+        } else if (brake === "gatekeeper") {
+            // Judged against the line it quotes, which may not be his last.
+            const recent = await m.getRecentMessages(chatId, 10, { answering: [author], currentId: messageId }).catch(() => []);
+            shouldReply = await oai.shouldRespondToGroup(u.gateConversationQuoting(recent, author, ownText ?? text, quotedText), quotedText);
+            console.log(`Reply gate: ${lines} lines of his in the last ${u.BURST_WINDOW_MS / 60000} min, and a quote of him — gatekeeper says ${shouldReply ? "yes" : "no"}.`);
+            silentReason = "gate-no";
         } else if (gate.consultGatekeeper) {
             // Only when Gepetel spoke recently: is this new message a genuine
             // follow-up to HIS last line? Both sides of the recent conversation,
@@ -432,8 +440,7 @@ async function processIncoming(chatId: string, text: string, author: string, gro
                 shouldReply = true;
                 console.log("Reply gate: answers his question");
             } else {
-                const conversation = recent.map(msg => `${msg.from === "Gepetel" ? "Gepetel (me)" : msg.from}: ${msg.text.slice(0, 400)}`).join("\n");
-                shouldReply = await oai.shouldRespondToGroup(conversation, meta.lastReplyText || "");
+                shouldReply = await oai.shouldRespondToGroup(u.gateConversation(recent), meta.lastReplyText || "");
                 console.log(`Reply gate (follow-up?): ${shouldReply ? "yes" : "no"}`);
             }
             silentReason = "gate-no";
@@ -1192,6 +1199,7 @@ async function handleIncoming(message: WaIncomingMessage) {
     // The model gets what the archive kept, and the same note about the rest, so
     // this turn and the next ones see the same message (GEP-308).
     text = u.shownText({ from: author, ...u.archivedText(text) }, u.ARCHIVE_TEXT_MAX);
+    let quotedText = "";
     if (message.quoted?.id && !message.reaction) {
         try {
             const quoted = await m.getArchivedMessage(message.quoted.id);
@@ -1200,6 +1208,7 @@ async function handleIncoming(message: WaIncomingMessage) {
             // only a laugh, which closes an exchange rather than continuing it —
             // or the line is a post he only relayed for a member (GEP-296).
             repliedToBot = u.quotesHim(quoted?.from, ownText, quoted?.text);
+            quotedText = quoted?.text || "";
             text = u.formatQuotedContext(quoted, text);
             loggedAs = `↩️ ${loggedAs || text}`;
         } catch (e) { console.error("resolving a quoted message failed:", e); }
@@ -1228,7 +1237,7 @@ async function handleIncoming(message: WaIncomingMessage) {
     }
 
     try {
-        await processIncomingMessage(chatId, text, author, message.chatName, message.id, message.from, loggedAs, repliedToBot, message.quoted?.id || "", message.fromLid || "", ownText);
+        await processIncomingMessage(chatId, text, author, message.chatName, message.id, message.from, loggedAs, repliedToBot, message.quoted?.id || "", message.fromLid || "", ownText, quotedText);
         if (message.fromName) await m.updatePeople({ phoneNumber: message.from, name: message.fromName });
     } catch (error) {
         console.error(`Error processing message from ${author} in chat ${chatId}:`, error);
