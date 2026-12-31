@@ -36,6 +36,12 @@ for (const mentions of [20, 230]) test(`an explanation, then ${mentions} newer m
   assert.equal(found[0].text, "drizzlepot again, 0", "the newest mentions are still there");
 });
 
+test("every option in one search, as he does it: the explanation of the last one is still found", { skip }, async () => {
+  await say([["Farid", EXPLAINED, 5 * 24 * 60], ...Array.from({ length: 30 }, (_, i) => ["Bela", `clap switch or night lamp for the mini project, ${i}`, i + 1])]);
+  const { found } = await search("mini project viva clap switch light-sensor night lamp drizzlepot");
+  assert.ok(found.find(f => f.from === "Farid")?.text.length >= 1000);
+});
+
 test("many long matches stay within the total, and a cut one says so", { skip }, async () => {
   await say(Array.from({ length: 30 }, (_, i) => ["Farid", `drizzlepot ${"y".repeat(4500)}`, i + 1, i ? {} : { dropped: 100 }]));
   const { found } = await search("drizzlepot");

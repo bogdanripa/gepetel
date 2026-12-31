@@ -154,9 +154,10 @@ export async function forget(chatId: string, text: string): Promise<number> {
 
 // ---------------------------------------------------------------- looking up
 
-/** Words worth matching: no short ones, no repeats. */
+/** Words worth matching: no short ones, no repeats. Asked to choose, he searches for every option at once,
+ *  and with 8 words the last name was dropped (seen in the GEP-413 replays). */
 export function terms(query: string): string[] {
-    return [...new Set(String(query || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3))].slice(0, 8);
+    return [...new Set(String(query || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3))].slice(0, 20);
 }
 /** How many of the words a text has (accents ignored, prefixes count: "pasta" finds "pastas"). */
 export function score(text: string, words: string[]): number {

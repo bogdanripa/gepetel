@@ -80,8 +80,8 @@ test("the total holds, every result keeps something, and a cut says how much is 
 test("the group is told to look in its own messages before asking or searching the web", async () => {
   const fs = await import("node:fs");
   const t = fs.readFileSync(new URL("../prompts/group-reply.txt", import.meta.url), "utf8");
-  assert.match(t, /`search_memory` with that word BEFORE you answer, recommend, ask or search the web/);
-  assert.match(t, /"look above"/);
+  assert.match(t, /call `search_memory` with its name BEFORE you answer, recommend, ask or search the web/);
+  assert.match(t, /unless the chat explains EACH one they mention, options to pick from included, and when told to "look above"/);
   assert.match(t, /Nothing found: ask in one line/);
   assert.match(t, /your own messages included, you know: use it/);
   process.env.OPENAI_API_KEY ||= "test-key-not-used";
