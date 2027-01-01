@@ -1141,6 +1141,15 @@ describe("formatQuotedContext", () => {
       '[replying to Ana: "prima а doua"] ok'
     );
   });
+  test("a group message quoted in private says which group, in one line that can't be broken out of", () => {
+    const group = { name: 'the "ski"] trip\n2027', chatId: "1203@g.us" };
+    assert.equal(
+      u.formatQuotedContext({ from: "Gepetel", text: "That's my limit for today." }, "raise it", group),
+      '[replying to Gepetel in the group "the ski trip 2027" (internal id: 1203@g.us): "That\'s my limit for today."] raise it'
+    );
+    assert.equal(u.formatQuotedContext({ text: "ceva" }, "ok", { name: "Ski", chatId: "1203@g.us" }),
+      '[replying to a message in the group "Ski" (internal id: 1203@g.us): "ceva"] ok');
+  });
   test("copes with an unknown sender", () => {
     assert.equal(u.formatQuotedContext({ text: "ceva" }, "ok"), '[replying to: "ceva"] ok');
   });

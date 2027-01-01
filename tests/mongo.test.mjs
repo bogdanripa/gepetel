@@ -1587,7 +1587,7 @@ describe("message archive (reply resolution)", { skip }, () => {
 
   test("stores and resolves a message by its WhatsApp id", async () => {
     await m.archiveMessage(CHAT, "wamid.AAA", "Ana", "hai sâmbătă la munte");
-    assert.deepEqual(await m.getArchivedMessage("wamid.AAA"), { from: "Ana", text: "hai sâmbătă la munte" });
+    assert.deepEqual(await m.getArchivedMessage("wamid.AAA"), { from: "Ana", text: "hai sâmbătă la munte", chatId: CHAT });
   });
 
   test("an unknown id resolves to null, not an error", async () => {
@@ -1603,7 +1603,7 @@ describe("message archive (reply resolution)", { skip }, () => {
 
   test("Gepetel's own messages are archived too, so replies to him resolve", async () => {
     await m.archiveMessage(CHAT, "wamid.CCC", "Gepetel", "am pus poll-ul");
-    assert.deepEqual(await m.getArchivedMessage("wamid.CCC"), { from: "Gepetel", text: "am pus poll-ul" });
+    assert.deepEqual(await m.getArchivedMessage("wamid.CCC"), { from: "Gepetel", text: "am pus poll-ul", chatId: CHAT });
   });
 
   test("a long message is kept whole up to 20,000 characters, with the count of what was dropped", async () => {

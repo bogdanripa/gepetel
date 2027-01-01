@@ -199,7 +199,7 @@ export function dmInstructions(c: Case, all: any[]): string {
     const theirs = [...(c.history || [])].reverse().filter(([f]) => f !== "Gepetel").map(([, t]) => t);
     const language = who.language || u.conversationLanguage([...(String(c.message || "").startsWith("[") ? [] : [String(c.message || "")]), ...theirs].slice(0, 6), `${number}@s.whatsapp.net`);
     const groups = who.groups?.length
-        ? who.groups.map(g => `- "${g.name}" [internal id: ${g.id}] current limit: 20 msgs/day | no filter there: ${g.noFilter ? "ON (you may swear and troll in that group)" : "off"} | timezone: Europe/Bucharest${groupSheets.lineOf((g.sheets || []).map(title => ({ title, sheet_id: "1ExampleSheetForReplays", access: "view", account: "" })))}`).join("\n")
+        ? who.groups.map(g => `- "${g.name}" [internal id: ${g.id}] [internal payment link: https://gepetel.com/pay.html?groupId=${encodeURIComponent(g.id)}&userId=${encodeURIComponent(`${number}@s.whatsapp.net`)}] current limit: 20 msgs/day | no filter there: ${g.noFilter ? "ON (you may swear and troll in that group)" : "off"} | timezone: Europe/Bucharest${groupSheets.lineOf((g.sheets || []).map(title => ({ title, sheet_id: "1ExampleSheetForReplays", access: "view", account: "" })))}`).join("\n")
         : "(none — you do not share any group with this person yet)";
     return p.loadPrompt("dm", { author: who.name || "Ana", groups, howto: dmHowTo.block(all, { botPhone: u.BOT_PHONE_DISPLAY }, !!c.onCall) })
         + `\n\n[Context] Right now it is ${u.currentTimeString(who.timezone || "Europe/Bucharest", who.now ? new Date(who.now) : new Date())}. Use this for any date/time reasoning.`

@@ -206,3 +206,31 @@ test("AC10: raised in a group he has left: nothing is sent there, and the items 
   assert.equal(asked.length, 0);
   assert.deepEqual(await pending(), []);
 });
+
+test("his limit notice quoted in private: the reply is told which group, unless they are not in it", { skip }, async () => {
+  const DM = `${DAN}@s.whatsapp.net`, real = oai.generateReply, heard = [];
+  oai.generateReply = async (_a, message, ...rest) => { heard.push(message); turns.closeTurn(rest[5]); return { answer: "Here's the link.", responseId: "r", waits: "" }; };
+  const inPrivate = async (text, quoting) => {
+    const before = heard.length;
+    const res = await fetch(`${base}/wa`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+      object: "whatsapp_business_account",
+      entry: [{ changes: [{ field: "messages", value: {
+        contacts: [{ wa_id: DAN, profile: { name: "Dan" } }],
+        messages: [{ id: `lim-dm-${++n}`, from: DAN, type: "text", text: { body: text }, context: { id: quoting } }],
+      } }] }],
+    }) });
+    assert.equal(res.status, 200);
+    await until("the private reply", () => heard.length > before);
+    await until("it to be sent", () => sent.filter(s => s.to === DM).length >= heard.length);
+    await settle();
+    return heard.at(-1);
+  };
+  try {
+    await m.archiveMessage(G, "notice-1", "Gepetel", "That's my limit for today.");
+    await group({ name: "" });   // no name of its own: only the label made from its members
+    const label = (await m.getGroupsByParticipant(DM)).find(g => g.chatId === G).name;
+    assert.equal(await inPrivate("raise the limit", "notice-1"), `[replying to Gepetel in the group "${label}" (internal id: ${G}): "That's my limit for today."] raise the limit`);
+    await group({ participants: [u.BOT_PHONE_DIGITS[0], ANA] });
+    assert.equal(await inPrivate("raise the limit", "notice-1"), `[replying to Gepetel: "That's my limit for today."] raise the limit`);
+  } finally { oai.generateReply = real; }
+});

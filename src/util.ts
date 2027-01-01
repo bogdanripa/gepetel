@@ -1604,7 +1604,13 @@ export function windowTexts(rows: WindowRow[], reply?: ReplyFor): string[] {
 // Call this ONLY for a message that is genuinely a reply. `quoted` being null
 // therefore means "the archive didn't have it", not "this isn't a reply" — the
 // two need saying differently, and only the caller can tell them apart.
-export function formatQuotedContext(quoted: { from?: string; text?: string } | null, replyText: string): string {
+//
+// `group`: the quoted message was said in that group and is quoted in a private
+// chat. Named as the prompt's group list names it, with its id, because that is
+// the group they mean: "raise the limit" under his own limit notice was answered
+// with "which group?", about one that has no name to give.
+export function formatQuotedContext(quoted: { from?: string; text?: string } | null, replyText: string, group?: { name: string; chatId: string } | null): string {
+    const where = group ? ` in the group "${String(group.name || "").replace(/[\s"\[\]]+/g, " ").trim()}" (internal id: ${group.chatId})` : "";
     const who = String(quoted?.from || "").trim();
     const said = String(quoted?.text || "").trim().replace(/\s+/g, " ");
     if (!said) {
@@ -1614,8 +1620,8 @@ export function formatQuotedContext(quoted: { from?: string; text?: string } | n
     }
     const snippet = said.length > 160 ? said.slice(0, 157) + "…" : said;
     return who
-        ? `[replying to ${who}: "${snippet}"] ${replyText}`
-        : `[replying to: "${snippet}"] ${replyText}`;
+        ? `[replying to ${who}${where}: "${snippet}"] ${replyText}`
+        : `[replying to${where ? ` a message${where}` : ""}: "${snippet}"] ${replyText}`;
 }
 
 // Someone tapped an emoji on a message instead of typing. To the model this has

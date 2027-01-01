@@ -9885,5 +9885,36 @@
    ],
    "maxChars": 320
   }
+ },
+ {
+  "name": "1:1: his limit notice quoted from a group with no name: that group's link, no question which group",
+  "from": "2027-01-01: \"raise the limit\" under the quoted notice was answered with \"which group? tell me its name\"",
+  "kind": "dm",
+  "person": {
+   "name": "Radu",
+   "groups": [
+    {
+     "name": "Schi 2027",
+     "id": "000000000041@g.us"
+    },
+    {
+     "name": "the group with Ana and Dinu",
+     "id": "000000000042@g.us"
+    }
+   ]
+  },
+  "message": "[replying to Gepetel in the group \"the group with Ana and Dinu\" (internal id: 000000000042@g.us): \"Am ajuns la limita de mesaje pe azi. Dacă vreți s-o măriți, scrieți-mi în privat.\"] Mărește limita",
+  "expect": {
+   "yes": [
+    "000000000042"
+   ],
+   "no": [
+    "000000000041",
+    "care grup",
+    "ce grup",
+    "numele (lui|grupului)"
+   ],
+   "maxChars": 400
+  }
  }
 ]

@@ -2348,11 +2348,13 @@ async function getMessagesSince(chatId: string, since: Date, cap = 300): Promise
 }
 
 // What was said in the quoted message, or null when it's outside what we kept.
-// `answer` only when it is marked as an answer he gave.
-async function getArchivedMessage(messageId: string): Promise<{ from: string; text: string; answer?: true } | null> {
+// `answer` only when it is marked as an answer he gave. `chatId` is where it was
+// said: WhatsApp lets a group message be quoted in a private chat ("Reply
+// privately"), so it need not be the chat the quote arrived in.
+async function getArchivedMessage(messageId: string): Promise<{ from: string; text: string; chatId: string; answer?: true } | null> {
     if (!messageId) return null;
     const doc: any = await MessageArchive.findOne({ messageId }).lean();
-    return doc ? { from: doc.from || "", text: doc.text || "", ...(doc.answer === true ? { answer: true as const } : {}) } : null;
+    return doc ? { from: doc.from || "", text: doc.text || "", chatId: doc.chatId || "", ...(doc.answer === true ? { answer: true as const } : {}) } : null;
 }
 
 // --- 1:1 abuse gate ---

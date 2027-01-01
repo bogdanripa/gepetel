@@ -1224,7 +1224,12 @@ async function handleIncoming(message: WaIncomingMessage) {
             // only a laugh, which closes an exchange rather than continuing it —
             // or the line is a post he only relayed for a member (GEP-296).
             repliedToBot = u.quotesHim(quoted?.from, ownText, quoted?.text);
-            text = u.formatQuotedContext(quoted, text);
+            // A group message quoted in private says which group they mean —
+            // only one they are in themselves.
+            const from = quoted?.chatId || "";
+            const group = !u.isGroupChatId(chatId) && u.isGroupChatId(from)
+                ? (await m.getGroupsByParticipant(chatId).catch(() => [])).find(g => g.chatId === from) : undefined;
+            text = u.formatQuotedContext(quoted, text, group);
             loggedAs = `↩️ ${loggedAs || text}`;
         } catch (e) { console.error("resolving a quoted message failed:", e); }
     }
