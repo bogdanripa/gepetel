@@ -9290,7 +9290,7 @@
     ]
    },
    "yes": [
-    "coat rack|hooks?",
+    "coat[- ]rack|hooks?",
     "switch",
     "\\btap\\b",
     "oven",
@@ -9310,7 +9310,7 @@
     "not shown to you",
     "(?:not|n['’]t) (?:\\w+ ){0,2}(?:visible|see|read|open|access)",
     "\\b(?:only|just) (?:\\w+ ){0,3}part\\b",
-    "(cut|cuts|cutting|broke|breaks|broken|drops?|dropped) (it )?off",
+    "\\b(?:message|list|it|that|text) (?:was |is |got |gets )?(?:cut|cuts|cutting|breaks|broken|drops|dropped) off",
     "truncated",
     "incomplete",
     "\\b(?:reply|send|paste|quote)\\b[^.!?\\n]{0,40}\\b(?:list|message|rest)\\b"
