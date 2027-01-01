@@ -169,12 +169,16 @@ const peopleSchema = new mongoose.Schema({
 // groups" nudge. Keyed by digit-normalized phone number.
 const userGrowthSchema = new mongoose.Schema({
     phoneNumber: { type: String, required: true, index: true },
-    mentionCount: { type: Number, default: 0 },   // total group mentions/tags, all groups
-    firstMentionAt: { type: Date, default: null }, // when they first tagged Gepetel
+    // What counts towards the next hello (util.countsForHello), in all groups,
+    // since GEP-417. Rows from before it also hold mentionCount, firstMentionAt
+    // and mentionsAtLastNudge, which counted replies to reminders too: nothing
+    // reads those any more, so everyone's count started again from zero.
+    helloMentions: { type: Number, default: 0 },
+    helloFirstAt: { type: Date },                   // the first one; no default, so that $min can set it
+    helloMentionsAtLast: { type: Number, default: 0 },  // the count at the last hello: a follow-up needs fresh engagement
     nudgeSent: { type: Boolean, default: false },  // legacy flag: at least one nudge went out
     nudgeSentAt: { type: Date, default: null },     // when the last one went out (drives the cooldown)
     nudgeCount: { type: Number, default: 0 },       // how many have gone out, capped at GROWTH_MAX_NUDGES
-    mentionsAtLastNudge: { type: Number, default: 0 },  // so a follow-up needs fresh engagement
     // The outreach is a conversation, not a message: an opener with no ask in
     // it, a few real exchanges, and the ask only if those go well. These track
     // where one has got to. "" / "warming" (opener sent, listening) /
@@ -318,6 +322,7 @@ const messageArchiveSchema = new mongoose.Schema({
     from: { type: String, default: "" },      // display name, or "Gepetel" for his own
     text: { type: String, default: "" },      // up to util.ARCHIVE_TEXT_MAX
     dropped: { type: Number },                // characters beyond that; absent on rows from before GEP-308
+    answer: { type: Boolean },                // his own line, and an answer he gave (say.ts); absent on anything else
     quotedId: { type: String },               // the message it replies to; absent when it is no reply, and on rows from before GEP-385
     createdAt: { type: Date, default: Date.now, expires: 60 * 60 * 24 * 30 },
 });
@@ -1488,27 +1493,34 @@ const OUTREACH_FOLLOWUP_HOURS = [3, 24];
 // Nobody gets a cold hello at 3am. Local hours, from the person's own number.
 const OUTREACH_HOURS = { from: 9, to: 21 };
 
-// Count one group mention/tag of Gepetel by a user, then atomically decide whether
-// THIS mention is the one that should trigger the one-time growth DM. Returns
-// { claimedNudge: true } to exactly one caller (the nudge flag is flipped in the
-// same update), so concurrent webhooks can never double-send. claimedNudge is
-// false on every other mention (not yet eligible, or already nudged).
-async function recordUserMention(phoneNumber: string): Promise<{ claimedNudge: boolean; nudgeNumber?: number }> {
+/** How many cold hellos went out today, against the day's quota: what actually
+ *  went out, rather than a counter that could drift. One indexed count. */
+async function atHelloCap(now: Date): Promise<boolean> {
+    const midnight = new Date(now); midnight.setUTCHours(0, 0, 0, 0);
+    return await Interaction.countDocuments({ action: "growth-opener", createdAt: { $gte: midnight } }) >= GROWTH_MAX_PER_DAY;
+}
+
+// Count one group message that counts towards the private hello
+// (util.countsForHello), then atomically decide whether THIS one should trigger
+// it. Returns { claimedNudge: true } to exactly one caller (the claim is one
+// update), so concurrent webhooks can never double-send. claimedNudge is false
+// on every other mention (not yet eligible, or already written to).
+//
+// `mayWrite` is asked only when this message would trigger the hello, and before
+// the claim: when it says no, or throws, nothing is used up and a later mention
+// can still trigger it (GEP-417).
+async function recordUserMention(phoneNumber: string, mayWrite: () => Promise<boolean> = async () => true): Promise<{ claimedNudge: boolean; nudgeNumber?: number }> {
     const digits = String(phoneNumber || "").replace(/\D/g, "");
     if (!digits) return { claimedNudge: false };
     const now = new Date();
-    // The day's quota, checked against what actually went out rather than a
-    // counter that could drift. Cheap: one indexed count, once per mention.
-    const midnight = new Date(now); midnight.setUTCHours(0, 0, 0, 0);
-    const sentToday = await Interaction.countDocuments({ action: "growth-opener", createdAt: { $gte: midnight } });
-    const atDailyCap = sentToday >= GROWTH_MAX_PER_DAY;
-    // Increment the counter; stamp firstMentionAt only on the very first mention.
+    // $min sets the date on the first counted mention and leaves it alone after,
+    // on a row from before these fields too.
     await UserGrowth.updateOne(
         { phoneNumber: digits },
-        { $inc: { mentionCount: 1 }, $setOnInsert: { firstMentionAt: now } },
+        { $inc: { helloMentions: 1 }, $min: { helloFirstAt: now } },
         { upsert: true }
     );
-    if (atDailyCap) return { claimedNudge: false };
+    if (await atHelloCap(now)) return { claimedNudge: false };
     // Claim a nudge iff: enough mentions, around long enough, under the lifetime
     // cap, past the cooldown, and they've engaged afresh since the last one.
     // Written as one $expr so the "since the last nudge" comparisons can reference
@@ -1516,31 +1528,36 @@ async function recordUserMention(phoneNumber: string): Promise<{ claimedNudge: b
     const cutoff = new Date(now.getTime() - GROWTH_MIN_DAYS * 24 * 60 * 60 * 1000);
     const repeatCutoff = new Date(now.getTime() - GROWTH_REPEAT_DAYS * 24 * 60 * 60 * 1000);
     const sent = { $ifNull: ["$nudgeCount", { $cond: ["$nudgeSent", 1, 0] }] };
-    const claimed = await UserGrowth.findOneAndUpdate(
-        {
-            phoneNumber: digits,
-            // Somebody who asked him to stop is never written to again. This is
-            // the one gate with no timer on it.
-            outreachOptOut: { $ne: true },
-            firstMentionAt: { $lte: cutoff },
-            $expr: {
-                $and: [
-                    { $lt: [sent, GROWTH_MAX_NUDGES] },
-                    // Fresh mentions since the last ask (or since zero, first time round).
-                    { $gte: ["$mentionCount", { $add: [{ $ifNull: ["$mentionsAtLastNudge", 0] }, GROWTH_MENTION_THRESHOLD] }] },
-                    // Never nudged, or the cooldown has passed.
-                    { $or: [
-                        { $eq: [{ $ifNull: ["$nudgeSentAt", null] }, null] },
-                        { $lte: ["$nudgeSentAt", repeatCutoff] },
-                    ] },
-                ],
-            },
+    const due = {
+        phoneNumber: digits,
+        // Somebody who asked him to stop is never written to again. This is
+        // the one gate with no timer on it.
+        outreachOptOut: { $ne: true },
+        helloFirstAt: { $lte: cutoff },
+        $expr: {
+            $and: [
+                { $lt: [sent, GROWTH_MAX_NUDGES] },
+                // Fresh mentions since the last ask (or since zero, first time round).
+                { $gte: ["$helloMentions", { $add: [{ $ifNull: ["$helloMentionsAtLast", 0] }, GROWTH_MENTION_THRESHOLD] }] },
+                // Never nudged, or the cooldown has passed.
+                { $or: [
+                    { $eq: [{ $ifNull: ["$nudgeSentAt", null] }, null] },
+                    { $lte: ["$nudgeSentAt", repeatCutoff] },
+                ] },
+            ],
         },
+    };
+    if (!await UserGrowth.exists(due)) return { claimedNudge: false };
+    if (!await mayWrite()) return { claimedNudge: false };
+    // That took a model call: others may have used the day's quota meanwhile.
+    if (await atHelloCap(now)) return { claimedNudge: false };
+    const claimed = await UserGrowth.findOneAndUpdate(
+        due,
         [{ $set: {
             nudgeSent: true,
             nudgeSentAt: now,
             nudgeCount: { $add: [sent, 1] },
-            mentionsAtLastNudge: "$mentionCount",
+            helloMentionsAtLast: "$helloMentions",
             // The opener is about to go out; from here the 1:1 is a warm-up.
             outreachStage: "warming",
             outreachStartedAt: now,
@@ -2209,12 +2226,12 @@ toolFunctions.delete_expense = async ({ chat_id, expense_id }: any) => {
 // Record what a message said, under its WhatsApp id. Called for EVERY incoming
 // message, awake or not — a reply can quote something Gepetel never answered, so
 // archiving only what he replied to would miss most of it.
-async function archiveMessage(chatId: string, messageId: string, from: string, text: string, quotedId = "") {
+async function archiveMessage(chatId: string, messageId: string, from: string, text: string, quotedId = "", answer = false) {
     if (!messageId || !text) return;
     try {
         await MessageArchive.updateOne(
             { messageId },
-            { $set: { chatId, from: from || "", ...u.archivedText(text), ...(quotedId ? { quotedId } : {}) } },
+            { $set: { chatId, from: from || "", ...u.archivedText(text), ...(quotedId ? { quotedId } : {}), ...(answer ? { answer } : {}) } },
             { upsert: true }
         );
     } catch (e) {
@@ -2241,11 +2258,12 @@ async function archiveShared(chatId: string, lines: { id: string; from: string; 
 // Record something Gepetel sent, whatever the send path. A provider that took
 // the message without handing back its id still gets it remembered, under a
 // local id: what he said must be in his window either way, and only a reply
-// quoting it needs the real one.
-async function archiveSent(chatId: string, sentId: unknown, text: string) {
+// quoting it needs the real one. `answer`: it answers someone. Only the paths
+// that answer say so, so a new kind of automatic post is never taken for one (GEP-417).
+async function archiveSent(chatId: string, sentId: unknown, text: string, answer = false) {
     if (!sentId) return;
     const id = typeof sentId === "string" && sentId ? sentId : `local-${new mongoose.Types.ObjectId().toString()}`;
-    await archiveMessage(chatId, id, "Gepetel", text);
+    await archiveMessage(chatId, id, "Gepetel", text, "", answer);
 }
 
 // Turn "@40712345678" into "@Ana" for people we know by name, and any other
@@ -2330,10 +2348,11 @@ async function getMessagesSince(chatId: string, since: Date, cap = 300): Promise
 }
 
 // What was said in the quoted message, or null when it's outside what we kept.
-async function getArchivedMessage(messageId: string): Promise<{ from: string; text: string } | null> {
+// `answer` only when it is marked as an answer he gave.
+async function getArchivedMessage(messageId: string): Promise<{ from: string; text: string; answer?: true } | null> {
     if (!messageId) return null;
     const doc: any = await MessageArchive.findOne({ messageId }).lean();
-    return doc ? { from: doc.from || "", text: doc.text || "" } : null;
+    return doc ? { from: doc.from || "", text: doc.text || "", ...(doc.answer === true ? { answer: true as const } : {}) } : null;
 }
 
 // --- 1:1 abuse gate ---

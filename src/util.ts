@@ -1082,6 +1082,13 @@ export function parsePushbackVerdict(out: string): boolean {
     return /^\s*yes\b/i.test(out || "");
 }
 
+// Verdict of the check before a private hello (oai.annoyedWithHim). Unlike the one
+// above, doubt is not a "no": only a plain "no" lets the hello go out.
+export function parseAnnoyedVerdict(out: string): "yes" | "no" | "unclear" {
+    const word = /^\s*(yes|no)[.!]?\s*$/i.exec(out || "")?.[1].toLowerCase();
+    return word === "yes" || word === "no" ? word : "unclear";
+}
+
 // --- Group reply gate ---
 
 // Only the short window after Gepetel's OWN last reply is a candidate for a
@@ -1197,6 +1204,14 @@ export function onlyALaugh(ownText: string): boolean {
 // group, so it goes through the gate like any other line (GEP-296).
 export function quotesHim(quotedFrom: string | null | undefined, ownText: string, quotedText: string | null | undefined): boolean {
     return quotedFrom === "Gepetel" && !isRelayedPost(quotedText) && !addressedToSomeoneElse(ownText) && !onlyALaugh(ownText);
+}
+// Does a group message count towards the private hello (mongo.recordUserMention)?
+// His name does, whatever the message quotes. Quoting him does only when the
+// quoted line is marked as an answer he gave: two annoyed replies to reminders
+// once got someone an unasked private message (GEP-417). A line with no mark
+// doesn't count, so neither does any kind of automatic post added later.
+export function countsForHello(o: { byName: boolean; quotesHim: boolean; quotedAnswer: boolean }): boolean {
+    return o.byName || (o.quotesHim && o.quotedAnswer);
 }
 export function addressing(o: { isGroup: boolean; ownText: string; repliedToBot: boolean }): { byName: boolean; mentioned: boolean } {
     const byName = isMentioned(normalizeMentions(o.ownText || ""));
@@ -3129,7 +3144,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     CALLING_CODES, dominantBy, countryOf, inferRegion, inferLanguage, replyLanguage, secretEquals, basicAuthPassword, inferTimezone, currentTimeString,
     GROUP_LOCATION_DAYS, isTimeZone, canonicalZone, groupZone, groupZoneLapses, groupNowLine, groupLocationInput,
     activeHoursFromHistogram, pickSendHourUTC, computeNextUnpromptedAt,
-    UNPROMPTED_COOLDOWN_MS, UNPROMPTED_WINDOW_MS, foldName, addressedNames, unknownAddressedName, withinWindow, UNPROMPTED_WATCH_MESSAGES, UNPROMPTED_WATCH_MS, inUnpromptedCooldown, unpromptedWatchOpen, unpromptedWatchExhausted, parsePushbackVerdict,
+    UNPROMPTED_COOLDOWN_MS, UNPROMPTED_WINDOW_MS, foldName, addressedNames, unknownAddressedName, withinWindow, UNPROMPTED_WATCH_MESSAGES, UNPROMPTED_WATCH_MS, inUnpromptedCooldown, unpromptedWatchOpen, unpromptedWatchExhausted, parsePushbackVerdict, parseAnnoyedVerdict, countsForHello,
     CONTINUATION_WINDOW_MS, replyGateDecision, answersHisQuestion, reactionOnly, looksReadOnlyTool, ASKED_ONLY_MS, askedOnlyUntil, isAskedOnly,
     BOT_PHONE_DIGITS, BOT_PHONE_DISPLAY, rosterHasBot, groupMembership, removesBot, stripBot, phoneDigits, isParticipant, firstName, shouldGreetGroup, REJOIN_SILENCE_MS,
     CREATOR_NAME, isOutOfCredits, outOfCreditsMessage, OUT_OF_CREDITS_NOTE, dmLimitMessage, dmUnlimited, memoryArgsBrief,

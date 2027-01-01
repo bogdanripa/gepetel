@@ -69,7 +69,7 @@ The Express app is still wrapped with `@google-cloud/functions-framework`, so it
 **Models used**:
 - `gpt-6-luna` — replies in groups and the two checks around a reply, the gatekeeper (`should-reply.txt`) and `announces-work.txt` (`MODEL_GROUP`; `MODEL_GROUP_EFFORT` sets how much it thinks)
 - `gpt-5.6-sol` — anything unprompted (greeting, gossip, scheduled posts), and a second look at a picture
-- `gpt-5.6-luna` — private replies, pictures in groups, and the small checks: pushback after an unprompted post (`pushback.txt`), first names (`first-name.txt`)
+- `gpt-5.6-luna` — private replies, pictures in groups, and the small checks: pushback after an unprompted post (`pushback.txt`), annoyance before a private hello (`annoyed.txt`), first names (`first-name.txt`)
 - `gpt-5.6-terra` — pictures in private chats
 - `gpt-5.6-luna` for the Mac agent too, through `/device/llm`. Agents already installed still ask for the retired `gpt-5-nano` with effort `minimal`; the server runs that as luna with effort `none` (`device/llm.ts`)
 - `gpt-image-2.6-flare` — new pictures (quality `high`) and edits (quality `medium`). At `medium` it drew "ş" for "ș" in new pictures
@@ -1328,8 +1328,33 @@ prompt is a request and this is a guarantee. Each conversation is claimed by
 stamping `outreachSummaryAt` before it is handed over, so a slow summary cannot
 go out twice.
 
-The eligibility gates are unchanged, and claimed atomically against a single
-mention in `recordUserMention`, so concurrent messages can never produce two.
+**What counts as talking to him** (GEP-417), in `util.countsForHello`: his name
+or a tag in the sender's own words, whatever the message quotes, and a quote of
+an answer he gave or of a picture he made for someone. A quote of anything else
+of his doesn't: a reminder, a scheduled post, a poll, a greeting, a notice, an
+unprompted post. Somebody once answered two reminders a week apart, annoyed both
+times, and got a friendly private hello seconds later. The answers are what is
+marked (`answer: true` on the archive row, set through `say.ts` by the live
+reply, the catch-up after an outage or a limit, and `makePicture`), so a line
+with no mark, a new kind of automatic post included, doesn't count. Whether he
+replies in the group is a separate question, and quoting any post of his still
+addresses him there.
+
+**Never in answer to an annoyed message.** A message that would trigger the
+hello is judged first (`oai.annoyedWithHim`, `prompts/annoyed.txt`, the small
+model): is its sender annoyed with him? Only a plain "no" lets the hello go out;
+a "yes", a failed call or an unreadable answer holds it back. It runs before the
+claim, so nothing is used up and a later mention can still trigger the hello.
+No other message is judged.
+
+**Counting restarted with GEP-417.** The older counts (`mentionCount`,
+`firstMentionAt`, `mentionsAtLastNudge`) mixed in replies to reminders, so
+nothing reads them any more. `helloMentions`, `helloFirstAt` and
+`helloMentionsAtLast` started from zero for everyone. Hellos already sent, the
+30-day wait and opt-outs carried over.
+
+The gates are claimed atomically against a single mention in
+`recordUserMention`, so concurrent messages can never produce two.
 
 Gates: **2** mentions and **1** day since their first, then up to
 **4 openers per person for life**, each needing a **30-day** cooldown *and*

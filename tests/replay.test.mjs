@@ -28,7 +28,7 @@ test("what must and must not be said, and what must be called", () => {
 test("every case says what kind it is and what should happen", () => {
   assert.ok(cases.length >= 25);
   for (const c of cases) {
-    assert.ok(c.name && ["group", "dm", "gate", "work-claim", "follow-up", "gossip", "pushback", "sheet-pass"].includes(c.kind), c.name);
+    assert.ok(c.name && ["group", "dm", "gate", "work-claim", "follow-up", "gossip", "pushback", "annoyed", "sheet-pass"].includes(c.kind), c.name);
     assert.ok(c.expect && Object.keys(c.expect).length, `${c.name}: expects something`);
     for (const r of [...(c.expect.yes || []), ...(c.expect.no || [])]) assert.doesNotThrow(() => new RegExp(r, "iu"), `${c.name}: /${r}/`);
   }
@@ -180,6 +180,12 @@ test("the pushback cases are the four --only pushback runs, each with a post and
   for (const c of picked) assert.ok(c.kind === "pushback" && c.name.includes("pushback") && c.last && c.history?.length && /^(yes|no)$/.test(c.expect.is), c.name);
   assert.deepEqual(picked.map(c => c.expect.is).sort(), ["no", "no", "yes", "yes"]);
   assert.ok(judge({ is: "no" }, "", []).length, "an empty answer is a failure, not a no");
+});
+
+test("the annoyed cases are the six --only annoyed runs, three each way (GEP-417)", () => {
+  const picked = cases.filter(c => `${c.name} ${c.from || ""} ${c.kind}`.toLowerCase().includes("annoyed"));
+  assert.ok(picked.every(c => c.kind === "annoyed" && c.message));
+  assert.deepEqual(picked.map(c => c.expect.is).sort(), ["no", "no", "no", "yes", "yes", "yes"]);
 });
 
 test("the skip-dates cases pass a right reply that names the poll, and fail one that forgets the offer or 25 December (GEP-325)", () => {
