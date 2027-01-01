@@ -349,15 +349,15 @@ describe("growth nudge (per-person mention counter)", { skip }, () => {
       assert.equal(r.claimedNudge, false);
     }
     let g = await db.collection("usergrowths").findOne({ phoneNumber: PHONE });
-    assert.equal(g.mentionCount, 9);
+    assert.equal(g.helloMentions, 9);
 
-    // 10th mention reaches the count, but firstMentionAt is still "now" -> not aged.
+    // 10th mention reaches the count, but helloFirstAt is still "now" -> not aged.
     assert.equal((await m.recordUserMention(PHONE)).claimedNudge, false);
 
     // Backdate the first mention to 8 days ago -> next mention qualifies.
     await db.collection("usergrowths").updateOne(
       { phoneNumber: PHONE },
-      { $set: { firstMentionAt: new Date(Date.now() - 8 * 864e5) } }
+      { $set: { helloFirstAt: new Date(Date.now() - 8 * 864e5) } }
     );
     assert.equal((await m.recordUserMention(PHONE)).claimedNudge, true);
 
@@ -373,7 +373,7 @@ describe("growth nudge (per-person mention counter)", { skip }, () => {
     await m.recordUserMention(PHONE);
     const docs = await db.collection("usergrowths").find({ phoneNumber: PHONE }).toArray();
     assert.equal(docs.length, 1);
-    assert.equal(docs[0].mentionCount, 2);
+    assert.equal(docs[0].helloMentions, 2);
   });
 });
 
@@ -1334,7 +1334,7 @@ describe("growth nudges", { skip }, () => {
 
   test("not nudged before enough mentions", async () => {
     await mention(2);
-    await backdate("firstMentionAt", 30);
+    await backdate("helloFirstAt", 30);
     const doc = await db.collection("usergrowths").findOne({ phoneNumber: PHONE });
     assert.equal(doc.nudgeCount || 0, 0);
   });
@@ -1346,7 +1346,7 @@ describe("growth nudges", { skip }, () => {
 
   test("nudged once both gates pass", async () => {
     await mention(2);
-    await backdate("firstMentionAt", 30);
+    await backdate("helloFirstAt", 30);
     const r = await mention(1);          // third mention crosses the threshold
     assert.equal(r.claimedNudge, true);
     assert.equal(r.nudgeNumber, 1);
@@ -1354,7 +1354,7 @@ describe("growth nudges", { skip }, () => {
 
   test("never twice in a row — the cooldown holds", async () => {
     await mention(2);
-    await backdate("firstMentionAt", 30);
+    await backdate("helloFirstAt", 30);
     assert.equal((await mention(1)).claimedNudge, true);
     // Plenty more mentions, but the cooldown hasn't passed.
     assert.equal((await mention(10)).claimedNudge, false);
@@ -1362,7 +1362,7 @@ describe("growth nudges", { skip }, () => {
 
   test("a follow-up needs BOTH the cooldown and fresh engagement", async () => {
     await mention(2);
-    await backdate("firstMentionAt", 30);
+    await backdate("helloFirstAt", 30);
     await mention(1);                                  // nudge #1
     await backdate("nudgeSentAt", 90);                 // cooldown long past
 
@@ -1375,7 +1375,7 @@ describe("growth nudges", { skip }, () => {
 
   test("stops for good at the lifetime cap", async () => {
     await mention(2);
-    await backdate("firstMentionAt", 60);
+    await backdate("helloFirstAt", 60);
     assert.ok(m.GROWTH_MAX_NUDGES >= 1);
     for (let i = 0; i < m.GROWTH_MAX_NUDGES; i++) {
       await backdate("nudgeSentAt", 90);
@@ -1388,15 +1388,63 @@ describe("growth nudges", { skip }, () => {
   });
 
   test("someone nudged under the old one-shot rule counts as having had one", async () => {
-    // Legacy row: nudgeSent true, no nudgeCount / mentionsAtLastNudge fields.
+    // Legacy row: nudgeSent true, no nudgeCount and none of the fields of today.
     await db.collection("usergrowths").insertOne({
       phoneNumber: PHONE, mentionCount: 20,
       firstMentionAt: new Date(Date.now() - 200 * 24 * 3600 * 1000),
       nudgeSent: true, nudgeSentAt: new Date(Date.now() - 200 * 24 * 3600 * 1000),
     });
+    await mention(1);
+    await backdate("helloFirstAt", 2);
     const r = await mention(1);
     assert.equal(r.claimedNudge, true);
     assert.equal(r.nudgeNumber, 2);      // counted as the SECOND, not the first
+  });
+
+  // GEP-417: the old count mixed real mentions with replies to reminders.
+  const before = extra => db.collection("usergrowths").insertOne({
+    phoneNumber: PHONE, mentionCount: 40, mentionsAtLastNudge: 0,
+    firstMentionAt: new Date(Date.now() - 200 * 24 * 3600 * 1000), nudgeSent: false, nudgeSentAt: null, nudgeCount: 0, ...extra });
+
+  test("a count from before the release starts again from zero, the day's wait included", async () => {
+    await before();
+    assert.equal((await mention(5)).claimedNudge, false, "enough mentions, but the first counted one is from today");
+    const doc = await db.collection("usergrowths").findOne({ phoneNumber: PHONE });
+    assert.deepEqual([doc.helloMentions, doc.mentionCount], [5, 40]);
+    await backdate("helloFirstAt", 2);
+    assert.equal((await mention(1)).claimedNudge, true);
+  });
+
+  test("earlier hellos, the 30-day wait and an opt-out hold across the release", async () => {
+    const days = n => new Date(Date.now() - n * 24 * 3600 * 1000);
+    for (const [what, extra] of [
+      ["the wait", { nudgeSent: true, nudgeCount: 1, nudgeSentAt: days(10) }],
+      ["the lifetime cap", { nudgeSent: true, nudgeCount: m.GROWTH_MAX_NUDGES, nudgeSentAt: days(90) }],
+      ["an opt-out", { outreachOptOut: true }],
+    ]) {
+      await db.collection("usergrowths").deleteMany({ phoneNumber: PHONE });
+      await before(extra);
+      await mention(1);
+      await backdate("helloFirstAt", 3);
+      assert.equal((await mention(3)).claimedNudge, false, what);
+    }
+  });
+
+  test("the check is asked only when a hello is due, and a no or a failure uses nothing up", async () => {
+    let asked = 0;
+    const answer = v => async () => { asked++; if (v instanceof Error) throw v; return v; };
+    assert.equal((await m.recordUserMention(PHONE, answer(true))).claimedNudge, false);
+    assert.equal((await m.recordUserMention(PHONE, answer(true))).claimedNudge, false);
+    assert.equal(asked, 0, "two mentions, but both today");
+    await backdate("helloFirstAt", 2);
+    assert.equal((await m.recordUserMention(PHONE, answer(false))).claimedNudge, false);
+    await assert.rejects(m.recordUserMention(PHONE, answer(new Error("down"))));
+    const doc = await db.collection("usergrowths").findOne({ phoneNumber: PHONE });
+    assert.deepEqual([doc.nudgeCount, doc.nudgeSent, doc.nudgeSentAt, doc.outreachStage], [0, false, null, ""]);
+    assert.equal((await m.recordUserMention(PHONE, answer(true))).claimedNudge, true);
+    assert.equal(asked, 3);
+    assert.equal((await m.recordUserMention(PHONE, answer(true))).claimedNudge, false);
+    assert.equal(asked, 3, "inside the 30 days nobody is asked");
   });
 });
 

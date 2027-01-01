@@ -145,6 +145,8 @@ test("AC2/AC9: the raise announces, then answers once quoting the request; the c
   await settle();
   assert.deepEqual(toGroup().map(s => s.message), ["That's my limit for today.", "Limit raised.", "Pinned."]);
   assert.ok(toGroup().at(-1).rest.includes(id), "quotes the request");
+  const answers = await db.collection("messagearchives").find({ chatId: G, from: "Gepetel" }).sort({ _id: 1 }).toArray();
+  assert.deepEqual(answers.map(r => [r.text, r.answer]), [["That's my limit for today.", undefined], ["Limit raised.", undefined], ["Pinned.", true]], "only the catch-up is an answer (GEP-417)");
   assert.equal(asked.length, 1);
   assert.match(asked[0].message, /daily message limit was reached[\s\S]*pin the sheet/);
   assert.deepEqual(asked[0].askedBy, [{ author: "Dan", phone: DAN, lid: "" }], "whose requests the note holds (GEP-404)");

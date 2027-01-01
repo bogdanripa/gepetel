@@ -160,7 +160,7 @@ const catchUpDeps: import("./creditsBacklog.js").TurnDeps = {
     canQuote: () => wa.supportsQuotes(),
     send: async (chatId, isGroup, answer, quotedId) => {
         let ok = false;
-        try { ok = await sayAndRemember(chatId, answer, quotedId ? { quotedId } : {}); }
+        try { ok = await sayAndRemember(chatId, answer, { answer: true, ...(quotedId ? { quotedId } : {}) }); }
         finally { if (!quotedId) turns.delivered(chatId); }
         if (quotedId && !ok) return false;
         if (quotedId) turns.delivered(chatId);
@@ -272,7 +272,8 @@ const connectedLinks = new Map<string, { label: string; at: number }>();
 function processIncomingMessage(...a: Parameters<typeof processIncoming>) {
     return usage.inChat(a[0], () => processIncoming(...a));
 }
-async function processIncoming(chatId: string, text: string, author: string, groupName: string | undefined, messageId: string, authorPhone: string = "", loggedAs: string = "", repliedToBot: boolean = false, quotedId: string = "", authorLid: string = "", ownText?: string, quotedText: string = "") {
+async function processIncoming(chatId: string, text: string, author: string, groupName: string | undefined, messageId: string, authorPhone: string = "", loggedAs: string = "", repliedToBot: boolean = false, quotedId: string = "", authorLid: string = "", ownText?: string, quoted: Awaited<ReturnType<typeof m.getArchivedMessage>> = null) {
+    const quotedText = quoted?.text || "";
     const incoming = loggedAs || text;
     turns.heard(chatId);
     text = u.normalizeMentions(text);
@@ -351,12 +352,20 @@ async function processIncoming(chatId: string, text: string, author: string, gro
         return;
     }
 
-    // Count every group mention/tag for the growth nudge, regardless of whether we
-    // end up replying (gate/daily-limit may stop us below). If this mention crosses
-    // the threshold, DM the user once. Failures here never block the group reply.
-    if (isGroupMessage && mentioned && authorPhone) {
+    // Count this towards the private hello, regardless of whether we end up
+    // replying (gate/daily-limit may stop us below): his name, or a quote of an
+    // answer he gave, not of a reminder or anything else he posted on his own
+    // (util.countsForHello). If it crosses the threshold, and isn't annoyed with
+    // him, he writes to them once. Failures here never block the group reply.
+    if (isGroupMessage && mentioned && authorPhone && !u.countsForHello({ byName, quotesHim: repliedToBot, quotedAnswer: !!quoted?.answer })) {
+        console.log(`Private hello: a quote in ${chatId} not counted, the quoted post isn't marked as an answer.`);
+    } else if (isGroupMessage && mentioned && authorPhone) {
         try {
-            const { claimedNudge, nudgeNumber } = await m.recordUserMention(authorPhone);
+            const { claimedNudge, nudgeNumber } = await m.recordUserMention(authorPhone, async () => {
+                const annoyed = await oai.annoyedWithHim(ownText ?? text, quoted);
+                if (annoyed !== "no") console.log(`Private hello: held back in ${chatId}, ${annoyed === "yes" ? "the message is annoyed with him" : "the check gave no clear answer"}.`);
+                return annoyed === "no";
+            });
             if (claimedNudge) await sendGrowthOpener(authorPhone, author, nudgeNumber);
         } catch (e) { console.error("growth opener failed:", e); }
     }
@@ -692,7 +701,7 @@ async function processIncoming(chatId: string, text: string, author: string, gro
             reply.answer = u.dropRepeatedEmoji(reply.answer, hisLast);
             // Nothing left to say, as after a picture (GEP-397): nothing is sent.
             // When nothing else went out this turn, they are left without a reply.
-            if (reply.answer.trim()) await sayAndRemember(chatId, reply.answer);
+            if (reply.answer.trim()) await sayAndRemember(chatId, reply.answer, { answer: true });
             else if (!isGroupMessage && turns.sentCount(chatId) - acked <= sentBefore) console.error(`Empty answer in ${chatId} and nothing else sent this turn: they got no reply.`);
         }
         if (isGroupMessage) {
@@ -1199,16 +1208,15 @@ async function handleIncoming(message: WaIncomingMessage) {
     // The model gets what the archive kept, and the same note about the rest, so
     // this turn and the next ones see the same message (GEP-308).
     text = u.shownText({ from: author, ...u.archivedText(text) }, u.ARCHIVE_TEXT_MAX);
-    let quotedText = "";
+    let quoted: Awaited<ReturnType<typeof m.getArchivedMessage>> = null;
     if (message.quoted?.id && !message.reaction) {
         try {
-            const quoted = await m.getArchivedMessage(message.quoted.id);
+            quoted = await m.getArchivedMessage(message.quoted.id);
             // Quoting him is addressing him — unless the line under the quote
             // tags somebody else ("@Dan": said ABOUT him, TO Dan) or is
             // only a laugh, which closes an exchange rather than continuing it —
             // or the line is a post he only relayed for a member (GEP-296).
             repliedToBot = u.quotesHim(quoted?.from, ownText, quoted?.text);
-            quotedText = quoted?.text || "";
             text = u.formatQuotedContext(quoted, text);
             loggedAs = `↩️ ${loggedAs || text}`;
         } catch (e) { console.error("resolving a quoted message failed:", e); }
@@ -1237,7 +1245,7 @@ async function handleIncoming(message: WaIncomingMessage) {
     }
 
     try {
-        await processIncomingMessage(chatId, text, author, message.chatName, message.id, message.from, loggedAs, repliedToBot, message.quoted?.id || "", message.fromLid || "", ownText, quotedText);
+        await processIncomingMessage(chatId, text, author, message.chatName, message.id, message.from, loggedAs, repliedToBot, message.quoted?.id || "", message.fromLid || "", ownText, quoted);
         if (message.fromName) await m.updatePeople({ phoneNumber: message.from, name: message.fromName });
     } catch (error) {
         console.error(`Error processing message from ${author} in chat ${chatId}:`, error);

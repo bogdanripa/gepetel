@@ -28,7 +28,10 @@ import turns from "./turn.js";
 // quotedId: send it as a WhatsApp reply quoting that message — only the
 // catch-up after an outage does (GEP-284); everything else sends unquoted. The
 // archive records nothing new for it.
-type SayOpts = { openWindow?: boolean; archiveNote?: string; quotedId?: string };
+// answer: this answers someone, and is archived as such. Only a quote of such a
+// line counts towards the private hello (util.countsForHello), so never set it
+// on anything he posts on his own.
+type SayOpts = { openWindow?: boolean; archiveNote?: string; quotedId?: string; answer?: boolean };
 
 // The boolean most callers want: did it go out.
 export async function sayAndRemember(chatId: string, text: string, opts: SayOpts = {}): Promise<boolean> {
@@ -89,7 +92,7 @@ export async function sayAndArchive(chatId: string, text: string, opts: SayOpts 
         : await wa.sendWhatsAppMessage(chatId, tagged.sent, tagged.mentions);
     // archiveNote: what he must know when he reads this line back later, kept
     // out of what was sent (the out-of-credits line, app.ts).
-    try { await m.archiveSent(chatId, sentId, opts.archiveNote ? `${tagged.archived} ${opts.archiveNote}` : tagged.archived); } catch (e) { /* non-critical */ }
+    try { await m.archiveSent(chatId, sentId, opts.archiveNote ? `${tagged.archived} ${opts.archiveNote}` : tagged.archived, opts.answer); } catch (e) { /* non-critical */ }
     if (sentId && isGroup && opts.openWindow !== false) {
         try { await m.recordGroupAnnouncement(chatId, tagged.archived); } catch (e) { /* non-critical */ }
     }
@@ -102,11 +105,11 @@ export async function sayAndArchive(chatId: string, text: string, opts: SayOpts 
 }
 
 // A picture, remembered as a line saying it was sent and with what caption —
-// the model never sees the image itself, only that he posted one.
-export async function showAndRemember(chatId: string, image: string, caption = "", what = "image"): Promise<boolean> {
+// the model never sees the image itself, only that he posted one. `answer` as in SayOpts.
+export async function showAndRemember(chatId: string, image: string, caption = "", what = "image", answer = false): Promise<boolean> {
     const sent = await wa.sendWhatsAppImage(chatId, image, caption);
     const line = caption.trim() ? `[${what}] ${caption.trim()}` : `[${what}]`;
-    try { await m.archiveSent(chatId, sent, line); } catch (e) { /* non-critical */ }
+    try { await m.archiveSent(chatId, sent, line, answer); } catch (e) { /* non-critical */ }
     if (sent && u.isGroupChatId(chatId)) {
         try { await m.confirmBotPresent(chatId, "group image sent"); } catch (e) { console.error("confirmBotPresent failed:", e); }
     }
