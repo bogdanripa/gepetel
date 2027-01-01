@@ -2040,6 +2040,20 @@ describe("the unprompted message has to be usable", async () => {
   });
 });
 
+test("the private hello counts his name, and a quote only of a marked answer (GEP-417)", () => {
+  const c = (byName, quotesHim, quotedAnswer) => u.countsForHello({ byName, quotesHim, quotedAnswer });
+  assert.equal(c(true, false, false), true);
+  assert.equal(c(true, true, false), true, "his name inside a reply to a reminder");
+  assert.equal(c(false, true, true), true);
+  assert.equal(c(false, true, false), false, "a reminder, or a post with no mark");
+  assert.equal(c(false, false, true), false, "a laugh under his answer isn't talking to him");
+});
+
+test("only a plain no lets a hello go out (GEP-417)", () => {
+  for (const [out, want] of [["no", "no"], [" No.\n", "no"], ["yes", "yes"], ["Yes!", "yes"], ["", "unclear"], [undefined, "unclear"], ["no, but maybe", "unclear"], ["nobody", "unclear"], ["{\"annoyed\":false}", "unclear"]])
+    assert.equal(u.parseAnnoyedVerdict(out), want, String(out));
+});
+
 describe("unprompted pushback cooldown", () => {
   const now = new Date("2026-10-05T12:00:00Z");
   test("cooldown is active until its date, then not", () => {
@@ -2645,7 +2659,7 @@ test("every prompt that writes to a person carries the voice block, and the voic
     "daily-limit", "connector-announce", "payment-confirm-dm", "payment-confirm-group",
     "scheduled-generated", "growth-opener", "growth-followup", "growth-ask-now",
     "growth-ask-not-yet", "growth-warmup"];
-  const NOT_PROSE = ["should-reply", "pushback", "follow-up-decide", "outreach-summary"];
+  const NOT_PROSE = ["should-reply", "pushback", "annoyed", "follow-up-decide", "outreach-summary"];
 
   for (const name of PROSE) {
     const raw = await fs.readFile(new URL(`../prompts/${name}.txt`, import.meta.url), "utf8");

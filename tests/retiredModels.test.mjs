@@ -51,3 +51,14 @@ test("detectPushback's request names luna and carries the post and what followed
   assert.match(r.instructions, /unprompted post/);
   assert.match(r.input[0].content, /A post\.[\s\S]*Ana: nobody asked/);
 });
+
+test("annoyedWithHim's request names luna, and says whose line the message replies to (GEP-417)", async () => {
+  process.env.OPENAI_API_KEY ||= "test-key-unused";
+  const { annoyedRequest } = await import("../dist/oai.js");
+  const content = (...a) => annoyedRequest(...a).input[0].content;
+  assert.equal(annoyedRequest("hi").model, "gpt-5.6-luna");
+  assert.match(annoyedRequest("hi").instructions, /annoyed WITH GEPETEL/);
+  assert.equal(content("stop it"), "The member's message:\nstop it");
+  assert.match(content("stop it", { from: "Gepetel", text: "Reminder" }), /^Gepetel's line it replies to:\nReminder\n\nThe member's message:\nstop it$/);
+  assert.match(content("stop it", { from: "Ana", text: "hm" }), /^Another member's line it replies to:\nhm/);
+});

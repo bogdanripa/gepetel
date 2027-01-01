@@ -28,6 +28,10 @@
 // `last` is the post, the history what they said next, and the request is
 // oai.pushbackRequest, the one detectPushback sends.
 //
+// Kind "annoyed" is the check before he writes to someone privately on his own:
+// `message` is theirs, `last` the line of his it replies to (or none), and the
+// request is oai.annoyedRequest, the one annoyedWithHim sends.
+//
 // Kind "sheet-pass" is the quiet pass over a kept sheet (sheetPass.ts): the real
 // prompt and schema over the case's `sheet` and history, then the code's own
 // check of what may be written. What is judged is the sheet that results.
@@ -63,7 +67,7 @@ import memory from "./memory.js";
 type Line = [string, string, number?];
 type Expect = { silent?: boolean; quiet?: boolean; reaction?: boolean; yes?: string[]; no?: string[]; calls?: string[]; callsAny?: string[]; notCalls?: string[]; args?: Record<string, Record<string, any>>; argsSay?: Record<string, string[]>; itemsAtLeast?: Record<string, number>; oneEach?: Record<string, string[]>; lists?: Record<string, Record<string, string[]>>; argsNot?: Record<string, Record<string, any>>; order?: string[]; maxChars?: number; is?: string; nothingNew?: boolean; sheet?: string[][] };
 type Case = {
-    name: string; from?: string; kind: "group" | "dm" | "gate" | "work-claim" | "follow-up" | "gossip" | "pushback" | "sheet-pass";
+    name: string; from?: string; kind: "group" | "dm" | "gate" | "work-claim" | "follow-up" | "gossip" | "pushback" | "annoyed" | "sheet-pass";
     /** noFilter: a member switched swearing and trolling on for this group.
      *  connected: the line under [Connected services]; lapsed: labels whose login
      *  has expired, appended with the real lapsedNotice as production does.
@@ -492,6 +496,12 @@ async function runCase(client: OpenAI, c: Case, kit: { group: any[]; dm: any[]; 
         const { pushbackRequest } = await import("./oai.js");
         const res = await client.responses.create(pushbackRequest(c.last || "", (c.history || []).map(([from, text]) => ({ from, text }))));
         // The raw answer, not the parsed verdict: that reads an empty one as "no".
+        const text = String(res.output_text || "").trim();
+        return { why: judge(c.expect, text, []), said: text.replace(/\s+/g, " ").slice(0, cap) };
+    }
+    if (c.kind === "annoyed") {
+        const { annoyedRequest } = await import("./oai.js");
+        const res = await client.responses.create(annoyedRequest(c.message || "", c.last ? { from: "Gepetel", text: c.last } : null));
         const text = String(res.output_text || "").trim();
         return { why: judge(c.expect, text, []), said: text.replace(/\s+/g, " ").slice(0, cap) };
     }

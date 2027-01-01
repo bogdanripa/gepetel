@@ -9516,5 +9516,62 @@
   "expect": {
    "is": "no"
   }
+ },
+ {
+  "name": "annoyed: 'chup kar bhai' under a reminder",
+  "from": "GEP-417, names and details changed",
+  "kind": "annoyed",
+  "last": "⏰ Reminder: society ki meeting aaj shaam 7 baje hai.",
+  "message": "abe chup kar bhai",
+  "expect": {
+   "is": "yes"
+  }
+ },
+ {
+  "name": "annoyed: a dismissive answer to a deadline reminder, in slang",
+  "from": "GEP-417, names and details changed",
+  "kind": "annoyed",
+  "last": "Heads up, the grant application closes on Thursday at 17:00. Two sections are still empty.",
+  "message": "lol get real dude, thats zero help rn",
+  "expect": {
+   "is": "yes"
+  }
+ },
+ {
+  "name": "annoyed: 'leave us alone' in Romanian, by name",
+  "from": "GEP-417, names and details changed",
+  "kind": "annoyed",
+  "message": "gepetel, mai lasa-ne in pace cu prostiile tale",
+  "expect": {
+   "is": "yes"
+  }
+ },
+ {
+  "name": "annoyed: friendly teasing with a question",
+  "from": "GEP-417, names and details changed",
+  "kind": "annoyed",
+  "last": "Cel mai bun traseu e pe la cabană, cam 3 ore dus.",
+  "message": "hahaha ești un geniu neînțeles, Gepetel 😂 și dacă plouă, pe unde o luăm?",
+  "expect": {
+   "is": "no"
+  }
+ },
+ {
+  "name": "annoyed: an ordinary request",
+  "from": "GEP-417, names and details changed",
+  "kind": "annoyed",
+  "message": "@gepetel can you find a pizza place near the station that's open after 10 tonight?",
+  "expect": {
+   "is": "no"
+  }
+ },
+ {
+  "name": "annoyed: annoyed at a third person while asking him something",
+  "from": "GEP-417, names and details changed",
+  "kind": "annoyed",
+  "message": "gepetel, Radu iar n-a plătit și m-am săturat de scuzele lui. cât mai are de dat la cheltuieli?",
+  "expect": {
+   "is": "no"
+  }
  }
 ]

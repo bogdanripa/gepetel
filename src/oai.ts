@@ -2638,6 +2638,29 @@ async function detectPushback(post: string, messages: { from: string; text: stri
   }
 }
 
+/** annoyedWithHim's request, apart so a replay (replay.ts, kind "annoyed") sends
+ *  exactly what production sends. `quoted` is the line it replies to, his or a member's. */
+export function annoyedRequest(message: string, quoted: { from: string; text: string } | null = null) {
+  return {
+    model: MODELS.small(),
+    reasoning: { effort: "medium" as const },
+    instructions: p.loadPrompt("annoyed"),
+    input: [{ role: "user" as const, content: `${quoted?.text ? `${quoted.from === "Gepetel" ? "Gepetel's line" : "Another member's line"} it replies to:\n${quoted.text.slice(0, 1000)}\n\n` : ""}The member's message:\n${message.slice(0, 2000)}` }],
+  };
+}
+
+// Is this message annoyed with him? Asked before he writes to its sender privately
+// on his own (app.ts). A failed check is "unclear", and only "no" lets him write.
+async function annoyedWithHim(message: string, quoted: { from: string; text: string } | null = null): Promise<"yes" | "no" | "unclear"> {
+  try {
+    const res = await client.responses.create(annoyedRequest(message, quoted));
+    return u.parseAnnoyedVerdict(res.output_text || "");
+  } catch (e) {
+    console.error("annoyedWithHim error:", e);
+    return "unclear";
+  }
+}
+
 // Does this reply say it is doing something right now — "I'm checking your
 // order now", "verific acum", "one moment" — rather than answering, asking or
 // offering? Only asked of a turn that ran nothing (toolLoop.ts). Errors mean
@@ -3886,7 +3909,7 @@ async function makePicture(chatId: string, name: "generate_image" | "edit_image"
     const prompt = String(args.prompt || "");
     const b64 = editing ? await editImage(src, prompt) : await generateImage(prompt);
     if (!b64) return { error: `The picture could not be ${editing ? "changed" : "made"}, so nothing was sent. Say so in one line.` };
-    if (!await say.showAndRemember(chatId, b64, args.caption || "", u.PICTURE_SENT[name].note))
+    if (!await say.showAndRemember(chatId, b64, args.caption || "", u.PICTURE_SENT[name].note, true))
         return { error: "WhatsApp did not accept the picture, so they did NOT get it. Say so in one line." };
     if (keep) await m.setLastImage(chatId, `data:image/png;base64,${b64}`)
         .catch((e: any) => console.error("the picture he made was not kept as the last one:", e?.message || e));
@@ -3953,4 +3976,4 @@ export function replayKit(): { group: any[]; dm: any[]; dmGroups: any[] } {
   return { dmGroups: [READ_GROUP_TOOL, GROUP_RULE_TOOL, GROUP_NO_FILTER_TOOL, ...groupSheets.PRIVATE_TOOLS], group: groupTools(true, true).filter((t: any) => t?.type === "function"), dm: [CONTACT_CREATOR_TOOL, outbound.CALL_BUSINESS_TOOL, CONNECT_COMPUTER_TOOL, FOLLOW_TOOL, ...MCP_DM_TOOLS, CHECK_BACK_TOOL, ...REMINDER_TOOLS, CALL_ME_TOOL, JOIN_GROUP_TOOL, LOOK_TOOL, ...DM_PICTURE_TOOLS, READ_ATTACHMENT_TOOL, ...DM_HELPER_TOOLS, ...SCHEDULE_TOOLS].filter((t: any) => t?.type === "function") };
 }
 
-export default { readAttachedFile, replayKit, verifyBusinessPhone, generateCallLimitMessage, generateCallsExtendedConfirmation, completeMcpOAuth, completeAppleCalendar, startReconnect, failedAgain, generateNameDayNote, mcpContextForGroup, generateReply, goalCheck, decideFollowUp, answersFollowUp, generateCapabilityNudge, firstNameOf, dmHelperTools, generateGroupGreeting, generateGroupReply, getImageDescription, readDocument, shouldRespondToGroup, detectPushback, generateGossip, generateDailyLimitMessage, generateGrowthOpener, generateOutreachFollowUp, generateFollowUp, summariseOutreach, generatePaymentGroupMessage, generatePaymentDmConfirmation, transcribeVoice, generateScheduledContent };
+export default { annoyedWithHim, readAttachedFile, replayKit, verifyBusinessPhone, generateCallLimitMessage, generateCallsExtendedConfirmation, completeMcpOAuth, completeAppleCalendar, startReconnect, failedAgain, generateNameDayNote, mcpContextForGroup, generateReply, goalCheck, decideFollowUp, answersFollowUp, generateCapabilityNudge, firstNameOf, dmHelperTools, generateGroupGreeting, generateGroupReply, getImageDescription, readDocument, shouldRespondToGroup, detectPushback, generateGossip, generateDailyLimitMessage, generateGrowthOpener, generateOutreachFollowUp, generateFollowUp, summariseOutreach, generatePaymentGroupMessage, generatePaymentDmConfirmation, transcribeVoice, generateScheduledContent };
