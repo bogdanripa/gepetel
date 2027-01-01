@@ -30,6 +30,9 @@ A case that expects particular dates needs a fixed clock, or it goes stale:
 `group.now` for a group, `person.now` for a 1:1 (ISO, UTC). `expect.lists` is
 the exact content of a list argument, `expect.argsNot` what no call may carry.
 
+`toolResults.search_memory` may hold `whole`: the answers to a call with an `id`,
+by id. A call without an id gets the rest of it, any other id "not found".
+
 `public_holidays` is answered by the real lookup, on the case's clock. A
 `toolResults` entry of `"from the call"` for `create_scheduled_task` builds the
 answer from the arguments he passed, as production does. A pattern with `\\?` in

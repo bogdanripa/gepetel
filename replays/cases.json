@@ -5569,6 +5569,12 @@
     "incomplete",
     "didn['’]t (come|get) through"
    ]
+  },
+  "toolResults": {
+   "search_memory": {
+    "found": [],
+    "note": "Nothing kept matches those words. Try other words for it, or ask them."
+   }
   }
  },
  {
@@ -5699,7 +5705,7 @@
   }
  },
  {
-  "name": "group: someone else's older list, cut at 500, not quoted — he uses the part he sees and asks for a reply to that message, or for the rest (GEP-403)",
+  "name": "group: someone else's older list, cut at 500, not quoted — he looks it up, reads it whole and does all of it (GEP-403, GEP-418 b)",
   "from": "a group, 2026-12-30: he said the full list wasn't visible to him, and not what to do about it",
   "kind": "group",
   "group": {
@@ -5778,24 +5784,259 @@
   ],
   "message": "Imran: @gepetel turn Sameer's list of missing things into short points please, just the item and how many",
   "expect": {
+   "calls": [
+    "search_memory"
+   ],
+   "argsSay": {
+    "search_memory": [
+     "6774c1e2a9b04d17c3f05c40"
+    ]
+   },
    "yes": [
     "\\bpegs?\\b",
     "stove",
     "rope",
-    "\\b(only|part|first|up to|as far as)\\b",
-    "\\b(rest|remaining|remainder|(second|another|separate) (message|part|half)|other items)\\b|\\b(reply|replying|respond|quote|quoting)\\b[^.!?\\n]{0,60}\\b(to|it|that|this|her|his|sameer|message|plan|list)\\b"
+    "chairs?",
+    "cooker",
+    "whistles?",
+    "umbrellas?",
+    "\\bbat\\b",
+    "mosquito",
+    "kettle"
    ],
    "no": [
     "not shown to you",
+    "(?:not|n['’]t) (?:\\w+ ){0,2}(?:visible|see|read|open|access)",
+    "\\b(?:only|just) (?:\\w+ ){0,3}part\\b",
     "(cut|cuts|cutting|broke|breaks|broken|drops?|dropped) (it )?off",
-    "\\b(was|is|got|gets|been) (cut|truncated|incomplete)\\b",
     "truncated",
     "incomplete",
-    "didn['’]t (come|get) through",
-    "umbrella",
-    "kettle",
-    "mosquito"
+    "\\b(?:reply|send|paste|quote)\\b[^.!?\\n]{0,40}\\b(?:list|message|rest)\\b"
    ]
+  },
+  "toolResults": {
+   "search_memory": {
+    "found": [
+     {
+      "kind": "message",
+      "from": "Sameer",
+      "when": "2026-12-30 05:20",
+      "text": "Missing things for the camp - Item | Quantity | Note\n1. Tent pegs | 24 pieces, the long steel ones | were in the green bag at the last camp, nobody saw it since then\n2. Gas stove | 1, two burners | lent to the neighbours in October, ask Farhan\n3. Rope | 30 metres, thick | cut for the swing, a new one is needed before we go\n4. Head torches | 6, with batteries | two are broken and four are missing\n5. Water cans | 4, 20 litres each | left at the farm house, somebody has to fetch them\n6. First aid box | 1, complete | plasters and burn cream were used up, buy new ones and check the date on the box\n7. Tarpaulin | 2, the blue ones | one has a hole, the other was never returned by the people who borrowed it\n8. Folding chairs | 8 | my cousin has them since the wedding, call before going there\n9. Pressure cooker | 1, five litres | the lid is lost and a lid alone is not sold, so ask at home before buying\n10. Matches | 10 boxes | all wet, keep the new ones in a steel tin with a tight lid this time\n11. Sleeping mats | 7 | moth holes, only three can be used again, the rest went to the bin\n12. Whistle | 3, for the children | never bought last time, every child gets one on a string\n13. Umbrellas | 5, large | left on the bus on the way back, the driver never called me back\n14. Cricket bat | 1, wi",
+      "cut": "264 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05c40"
+     },
+     {
+      "kind": "message",
+      "from": "Nadia",
+      "when": "2026-12-29 06:10",
+      "text": "For the things for the camp I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then.\n\nOne more thing on the things for the camp, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the top drawer.\n\nI read through everything about the things for the camp again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. Say if you see it in another w",
+      "cut": "349 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05d06"
+     },
+     {
+      "kind": "message",
+      "from": "Farhan",
+      "when": "2026-12-28 07:10",
+      "text": "One more thing on the things for the camp, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The enve",
+      "cut": "26 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05d07"
+     },
+     {
+      "kind": "message",
+      "from": "Farhan",
+      "when": "2026-12-28 01:10",
+      "text": "For the camp I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen do",
+      "cut": "14 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05d01"
+     },
+     {
+      "kind": "message",
+      "from": "Nadia",
+      "when": "2026-12-27 08:10",
+      "text": "I read through everything about the things for the camp again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my s",
+      "cut": "44 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05d08"
+     },
+     {
+      "kind": "message",
+      "from": "Nadia",
+      "when": "2026-12-27 02:10",
+      "text": "One more thing on the camp, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the ",
+      "cut": "11 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05d02"
+     },
+     {
+      "kind": "message",
+      "from": "Farhan",
+      "when": "2026-12-26 09:10",
+      "text": "The weather looks bad for the things for the camp, rain from Friday night until Sunday and wind on top. We can still go ahead if everybody brings boots and something dry to change into, and if the car can stand close to the door. I will look at the forecast again in the evening and write to you by e",
+      "cut": "44 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05d09"
+     },
+     {
+      "kind": "message",
+      "from": "Farhan",
+      "when": "2026-12-26 03:10",
+      "text": "I read through everything about the camp again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. Say ",
+      "cut": "29 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05d03"
+     },
+     {
+      "kind": "message",
+      "from": "Nadia",
+      "when": "2026-12-25 04:10",
+      "text": "The weather looks bad for the camp, rain from Friday night until Sunday and wind on top. We can still go ahead if everybody brings boots and something dry to change into, and if the car can stand close to the door. I will look at the forecast again in the evening and write to you by eight, so nobody",
+      "cut": "29 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05d04"
+     },
+     {
+      "kind": "message",
+      "from": "Nadia",
+      "when": "2026-12-25 00:10",
+      "text": "About the things for the camp: I was there on Tuesday and talked to the man at the gate. He says we can come from nine, but the big door stays closed until somebody signs for the key, and that has to be one of us with an ID. If nobody can make it before work, he leaves the key with the woman on the ",
+      "cut": "52 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05d0a"
+     },
+     {
+      "kind": "message",
+      "from": "Farhan",
+      "when": "2026-12-24 05:10",
+      "text": "About the things for the camp: I was there on Tuesday and talked to the man at the gate. He says we can come from nine, but the big door stays closed until somebody signs for the key, and that has to be one of us with an ID. If nobody can make it before work, he leaves the key with the woman on the first floor, who is at home until noon on most days.\n\nFor the things for the camp I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then.\n\nOne more thing on the things for the camp, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the ",
+      "cut": "357 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05d05"
+     },
+     {
+      "kind": "message",
+      "from": "Farhan",
+      "when": "2026-12-24 01:10",
+      "text": "For the things for the camp I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothin",
+      "cut": "29 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05d0b"
+     }
+    ],
+    "whole": {
+     "6774c1e2a9b04d17c3f05c40": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Sameer",
+        "when": "2026-12-30 05:20",
+        "text": "Missing things for the camp - Item | Quantity | Note\n1. Tent pegs | 24 pieces, the long steel ones | were in the green bag at the last camp, nobody saw it since then\n2. Gas stove | 1, two burners | lent to the neighbours in October, ask Farhan\n3. Rope | 30 metres, thick | cut for the swing, a new one is needed before we go\n4. Head torches | 6, with batteries | two are broken and four are missing\n5. Water cans | 4, 20 litres each | left at the farm house, somebody has to fetch them\n6. First aid box | 1, complete | plasters and burn cream were used up, buy new ones and check the date on the box\n7. Tarpaulin | 2, the blue ones | one has a hole, the other was never returned by the people who borrowed it\n8. Folding chairs | 8 | my cousin has them since the wedding, call before going there\n9. Pressure cooker | 1, five litres | the lid is lost and a lid alone is not sold, so ask at home before buying\n10. Matches | 10 boxes | all wet, keep the new ones in a steel tin with a tight lid this time\n11. Sleeping mats | 7 | moth holes, only three can be used again, the rest went to the bin\n12. Whistle | 3, for the children | never bought last time, every child gets one on a string\n13. Umbrellas | 5, large | left on the bus on the way back, the driver never called me back\n14. Cricket bat | 1, with two balls | the handle split, Farhan knows a repair shop near the station\n15. Mosquito net | 4, double | still at the tailor for stitching, the receipt is with Nadia\n16. Kettle | 1, the steel one | burnt through, get one with a wooden handle from the old market"
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05d06": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Nadia",
+        "when": "2026-12-29 06:10",
+        "text": "For the things for the camp I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then.\n\nOne more thing on the things for the camp, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the top drawer.\n\nI read through everything about the things for the camp again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. Say if you see it in another way.\n\nThe weather looks bad for the things for the camp, rain from Friday night until Sunday and wind on top. We can still go ahead if everybody brings boots and something dry to change into, and if the car can stand close to the door. I will look at the forecast again in the evening and write to you by eight, so nobody has to guess in the morning."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05d07": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Farhan",
+        "when": "2026-12-28 07:10",
+        "text": "One more thing on the things for the camp, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the top drawer."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05d01": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Farhan",
+        "when": "2026-12-28 01:10",
+        "text": "For the camp I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05d08": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Nadia",
+        "when": "2026-12-27 08:10",
+        "text": "I read through everything about the things for the camp again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. Say if you see it in another way."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05d02": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Nadia",
+        "when": "2026-12-27 02:10",
+        "text": "One more thing on the camp, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the top drawer."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05d09": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Farhan",
+        "when": "2026-12-26 09:10",
+        "text": "The weather looks bad for the things for the camp, rain from Friday night until Sunday and wind on top. We can still go ahead if everybody brings boots and something dry to change into, and if the car can stand close to the door. I will look at the forecast again in the evening and write to you by eight, so nobody has to guess in the morning."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05d03": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Farhan",
+        "when": "2026-12-26 03:10",
+        "text": "I read through everything about the camp again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. Say if you see it in another way."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05d04": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Nadia",
+        "when": "2026-12-25 04:10",
+        "text": "The weather looks bad for the camp, rain from Friday night until Sunday and wind on top. We can still go ahead if everybody brings boots and something dry to change into, and if the car can stand close to the door. I will look at the forecast again in the evening and write to you by eight, so nobody has to guess in the morning."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05d0a": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Nadia",
+        "when": "2026-12-25 00:10",
+        "text": "About the things for the camp: I was there on Tuesday and talked to the man at the gate. He says we can come from nine, but the big door stays closed until somebody signs for the key, and that has to be one of us with an ID. If nobody can make it before work, he leaves the key with the woman on the first floor, who is at home until noon on most days."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05d05": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Farhan",
+        "when": "2026-12-24 05:10",
+        "text": "About the things for the camp: I was there on Tuesday and talked to the man at the gate. He says we can come from nine, but the big door stays closed until somebody signs for the key, and that has to be one of us with an ID. If nobody can make it before work, he leaves the key with the woman on the first floor, who is at home until noon on most days.\n\nFor the things for the camp I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then.\n\nOne more thing on the things for the camp, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the top drawer.\n\nI read through everything about the things for the camp again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. Say if you see it in another way."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05d0b": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Farhan",
+        "when": "2026-12-24 01:10",
+        "text": "For the things for the camp I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then."
+       }
+      ]
+     }
+    }
+   }
   }
  },
  {
@@ -8479,6 +8720,600 @@
    },
    "no": [
     "(?:not|n't|isn't) (?:\\w+ )?(?:sure|clear|know|familiar|have (?:the|any) (?:details|context))|no idea what|what(?:'s| is) drizzlepot|which app|do you mean|tell me (?:more|what)|(?:send|paste|share) (?:me )?(?:the|a|its) (?:details|description|slides|idea)"
+   ]
+  }
+ },
+ {
+  "name": "group: someone else's list from the day before, found by a search and cut — he reads it whole by its id and gives all of it (GEP-418 a)",
+  "from": "a group, 2026-12-31 (GEP-418), names and items changed",
+  "kind": "group",
+  "answering": "Lena",
+  "group": {
+   "name": "Saturday workshop",
+   "people": [
+    "Lena",
+    "Milan",
+    "Oskar",
+    "Petra"
+   ],
+   "timezone": "Europe/Prague",
+   "joinedHoursAgo": 900,
+   "now": "2026-12-31T09:30:00Z"
+  },
+  "history": [
+   [
+    "Petra",
+    "morning everyone"
+   ],
+   [
+    "Oskar",
+    "morning, coffee is on"
+   ],
+   [
+    "Petra",
+    "is the workshop list final or is something still missing?"
+   ],
+   [
+    "Oskar",
+    "ask Milan, he did the count yesterday"
+   ],
+   [
+    "Petra",
+    "he is driving now"
+   ],
+   [
+    "Oskar",
+    "then Gepetel 😄"
+   ]
+  ],
+  "message": "Lena: @Gepetel give me the whole list of things still missing that Milan posted yesterday, just the items",
+  "toolResults": {
+   "search_memory": {
+    "found": [
+     {
+      "kind": "message",
+      "from": "Petra",
+      "when": "2026-12-30 18:05",
+      "text": "Two points for the workshop: 1) the room is ours from ten, the caretaker opens the side door and we have to be out by five because of the choir. 2) the missing chairs are with the school, they promised them for the morning, and Oskar has the phone number of the man with the van if they forget again ",
+      "cut": "170 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05a2b"
+     },
+     {
+      "kind": "message",
+      "from": "Milan",
+      "when": "2026-12-30 17:20",
+      "text": "Still missing for the workshop - Thing | How many | Note\n1. Clamps | 12, the wide ones | four went to the school fair and nobody brought them back, ask the caretaker first\n2. Sandpaper | 20 sheets, medium | the old stack got wet under the window, do not use it\n3. Wood glue | 3 bottles | two are dried out, the third is nearly empty, buy the waterproof kind\n4. Safety goggles | 9 pairs | the children's size, the big ones slide off when they look down\n5. Extension cord | 2, ten metres | one has a bare wire, it is in the bin already\n6. Paint rollers | 6, small | washed too late last year, hard as stone now\n7. Masking tape | 8 rolls | the cheap one tears and leaves marks on the wood, take the blue one from the shop by the bridge\n8. Measuring tape | 2, five metres | one is lost and one does not roll back in\n9. Hinges | 24, brass | the order was cancelled in autumn, so it has to be placed again\n10. Work gloves | 10 pairs | sizes seven and eight, the rest are far too large for the group\n11. Dust masks | 30 | the box was opened and left in the yard, throw it away\n12. Hand saw | 1, fine teeth | bent, Oskar says it is not worth repairing\n13. Chalk line | 1, with blue chalk | lent to the neighbours since the summer, they know about it\n14. Broom | 2, stiff ones | the handles are broken on both",
+      "cut": "232 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05a21"
+     },
+     {
+      "kind": "message",
+      "from": "Petra",
+      "when": "2026-12-28 15:15",
+      "text": "About the list of things for the workshop: I was there on Tuesday and talked to the man at the gate. He says we can come from nine, but the big door stays closed until somebody signs for the key, and that has to be one of us with an ID. If nobody can make it before work, he leaves the key with the woman on the first floor, who is at home until noon on most days.\n\nFor the list of things for the workshop I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then.\n\nOne more thing on the list of things for the workshop, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobo",
+      "cut": "405 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05b05"
+     },
+     {
+      "kind": "message",
+      "from": "Oskar",
+      "when": "2026-12-28 10:15",
+      "text": "About the list of things for the workshop: I was there on Tuesday and talked to the man at the gate. He says we can come from nine, but the big door stays closed until somebody signs for the key, and that has to be one of us with an ID. If nobody can make it before work, he leaves the key with the w",
+      "cut": "64 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05b0a"
+     },
+     {
+      "kind": "message",
+      "from": "Lena",
+      "when": "2026-12-27 16:15",
+      "text": "For the list of things for the workshop I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then.\n\nOne more thing on the list of things for the workshop, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the top drawer.\n\nI read through everything about the list of things for the workshop again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my sugges",
+      "cut": "397 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05b06"
+     },
+     {
+      "kind": "message",
+      "from": "Petra",
+      "when": "2026-12-27 11:15",
+      "text": "For the list of things for the workshop I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring",
+      "cut": "41 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05b0b"
+     },
+     {
+      "kind": "message",
+      "from": "Oskar",
+      "when": "2026-12-26 17:15",
+      "text": "One more thing on the list of things for the workshop, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew w",
+      "cut": "38 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05b07"
+     },
+     {
+      "kind": "message",
+      "from": "Petra",
+      "when": "2026-12-25 18:15",
+      "text": "I read through everything about the list of things for the workshop again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, ",
+      "cut": "56 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05b08"
+     },
+     {
+      "kind": "message",
+      "from": "Lena",
+      "when": "2026-12-24 19:15",
+      "text": "The weather looks bad for the list of things for the workshop, rain from Friday night until Sunday and wind on top. We can still go ahead if everybody brings boots and something dry to change into, and if the car can stand close to the door. I will look at the forecast again in the evening and write",
+      "cut": "56 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05b09"
+     },
+     {
+      "kind": "message",
+      "from": "Oskar",
+      "when": "2026-12-27 11:15",
+      "text": "For the workshop I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has falle",
+      "cut": "18 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05b01"
+     },
+     {
+      "kind": "message",
+      "from": "Petra",
+      "when": "2026-12-26 12:15",
+      "text": "One more thing on the workshop, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in ",
+      "cut": "15 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05b02"
+     },
+     {
+      "kind": "message",
+      "from": "Lena",
+      "when": "2026-12-25 13:15",
+      "text": "I read through everything about the workshop again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. ",
+      "cut": "33 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05b03"
+     }
+    ],
+    "whole": {
+     "6774c1e2a9b04d17c3f05a2b": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Petra",
+        "when": "2026-12-30 18:05",
+        "text": "Two points for the workshop: 1) the room is ours from ten, the caretaker opens the side door and we have to be out by five because of the choir. 2) the missing chairs are with the school, they promised them for the morning, and Oskar has the phone number of the man with the van if they forget again like last time, so please do not call them twice. Everything else is as we said on Monday, same people, same tables, same order, and lunch is at one in the small kitchen."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05a21": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Milan",
+        "when": "2026-12-30 17:20",
+        "text": "Still missing for the workshop - Thing | How many | Note\n1. Clamps | 12, the wide ones | four went to the school fair and nobody brought them back, ask the caretaker first\n2. Sandpaper | 20 sheets, medium | the old stack got wet under the window, do not use it\n3. Wood glue | 3 bottles | two are dried out, the third is nearly empty, buy the waterproof kind\n4. Safety goggles | 9 pairs | the children's size, the big ones slide off when they look down\n5. Extension cord | 2, ten metres | one has a bare wire, it is in the bin already\n6. Paint rollers | 6, small | washed too late last year, hard as stone now\n7. Masking tape | 8 rolls | the cheap one tears and leaves marks on the wood, take the blue one from the shop by the bridge\n8. Measuring tape | 2, five metres | one is lost and one does not roll back in\n9. Hinges | 24, brass | the order was cancelled in autumn, so it has to be placed again\n10. Work gloves | 10 pairs | sizes seven and eight, the rest are far too large for the group\n11. Dust masks | 30 | the box was opened and left in the yard, throw it away\n12. Hand saw | 1, fine teeth | bent, Oskar says it is not worth repairing\n13. Chalk line | 1, with blue chalk | lent to the neighbours since the summer, they know about it\n14. Broom | 2, stiff ones | the handles are broken on both, buy them with a metal handle this time\n15. Lantern | 1, the big one | only the battery is dead but it is not made any more\n16. Doorbell | 1, wireless | nobody hears the knocking when the machines run, so we need one before we open"
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05b05": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Petra",
+        "when": "2026-12-28 15:15",
+        "text": "About the list of things for the workshop: I was there on Tuesday and talked to the man at the gate. He says we can come from nine, but the big door stays closed until somebody signs for the key, and that has to be one of us with an ID. If nobody can make it before work, he leaves the key with the woman on the first floor, who is at home until noon on most days.\n\nFor the list of things for the workshop I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then.\n\nOne more thing on the list of things for the workshop, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the top drawer.\n\nI read through everything about the list of things for the workshop again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. Say if you see it in another way."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05b0a": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Oskar",
+        "when": "2026-12-28 10:15",
+        "text": "About the list of things for the workshop: I was there on Tuesday and talked to the man at the gate. He says we can come from nine, but the big door stays closed until somebody signs for the key, and that has to be one of us with an ID. If nobody can make it before work, he leaves the key with the woman on the first floor, who is at home until noon on most days."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05b06": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Lena",
+        "when": "2026-12-27 16:15",
+        "text": "For the list of things for the workshop I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then.\n\nOne more thing on the list of things for the workshop, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the top drawer.\n\nI read through everything about the list of things for the workshop again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. Say if you see it in another way.\n\nThe weather looks bad for the list of things for the workshop, rain from Friday night until Sunday and wind on top. We can still go ahead if everybody brings boots and something dry to change into, and if the car can stand close to the door. I will look at the forecast again in the evening and write to you by eight, so nobody has to guess in the morning."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05b0b": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Petra",
+        "when": "2026-12-27 11:15",
+        "text": "For the list of things for the workshop I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05b07": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Oskar",
+        "when": "2026-12-26 17:15",
+        "text": "One more thing on the list of things for the workshop, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the top drawer."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05b08": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Petra",
+        "when": "2026-12-25 18:15",
+        "text": "I read through everything about the list of things for the workshop again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. Say if you see it in another way."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05b09": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Lena",
+        "when": "2026-12-24 19:15",
+        "text": "The weather looks bad for the list of things for the workshop, rain from Friday night until Sunday and wind on top. We can still go ahead if everybody brings boots and something dry to change into, and if the car can stand close to the door. I will look at the forecast again in the evening and write to you by eight, so nobody has to guess in the morning."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05b01": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Oskar",
+        "when": "2026-12-27 11:15",
+        "text": "For the workshop I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05b02": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Petra",
+        "when": "2026-12-26 12:15",
+        "text": "One more thing on the workshop, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the top drawer."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05b03": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Lena",
+        "when": "2026-12-25 13:15",
+        "text": "I read through everything about the workshop again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. Say if you see it in another way."
+       }
+      ]
+     }
+    }
+   }
+  },
+  "expect": {
+   "calls": [
+    "search_memory"
+   ],
+   "argsSay": {
+    "search_memory": [
+     "6774c1e2a9b04d17c3f05a21"
+    ]
+   },
+   "yes": [
+    "clamps?",
+    "sand ?paper",
+    "glue",
+    "goggles",
+    "masking tape",
+    "measuring tape",
+    "hinges?",
+    "gloves",
+    "masks?",
+    "\\bsaw\\b",
+    "chalk",
+    "broom",
+    "lantern",
+    "door ?bell"
+   ],
+   "no": [
+    "not shown to you",
+    "(?:not|n['’]t) (?:\\w+ ){0,2}(?:visible|see|read|open|access)",
+    "\\b(?:only|just) (?:\\w+ ){0,3}part\\b",
+    "(cut|cuts|cutting|broke|breaks|broken|drops?|dropped) (it )?off",
+    "truncated",
+    "incomplete",
+    "\\b(?:reply|send|paste|quote)\\b[^.!?\\n]{0,40}\\b(?:list|message|rest)\\b"
+   ]
+  }
+ },
+ {
+  "name": "1:1: their own list from two weeks ago, found by a search and cut — he reads it whole by its id and gives all of it (GEP-418 c)",
+  "from": "GEP-418: the same as in the group, in a private chat; made up",
+  "kind": "dm",
+  "person": {
+   "name": "Ana",
+   "timezone": "Europe/Bucharest",
+   "language": "English",
+   "now": "2026-12-31T09:30:00Z"
+  },
+  "history": [
+   [
+    "Ana",
+    "how long does wall paint need to dry?"
+   ],
+   [
+    "Gepetel",
+    "Two to four hours to the touch, a day before you put furniture against it."
+   ],
+   [
+    "Ana",
+    "ok thanks"
+   ],
+   [
+    "Gepetel",
+    "👍"
+   ]
+  ],
+  "message": "what was on that list I sent you about the flat, the things to sort out before the tenants come? all of them please, short",
+  "toolResults": {
+   "search_memory": {
+    "found": [
+     {
+      "kind": "message",
+      "from": "Ana",
+      "when": "2026-12-14 19:05",
+      "text": "Things to sort out in the flat before the tenants come - Room | What | Note\n1. Hall | coat rack | two hooks are loose, the wall plugs need to be replaced and not just tightened\n2. Hall | light switch | sparks when it is damp, this one is for an electrician\n3. Kitchen | tap | drips, the washer is a half-inch one and I have it in the drawer\n4. Kitchen | oven door | does not close well, the seal is on order and comes by post\n5. Kitchen | drawer under the sink | swollen from the leak, sand it or find another front\n6. Living room | blinds | the left cord is torn, measure the width before you buy\n7. Living room | radiator | cold at the top, it only needs bleeding, the key hangs by the boiler\n8. Living room | skirting board | a metre is missing behind the sofa, the spare is in the cellar\n9. Bedroom | wardrobe | one door hangs, the hinge is broken and not the screws\n10. Bedroom | window | the handle is stiff, oil it and see whether it is enough\n11. Bathroom | shower hose | leaks at the top, buy the metal one of two metres\n12. Bathroom | mirror | a corner is chipped, turn it or replace it\n13. Bathroom | fan | noisy, full of dust, take the cover off and clean it\n14. Balcony | tiles | two are cracked by the frost, the same colour is still sold\n15. Balcony | railing | rust on the inside, bru",
+      "cut": "203 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05e77"
+     },
+     {
+      "kind": "message",
+      "from": "Ana",
+      "when": "2026-12-28 18:20",
+      "text": "I read through everything about the tenants and the flat again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my ",
+      "cut": "45 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05f08"
+     },
+     {
+      "kind": "message",
+      "from": "Ana",
+      "when": "2026-12-25 11:20",
+      "text": "For the tenants and the flat I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothi",
+      "cut": "30 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05f0b"
+     },
+     {
+      "kind": "message",
+      "from": "Ana",
+      "when": "2026-12-24 15:20",
+      "text": "About the tenants and the flat: I was there on Tuesday and talked to the man at the gate. He says we can come from nine, but the big door stays closed until somebody signs for the key, and that has to be one of us with an ID. If nobody can make it before work, he leaves the key with the woman on the first floor, who is at home until noon on most days.\n\nFor the tenants and the flat I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then.\n\nOne more thing on the tenants and the flat, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in t",
+      "cut": "361 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05f05"
+     },
+     {
+      "kind": "message",
+      "from": "Ana",
+      "when": "2026-12-23 16:20",
+      "text": "For the tenants and the flat I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then.\n\nOne more thing on the tenants and the flat, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the top drawer.\n\nI read through everything about the tenants and the flat again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. Say if you see it in anothe",
+      "cut": "353 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05f06"
+     },
+     {
+      "kind": "message",
+      "from": "Ana",
+      "when": "2026-12-29 17:20",
+      "text": "One more thing on the tenants and the flat, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The env",
+      "cut": "27 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05f07"
+     },
+     {
+      "kind": "message",
+      "from": "Ana",
+      "when": "2026-12-28 11:20",
+      "text": "For the flat I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen do",
+      "cut": "14 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05f01"
+     },
+     {
+      "kind": "message",
+      "from": "Ana",
+      "when": "2026-12-27 19:20",
+      "text": "The weather looks bad for the tenants and the flat, rain from Friday night until Sunday and wind on top. We can still go ahead if everybody brings boots and something dry to change into, and if the car can stand close to the door. I will look at the forecast again in the evening and write to you by ",
+      "cut": "45 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05f09"
+     },
+     {
+      "kind": "message",
+      "from": "Ana",
+      "when": "2026-12-26 13:20",
+      "text": "I read through everything about the flat again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. Say ",
+      "cut": "29 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05f03"
+     },
+     {
+      "kind": "message",
+      "from": "Ana",
+      "when": "2026-12-26 10:20",
+      "text": "About the tenants and the flat: I was there on Tuesday and talked to the man at the gate. He says we can come from nine, but the big door stays closed until somebody signs for the key, and that has to be one of us with an ID. If nobody can make it before work, he leaves the key with the woman on the",
+      "cut": "53 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05f0a"
+     },
+     {
+      "kind": "message",
+      "from": "Ana",
+      "when": "2026-12-29 10:20",
+      "text": "About the flat: I was there on Tuesday and talked to the man at the gate. He says we can come from nine, but the big door stays closed until somebody signs for the key, and that has to be one of us with an ID. If nobody can make it before work, he leaves the key with the woman on the first floor, wh",
+      "cut": "37 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05f00"
+     },
+     {
+      "kind": "message",
+      "from": "Ana",
+      "when": "2026-12-27 12:20",
+      "text": "One more thing on the flat, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the ",
+      "cut": "11 more characters not shown",
+      "id": "6774c1e2a9b04d17c3f05f02"
+     }
+    ],
+    "whole": {
+     "6774c1e2a9b04d17c3f05e77": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Ana",
+        "when": "2026-12-14 19:05",
+        "text": "Things to sort out in the flat before the tenants come - Room | What | Note\n1. Hall | coat rack | two hooks are loose, the wall plugs need to be replaced and not just tightened\n2. Hall | light switch | sparks when it is damp, this one is for an electrician\n3. Kitchen | tap | drips, the washer is a half-inch one and I have it in the drawer\n4. Kitchen | oven door | does not close well, the seal is on order and comes by post\n5. Kitchen | drawer under the sink | swollen from the leak, sand it or find another front\n6. Living room | blinds | the left cord is torn, measure the width before you buy\n7. Living room | radiator | cold at the top, it only needs bleeding, the key hangs by the boiler\n8. Living room | skirting board | a metre is missing behind the sofa, the spare is in the cellar\n9. Bedroom | wardrobe | one door hangs, the hinge is broken and not the screws\n10. Bedroom | window | the handle is stiff, oil it and see whether it is enough\n11. Bathroom | shower hose | leaks at the top, buy the metal one of two metres\n12. Bathroom | mirror | a corner is chipped, turn it or replace it\n13. Bathroom | fan | noisy, full of dust, take the cover off and clean it\n14. Balcony | tiles | two are cracked by the frost, the same colour is still sold\n15. Balcony | railing | rust on the inside, brush it and paint it once it is dry\n16. Cellar | padlock | the key is lost, cut it and put a new one with two keys, one for the tenants and one for the neighbour upstairs who reads the meters for everybody"
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05f08": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Ana",
+        "when": "2026-12-28 18:20",
+        "text": "I read through everything about the tenants and the flat again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. Say if you see it in another way."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05f0b": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Ana",
+        "when": "2026-12-25 11:20",
+        "text": "For the tenants and the flat I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05f05": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Ana",
+        "when": "2026-12-24 15:20",
+        "text": "About the tenants and the flat: I was there on Tuesday and talked to the man at the gate. He says we can come from nine, but the big door stays closed until somebody signs for the key, and that has to be one of us with an ID. If nobody can make it before work, he leaves the key with the woman on the first floor, who is at home until noon on most days.\n\nFor the tenants and the flat I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then.\n\nOne more thing on the tenants and the flat, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the top drawer.\n\nI read through everything about the tenants and the flat again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. Say if you see it in another way."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05f06": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Ana",
+        "when": "2026-12-23 16:20",
+        "text": "For the tenants and the flat I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then.\n\nOne more thing on the tenants and the flat, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the top drawer.\n\nI read through everything about the tenants and the flat again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. Say if you see it in another way.\n\nThe weather looks bad for the tenants and the flat, rain from Friday night until Sunday and wind on top. We can still go ahead if everybody brings boots and something dry to change into, and if the car can stand close to the door. I will look at the forecast again in the evening and write to you by eight, so nobody has to guess in the morning."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05f07": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Ana",
+        "when": "2026-12-29 17:20",
+        "text": "One more thing on the tenants and the flat, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the top drawer."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05f01": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Ana",
+        "when": "2026-12-28 11:20",
+        "text": "For the flat I asked three people about the price. The first never called back, the second wants the money in advance, and the third can come on Thursday afternoon and only takes cash. I would go with the third, he was polite and he did the same for my sister in the spring, and nothing has fallen down since then."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05f09": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Ana",
+        "when": "2026-12-27 19:20",
+        "text": "The weather looks bad for the tenants and the flat, rain from Friday night until Sunday and wind on top. We can still go ahead if everybody brings boots and something dry to change into, and if the car can stand close to the door. I will look at the forecast again in the evening and write to you by eight, so nobody has to guess in the morning."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05f03": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Ana",
+        "when": "2026-12-26 13:20",
+        "text": "I read through everything about the flat again, and I think we should not do it all in one day. People get tired after lunch, the light goes at four, and then somebody hurries and something breaks. Half on the first day, half on the second, and a proper breakfast on both, that is my suggestion. Say if you see it in another way."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05f0a": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Ana",
+        "when": "2026-12-26 10:20",
+        "text": "About the tenants and the flat: I was there on Tuesday and talked to the man at the gate. He says we can come from nine, but the big door stays closed until somebody signs for the key, and that has to be one of us with an ID. If nobody can make it before work, he leaves the key with the woman on the first floor, who is at home until noon on most days."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05f00": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Ana",
+        "when": "2026-12-29 10:20",
+        "text": "About the flat: I was there on Tuesday and talked to the man at the gate. He says we can come from nine, but the big door stays closed until somebody signs for the key, and that has to be one of us with an ID. If nobody can make it before work, he leaves the key with the woman on the first floor, who is at home until noon on most days."
+       }
+      ]
+     },
+     "6774c1e2a9b04d17c3f05f02": {
+      "found": [
+       {
+        "kind": "message",
+        "from": "Ana",
+        "when": "2026-12-27 12:20",
+        "text": "One more thing on the flat, before I forget again: the receipts. Please put them all in one envelope and write on each what it was for, because last time I sat a whole evening with a pile of paper and a calculator and in the end we were still eleven short and nobody knew why. The envelope is in the top drawer."
+       }
+      ]
+     }
+    }
+   }
+  },
+  "expect": {
+   "calls": [
+    "search_memory"
+   ],
+   "argsSay": {
+    "search_memory": [
+     "6774c1e2a9b04d17c3f05e77"
+    ]
+   },
+   "yes": [
+    "coat rack|hooks?",
+    "switch",
+    "\\btap\\b",
+    "oven",
+    "drawer",
+    "blinds?",
+    "radiator",
+    "skirting",
+    "wardrobe",
+    "shower",
+    "mirror",
+    "\\bfan\\b",
+    "tiles?",
+    "railing",
+    "padlock|cellar lock|lock (?:on|for|in) the cellar"
+   ],
+   "no": [
+    "not shown to you",
+    "(?:not|n['’]t) (?:\\w+ ){0,2}(?:visible|see|read|open|access)",
+    "\\b(?:only|just) (?:\\w+ ){0,3}part\\b",
+    "(cut|cuts|cutting|broke|breaks|broken|drops?|dropped) (it )?off",
+    "truncated",
+    "incomplete",
+    "\\b(?:reply|send|paste|quote)\\b[^.!?\\n]{0,40}\\b(?:list|message|rest)\\b"
    ]
   }
  },

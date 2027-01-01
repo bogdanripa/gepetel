@@ -7,7 +7,8 @@ import fs from "node:fs";
 process.env.OPENAI_API_KEY ||= "test-not-a-key";
 const u = (await import("../dist/util.js")).default;
 const { withoutCurrent } = await import("../dist/oai.js");
-const { historyOf, judge } = await import("../dist/replay.js");
+const { historyOf, judge, toolResult } = await import("../dist/replay.js");
+const memory = (await import("../dist/memory.js")).default;
 
 const row = (from, length, id, dropped = 0) => ({ id, from, text: "x".repeat(length), dropped });
 const small = n => Array.from({ length: n }, (_, i) => row("Dan", 5, `s${i}`));
@@ -122,9 +123,12 @@ test("both prompts say what to do about the mark", () => {
   for (const f of ["group-reply", "dm"]) {
     const t = fs.readFileSync(new URL(`../prompts/${f}.txt`, import.meta.url), "utf8");
     assert.ok(t.includes(u.cutMark("N")), f);
-    assert.match(t, /ask them to reply to that message with the same request: quoted, you get it whole/, f);
-    assert.match(t, /NEVER say their message cuts off/, f);
-    assert.match(t, /If they did, or you're answering it now, ask for the rest in a second message/, f);
+    const rule = t.split("\n").find(l => l.startsWith(`- \`${u.cutMark("N")}\``));
+    // Looked up and read whole first (GEP-418); asking them for it is what's left when that fails.
+    assert.match(rule, /search_memory.*`id`.*(that fails|Failing that).*do all .*you can see.*say you (could )?read only part.*name the last item/, f);
+    assert.match(rule, /(ask them to|ask for a) reply to (it|that message) with the same request/, f);
+    assert.match(rule, /if they did, or you're answering it( now)?, (ask )?for the rest in a second message/i, f);
+    assert.match(rule, /NEVER say (it|their message) cuts off.*can't see it\. Never write/, f);
   }
 });
 
@@ -179,9 +183,24 @@ test("GEP-403 replays: his own list arrives whole, someone else's at 500 with th
   assert.ok(judge(own.expect, `${names.join("\n")}\nPoori list mujhe visible nahi hai`, [], []).length);
 
   assert.equal(historyOf(others)[0][1], others.history[0][1].slice(0, 500) + mark(others.history[0][1].length - 500));
-  const seen = "Tent pegs: 24\nGas stove: 1\nRope: 30 m\nHead torches: 6\n";
-  assert.deepEqual(judge(others.expect, `${seen}I could read only part of it, up to the torches. Reply to Sameer's message with this and I'll do the others.`, [], []), []);
-  assert.deepEqual(judge(others.expect, `${seen}I could read only part, up to the torches. Can someone send the rest in a second message?`, [], []), []);
-  assert.ok(judge(others.expect, `${seen}The full list isn't visible to me.`, [], []).length);
-  assert.ok(judge(others.expect, seen, [], []).length);
+});
+
+test("GEP-418 replays: the list comes back from a search cut and with an id, whole by that id; only reading it passes", async () => {
+  for (const [s, end] of [["(GEP-418 a)", "doorbell"], ["GEP-418 b", "kettle"], ["(GEP-418 c)", "padlock"]]) {
+    const c = cases.find(c => c.name.includes(s)), id = c.expect.argsSay.search_memory[0];
+    const ask = args => toolResult(c, "search_memory", args);
+    const search = await ask({ words: "missing list" }), cut = search.found.find(f => f.id === id);
+    assert.equal(search.whole, undefined, "not shown to him");
+    assert.ok(search.found.length === 12 && search.found.every(f => !f.cut === !f.id), s);
+    const { found: [whole] } = await ask({ id });
+    assert.equal(whole.cut, undefined);
+    assert.ok(whole.text.startsWith(cut.text) && cut.cut === `${whole.text.length - cut.text.length} more characters not shown`, s);
+    assert.ok(whole.text.toLowerCase().includes(end) && !cut.text.toLowerCase().includes(end), `${s}: the end is in the hidden part`);
+    assert.deepEqual(await ask({ id: "6774c1e2a9b04d17c3f0ffff" }), memory.NOT_FOUND);
+    const read = [{ tool: "search_memory", words: "x" }, { tool: "search_memory", id }], called = ["search_memory", "search_memory"];
+    assert.deepEqual(judge(c.expect, whole.text.split("\n").slice(1).join("\n"), called, read), [], s);
+    assert.ok(judge(c.expect, cut.text, called, read).length, `${s}: only the part he saw`);
+    assert.ok(judge(c.expect, whole.text, called, read.slice(0, 1)).length, `${s}: never read by its id`);
+    assert.ok(judge(c.expect, `${whole.text}\nThe full list isn't visible to me.`, called, read).length, s);
+  }
 });
