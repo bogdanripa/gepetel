@@ -169,7 +169,26 @@ export function score(text: string, words: string[]): number {
  *  worth more than its date. The rest get SHORT characters each, so everything always fits (GEP-410). */
 export const SEARCH = { results: 12, chars: 6000, full: 3, fullChars: 1000, short: 300 };
 
-type Found = { score: number; at: number; text: string; dropped?: number; out: Record<string, any> };
+/** A kept note or message: its text, and what is said about it beside the text. `id` opens it whole (read, below). */
+type Kept = { id?: string; at: number; text: string; dropped?: number; out: Record<string, any> };
+type Found = Kept & { score: number };
+
+const aNote = (n: any): Kept => ({
+    id: String(n._id), at: new Date(n.createdAt).getTime(), text: `${n.summary}${n.details ? ` — ${n.details}` : ""}`, dropped: 0,
+    out: {
+        kind: "note", when: new Date(n.createdAt).toISOString().slice(0, 10),
+        ...(n.status === "superseded" ? { no_longer_true: true } : n.expires_at && new Date(n.expires_at).getTime() < Date.now() ? { expired: true } : {}),
+    },
+});
+const aMessage = (x: any): Kept => ({
+    id: String(x._id), at: new Date(x.createdAt).getTime(), text: String(x.text), dropped: x.dropped,
+    out: { kind: "message", from: x.from === "Gepetel" ? "you" : x.from, when: new Date(x.createdAt).toISOString().slice(0, 16).replace("T", " ") },
+});
+/** Up to `max` characters of it; a cut says how much is missing. */
+function shownAs(k: Kept, max: number): Record<string, any> {
+    const { shown, hidden } = u.cutText(k, max);
+    return { ...k.out, text: shown, ...(hidden === 0 ? {} : { cut: `${hidden === undefined ? "" : `${hidden} `}more characters not shown` }) };
+}
 
 /**
  * Which results come back, best first, and how much of each. Sorted by date
@@ -191,8 +210,8 @@ export function pick(found: Found[]): Record<string, any>[] {
         left -= more;
     }
     return best.filter(f => chosen.has(f)).map(f => {
-        const { shown, hidden } = u.cutText(f, size.get(f)!);
-        return { ...f.out, text: shown, ...(hidden === 0 ? {} : { cut: `${hidden === undefined ? "" : `${hidden} `}more characters not shown` }) };
+        const r = shownAs(f, size.get(f)!);
+        return r.cut && f.id ? { ...r, id: f.id } : r;
     });
 }
 
@@ -216,22 +235,24 @@ export async function search(chatId: string, query: string): Promise<any> {
         ]),
     ]);
     const msgs = [...new Map([...newest, ...fullest].map(x => [String(x._id), x])).values()];
-    const now = Date.now();
     const found = pick([
-        ...notes.map(n => ({
-            score: score(`${n.summary} ${n.details}`, words) + 0.5, at: new Date(n.createdAt).getTime(),
-            text: `${n.summary}${n.details ? ` — ${n.details}` : ""}`, dropped: 0,
-            out: {
-                kind: "note", when: new Date(n.createdAt).toISOString().slice(0, 10),
-                ...(n.status === "superseded" ? { no_longer_true: true } : n.expires_at && new Date(n.expires_at).getTime() < now ? { expired: true } : {}),
-            },
-        })),
-        ...msgs.map(x => ({
-            score: score(x.text, words), at: new Date(x.createdAt).getTime(), text: String(x.text), dropped: x.dropped,
-            out: { kind: "message", from: x.from === "Gepetel" ? "you" : x.from, when: new Date(x.createdAt).toISOString().slice(0, 16).replace("T", " ") },
-        })),
+        ...notes.map(n => ({ ...aNote(n), score: score(`${n.summary} ${n.details}`, words) + 0.5 })),
+        ...msgs.map(x => ({ ...aMessage(x), score: score(x.text, words) })),
     ]);
     return { found, ...(found.length ? {} : { note: "Nothing kept matches those words. Try other words for it, or ask them." }) };
+}
+
+/** The one answer to an id that opens nothing here, whatever the reason: it never says that it exists elsewhere. */
+export const NOT_FOUND = { found: [], note: "Not found here. Use the id exactly as the search gave it, with the same group_chat_id if it had one, or search again." };
+
+/** One cut result of a search, whole: this chat's message or note with that id (GEP-418). This chat only. */
+export async function read(chatId: string, id: string): Promise<any> {
+    const _id = String(id || "").trim();
+    if (!/^[a-f0-9]{24}$/i.test(_id)) return NOT_FOUND;
+    const message: any = await Archive().findOne({ chatId, _id }).lean();
+    const note: any = message ? null : await Memory().findOne({ chatId, _id }).lean();
+    const kept = message ? aMessage(message) : note ? aNote(note) : null;
+    return kept ? { found: [shownAs(kept, u.ARCHIVE_TEXT_MAX)] } : NOT_FOUND;
 }
 
 /**
@@ -244,10 +265,22 @@ export async function searchGroupFor(personChatId: string, groupChatId: string, 
     assertPerson(personChatId);
     const gid = String(groupChatId || "").trim();
     if (!u.isGroupChatId(gid)) return { error: "that isn't one of their groups" };
-    const group: any = await mongoose.models.Group.findOne({ chatId: gid }).lean();
-    if (!group || !u.isParticipant(group.participants || [], u.phoneDigits(personChatId))) return { error: "they're not a member of that group, so it isn't theirs to look through" };
+    const group = await groupOf(personChatId, gid);
+    if (!group) return { error: "they're not a member of that group, so it isn't theirs to look through" };
     const card: any = await MemoryCard.findOne({ chat_id: gid }).lean();
     return { group: group.name || "", ...(card?.card ? { about_the_group: card.card } : {}), ...(await search(gid, query)) };
+}
+
+/** The group, only if they're in it now. */
+async function groupOf(personChatId: string, gid: string): Promise<any> {
+    const group: any = await mongoose.models.Group.findOne({ chatId: gid }).lean();
+    return group && u.isParticipant(group.participants || [], u.phoneDigits(personChatId)) ? group : null;
+}
+/** read(), from their 1:1, in one of their groups. Not a member: the same "not found" as any other id. */
+export async function readGroupFor(personChatId: string, groupChatId: string, id: string): Promise<any> {
+    assertPerson(personChatId);
+    const gid = String(groupChatId || "").trim();
+    return u.isGroupChatId(gid) && await groupOf(personChatId, gid) ? read(gid, id) : NOT_FOUND;
 }
 
 /**
@@ -432,4 +465,4 @@ export async function runTidy(): Promise<Record<string, string>> {
     return out;
 }
 
-export default { forPerson, forGroup, remember, forget, search, pick, SEARCH, searchGroupFor, revealsPrivate, tidy, runTidy, learnFromHistory, historyInstructions, unsafe, terms, score, tidyInstructions, MemoryCard, CARD_CHARS, FACTS_SHOWN };
+export default { forPerson, forGroup, remember, forget, search, read, NOT_FOUND, pick, SEARCH, searchGroupFor, readGroupFor, revealsPrivate, tidy, runTidy, learnFromHistory, historyInstructions, unsafe, terms, score, tidyInstructions, MemoryCard, CARD_CHARS, FACTS_SHOWN };

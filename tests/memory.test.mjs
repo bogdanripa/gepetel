@@ -77,6 +77,21 @@ test("the total holds, every result keeps something, and a cut says how much is 
   assert.equal(old.cut, "more characters not shown", "cut before cuts were counted");
 });
 
+test("a cut result carries its id, a whole one doesn't (GEP-418)", () => {
+  const r = mem.pick([{ ...said("a".repeat(7000), 2), id: "long" }, { ...said("short", 1), id: "short" }]);
+  assert.deepEqual(r.map(x => [!!x.cut, x.id]), [[true, "long"], [false, undefined]]);
+});
+
+test("in the group and in private he is told to read a cut result whole before answering, by id, without words (GEP-418)", async () => {
+  process.env.OPENAI_API_KEY ||= "test-key-not-used";
+  const kit = (await import("../dist/oai.js")).replayKit();
+  for (const [where, tools] of [["group", kit.group], ["1:1", kit.dm]]) {
+    const { description, parameters } = tools.find(x => x.name === "search_memory");
+    assert.match(description, /`cut`.*hidden part.*with its `id`.*BEFORE you answer.*\[… N more characters not shown to you\].*Ask for a reply to the message only if that fails/, where);
+    assert.ok(parameters.properties.id && !parameters.required.includes("words"), where);
+  }
+});
+
 test("the group is told to look in its own messages before asking or searching the web", async () => {
   const fs = await import("node:fs");
   const t = fs.readFileSync(new URL("../prompts/group-reply.txt", import.meta.url), "utf8");

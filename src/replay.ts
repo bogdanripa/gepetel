@@ -61,6 +61,7 @@ import { afterUpdate, cellAt, clean, keptWords } from "./groupSheets.js";
 import usage, { type Items } from "./llmUsage.js";
 import budget from "./agentBudget.js";
 import holidays from "./holidays.js";
+import memory from "./memory.js";
 
 /** [from, text], and for kind "gossip" how many minutes ago it was said. */
 type Line = [string, string, number?];
@@ -103,6 +104,8 @@ type Case = {
      *  messages arrive whole or cut and marked exactly as they would there. */
     answering?: string;
     history?: Line[]; message?: string; note?: string; last?: string; asked?: string; answer?: string;
+    /** search_memory may carry `whole`: what it answers when called with an id, by id. Any other id is "not found",
+     *  as in production; a call without one gets the rest of the value. */
     toolResults?: Record<string, any>; expect: Expect;
     /** Kind "gossip": what the cron fills in besides the conversation. `links`
      *  are what links.readLinks would have returned for the pages shared. */
@@ -240,6 +243,10 @@ export async function createdFromCall(c: Case, a: Record<string, any>): Promise<
  *  case's clock; the rest is canned. */
 export async function toolResult(c: Case, name: string, a: Record<string, any>): Promise<any> {
     const given = c.toolResults?.[name];
+    if (name === "search_memory" && given && (a.id || given.whole)) {
+        const { whole, ...search } = given;
+        return a.id ? whole?.[String(a.id).trim()] ?? memory.NOT_FOUND : search;
+    }
     if (given === undefined && name === "public_holidays") return holidays.publicHolidays(a, c.person?.now ? new Date(c.person.now) : new Date());
     if (given === FROM_THE_CALL && name === "create_scheduled_task") return createdFromCall(c, a);
     // The setting is answered from the call: a result that says "on" to a call

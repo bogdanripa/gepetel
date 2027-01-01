@@ -619,11 +619,12 @@ const DM_HELPER_TOOLS: any[] = [
   {
     type: "function",
     name: "search_memory",
-    description: "Look through everything kept about them (more than you're shown) and the last month of this chat, by a few words. Use it when a question needs something you don't see above — \"what did I say about the holiday?\", \"which school was it?\" — before asking them again. With group_chat_id, look through one of THEIR groups instead (its notes, what it's about, its last month) — for when they mention something that happened there (\"the restaurant Ana suggested in Noi\"). For a summary of what's new in a group, use catch_up_on_group.",
+    description: "Look through everything kept about them (more than you're shown) and the last month of this chat, by a few words. Use it when a question needs something you don't see above — \"what did I say about the holiday?\", \"which school was it?\" — before asking them again. With group_chat_id, look through one of THEIR groups instead (its notes, what it's about, its last month) — for when they mention something that happened there (\"the restaurant Ana suggested in Noi\"). For a summary of what's new in a group, use catch_up_on_group. A result with `cut` is longer than what you got: when what they ask may be in the hidden part (a list, a table, a plan, \"all of them\"), call this again with its `id` (and the same group_chat_id) BEFORE you answer, and answer from the whole text. A message marked `[… N more characters not shown to you]` in this chat: search for words from it, then the same. Ask for a reply to the message only if that fails.",
     parameters: { type: "object", properties: {
       words: { type: "string", description: "A few words to look for; try other words for it if nothing comes back." },
+      id: { type: "string", description: "The `id` of a cut result, exactly as it came: you get that one message or note whole. No words needed with it." },
       group_chat_id: { type: "string", description: "Optional: one of their groups, exactly as in the group list." },
-    }, required: ["words"], additionalProperties: false },
+    }, required: [], additionalProperties: false },
     strict: false,
   },
   // Sending mail. Google's own Gmail MCP server stops at drafts — no send,
@@ -2258,9 +2259,9 @@ async function generateReply(
         const t = String(args.text || "").toLowerCase().trim();
         result = { forgotten: await memory.forget(userId, t) + await ways.forget(userId, t).catch(() => 0) };
       } else if (name === "search_memory") {
-        result = args.group_chat_id
-          ? await memory.searchGroupFor(userId, String(args.group_chat_id), String(args.words || ""))
-          : await memory.search(userId, String(args.words || ""));
+        const group = String(args.group_chat_id || ""), id = String(args.id || ""), words = String(args.words || "");
+        result = id ? await (group ? memory.readGroupFor(userId, group, id) : memory.read(userId, id))
+          : await (group ? memory.searchGroupFor(userId, group, words) : memory.search(userId, words));
       } else if (name === "not_now_connecting") {
         await getToKnow.pause(userId);
         result = { ok: true, note: "No more getting-to-know questions or connection offers for a few weeks. One friendly line, nothing more about it." };
@@ -2886,8 +2887,8 @@ const ALL_TOOLS: OpenAI.Responses.Tool[] = [
   {
     type: "function",
     name: "search_memory",
-    description: "Look through everything saved for this group and the group's last month of messages, by a few words. Call it BEFORE you answer, recommend, ask or search the web, whenever someone mentions something of the group's own (a project, a plan, a name, a file) that isn't explained in the chat you see or that you aren't sure of (one of the options you're asked to choose between counts), or tells you to look above or scroll up: search for the thing they are talking about. A result with `cut` is longer than what you got.",
-    parameters: { type: "object", properties: { words: { type: "string", description: "The name of the thing itself. For several (the options they're choosing between), all the names together in one search. Try other words for it if nothing comes back." } }, required: ["words"], additionalProperties: false },
+    description: "Look through everything saved for this group and the group's last month of messages, by a few words. Call it BEFORE you answer, recommend, ask or search the web, whenever someone mentions something of the group's own (a project, a plan, a name, a file) that isn't explained in the chat you see or that you aren't sure of (one of the options you're asked to choose between counts), or tells you to look above or scroll up: search for the thing they are talking about. A result with `cut` is longer than what you got: when what they ask may be in the hidden part (a list, a table, a plan, \"all of them\"), call this again with its `id` BEFORE you answer, and answer from the whole text. A message marked `[… N more characters not shown to you]` in the chat: search for words from it, then the same. Ask for a reply to the message only if that fails.",
+    parameters: { type: "object", properties: { words: { type: "string", description: "The name of the thing itself. For several (the options they're choosing between), all the names together in one search. Try other words for it if nothing comes back." }, id: { type: "string", description: "The `id` of a cut result, exactly as it came: you get that one message or note whole. No words needed with it." } }, required: [], additionalProperties: false },
     strict: false
   },
   {
@@ -3497,7 +3498,7 @@ async function groupReplyBehindWall(
         // This group's notes, scanned like any note (memory.ts).
         result = await memory.remember(chatId, args);
       } else if (name === "search_memory") {
-        result = await memory.search(chatId, String(args.words || ""));
+        result = args.id ? await memory.read(chatId, String(args.id)) : await memory.search(chatId, String(args.words || ""));
       } else if (name === "delete_memory" && args.memory_id && !/^[a-f0-9]{24}$/i.test(String(args.memory_id))) {
         result = { forgotten: await memory.forget(chatId, String(args.memory_id)) };
       } else if (name === "start_mcp_setup") {

@@ -172,9 +172,10 @@ Details that matter:
   gate, check-ins, name days) keeps the ordinary limits. The rules are one pure
   function, `util.windowTexts`.
 - **A cut says so.** Someone's cut text ends with
-  `[… N more characters not shown to you]`; both prompts say what to do about it:
-  do the visible part, name the last item, and ask for a reply to that message (a
-  quoted one arrives whole), or for the rest in a second message when they already
+  `[… N more characters not shown to you]`; both prompts say what to do about it
+  when he needs the rest: find the message with `search_memory` and read it whole by
+  its id (GEP-418). Only if that fails: do the visible part, name the last item, and
+  ask for a reply to that message (a quoted one arrives whole), or for the rest in a second message when they already
   replied to it or it is the message being answered.
   Gepetel's own cut lines end with `…`, so he doesn't learn to write the note, and
   `util.dropCutMarks` removes it from anything he sends. A row of exactly 4,000
@@ -207,7 +208,15 @@ Details that matter:
   say the most about the words, whatever their age: twelve newer mentions of a name
   don't push out the message that explains it. Those get at least 1,000 characters
   each, the others 300, and what is left of the total is shared out in that order.
-  A result that is cut says so in `cut`.
+  A result that is cut says so in `cut`, and only then carries an `id`.
+- **Reading one result whole (`memory.read`, GEP-418).** `search_memory` called with
+  that `id` returns the one message or note, up to the 20,000 characters the archive
+  keeps (`cut` then counts what was beyond them). The id is looked up together with
+  the chat: this group's, this 1:1's, or with `group_chat_id` that group's while the
+  person is a member (`memory.readGroupFor`). Anything else (another chat's id, an
+  expired or malformed one, a group they aren't in) gets one answer,
+  `memory.NOT_FOUND`. Both tool descriptions tell him to do this before he answers
+  when what was asked may be in the hidden part.
 
 ---
 
