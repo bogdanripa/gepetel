@@ -125,7 +125,7 @@ test("both prompts say what to do about the mark", () => {
     assert.ok(t.includes(u.cutMark("N")), f);
     const rule = t.split("\n").find(l => l.startsWith(`- \`${u.cutMark("N")}\``));
     // Looked up and read whole first (GEP-418); asking them for it is what's left when that fails.
-    assert.match(rule, /search_memory.*`id`.*(that fails|Else).*do all .*you can see.*say you (could )?read only part.*name the last item/, f);
+    assert.match(rule, /search_memory.*`id`.*(that|it) fails.*do all .*you (can )?see.*say you (could )?read only part.*name the last item/, f);
     assert.match(rule, /(ask them to|ask for a) reply to (it|that message) with the same request/, f);
     assert.match(rule, /if they did, or you're answering it( now)?, (ask )?for the rest in a second message/i, f);
     assert.match(rule, /NEVER say their message cuts off.*can't see it\. Never write/, f);
