@@ -33,4 +33,10 @@ function loadPrompt(name: string, vars: Record<string, string> = {}): string {
     return text;
 }
 
-export default { loadPrompt };
+/** The group gatekeeper's instructions. `strict`: he has talked a lot lately, so
+ *  only something asked of him passes. Here, so replays read what the app does. */
+function gatekeeper(strict = false): string {
+    return loadPrompt("should-reply") + (strict ? `\n${loadPrompt("should-reply-busy").trim()}\n` : "");
+}
+
+export default { loadPrompt, gatekeeper };

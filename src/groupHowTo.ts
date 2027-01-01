@@ -28,7 +28,7 @@ export const TOPICS: Topics = {
     money: { when: "someone paid, lent or paid back, who owes whom, splitting a bill, the tab", tools: ["record_expense", "record_settlement", "get_balances", "list_expenses", "convert_balances", "delete_expense", "split_bill"] },
     pictures: { when: "draw or generate a picture, change one they sent", tools: ["generate_image", "edit_image"] },
     files: { when: "what is in a file nobody has read, posting a file from here again", tools: ["read_group_file", "resend_group_file"] },
-    sheets: { when: "gathering or summarising a list from several people (who brings what, who is coming, what to buy, by category), sign-ups; changing, pinning or keeping up to date anything under [This group's sheets]", tools: ["create_sheet", "read_sheet", "update_sheet", "share_sheet"] },
+    sheets: { when: "gathering or summarising a list from several people (who brings what, who is coming, what to buy), sign-ups; Excel; changing, pinning or keeping up to date anything under [This group's sheets]", tools: ["create_sheet", "read_sheet", "update_sheet", "share_sheet"] },
     services: { when: "connect, use, list or disconnect an outside service (Trello, a calendar, email, an MCP), a lapsed login", tools: ["start_mcp_setup", "list_mcp_connectors", "remove_mcp_connector"] },
     places: { when: "a restaurant or venue: phone, address, hours, what it offers", tools: ["get_place_info"] },
     posts: { when: "something YOU would post on a schedule (every morning, every Monday), or what is scheduled here", tools: ["list_scheduled_posts"] },

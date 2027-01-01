@@ -103,6 +103,8 @@ type Case = {
      *  production does to it (util.archivedText, util.windowTexts), so long
      *  messages arrive whole or cut and marked exactly as they would there. */
     answering?: string;
+    /** Kind "gate": he has talked a lot lately (brakeDecision's "strict"). */
+    busy?: boolean;
     history?: Line[]; message?: string; note?: string; last?: string; asked?: string; answer?: string;
     /** search_memory may carry `whole`: what it answers when called with an id, by id. Any other id is "not found",
      *  as in production; a call without one gets the rest of the value. */
@@ -514,7 +516,7 @@ async function runCase(client: OpenAI, c: Case, kit: { group: any[]; dm: any[]; 
         return { why: judgeSheet(c.expect.sheet || [], after), said: JSON.stringify(after.slice(1)).slice(0, cap), calls: [`answer: ${JSON.stringify(answer)}`, ...edits.refused.map(r => `refused: ${r}`)] };
     }
     const convo = (c.history || []).map(([f, t]) => `${f === "Gepetel" ? "Gepetel (me)" : f}: ${t}`).join("\n");
-    const text = c.kind === "gate" ? await one(client, p.loadPrompt("should-reply"), `${c.last ? `Gepetel (me) just said: "${c.last}"\n\n` : ""}Latest group messages (last line is the new one):\n${convo}`)
+    const text = c.kind === "gate" ? await one(client, p.gatekeeper(c.busy), `${c.last ? `Gepetel (me) just said: "${c.last}"\n\n` : ""}Latest group messages (last line is the new one):\n${convo}`)
         : c.kind === "work-claim" ? await one(client, p.loadPrompt("announces-work"), `${c.asked ? `What they had written:\n${c.asked}\n\n` : ""}The message about to be sent:\n${c.answer}`)
         : await one(client, `${p.loadPrompt("follow-up-decide", { author: "them" })}\n\n[Context] Right now it is ${u.currentTimeString("Europe/Bucharest")}.`, (c.history || []).map(([f, t]) => `${f}: ${t}`).join("\n"), "medium", MODELS.small());
     return { why: judge(c.expect, text, []), said: text.replace(/\s+/g, " ").slice(0, cap > 150 ? cap : 80) };

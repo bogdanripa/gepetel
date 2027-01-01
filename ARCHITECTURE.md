@@ -607,10 +607,11 @@ the pointer is gone and the tool says he no longer has the file.
 | His lines | The message quotes him | It doesn't quote him |
 |---|---|---|
 | under 5 (`BURST_REPLIES`) | reply | the gate above |
-| 5 to 9 | the gatekeeper decides (GEP-411) | silent |
-| 10 or more (`BURST_QUOTE_LIMIT`) | silent | silent |
+| 5 to 9 | the gatekeeper decides (GEP-411) | the gatekeeper decides, held to requests |
+| 10 or more (`BURST_HARD_LIMIT`) | silent | silent |
 
 - *Quotes him* is `quotesHim`: not a laugh, a tag at someone else, or a reply to a post he only relayed. The gatekeeper then gets the line that was quoted, which may not be his last, and 400 characters of the message's own words besides the quote.
+- Without a quote or his name, the gatekeeper also gets `should-reply-busy.txt`: only a question or request put to him passes, not a comment on what he said. A message that quotes anyone, tags someone else or only laughs never gets there (`openToHim`): silent.
 - Three things lift the brake at any count: his name; the answer to a question he asked (`answersHisQuestion`); and one-on-one, when all those lines went to one member and nobody else wrote in between (`oneOnOne`, GEP-246). Without the brake, the gate above applies.
 - Logged as `silent:talked-enough` when the brake stops a message and `silent:gate-no` when the gatekeeper does. The `Reply gate:` lines in the app log give the count, and the verdict or the limit.
 

@@ -2659,7 +2659,7 @@ test("every prompt that writes to a person carries the voice block, and the voic
     "daily-limit", "connector-announce", "payment-confirm-dm", "payment-confirm-group",
     "scheduled-generated", "growth-opener", "growth-followup", "growth-ask-now",
     "growth-ask-not-yet", "growth-warmup"];
-  const NOT_PROSE = ["should-reply", "pushback", "annoyed", "follow-up-decide", "outreach-summary"];
+  const NOT_PROSE = ["should-reply", "should-reply-busy", "pushback", "annoyed", "follow-up-decide", "outreach-summary"];
 
   for (const name of PROSE) {
     const raw = await fs.readFile(new URL(`../prompts/${name}.txt`, import.meta.url), "utf8");

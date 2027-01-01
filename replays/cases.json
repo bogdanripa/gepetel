@@ -9573,5 +9573,317 @@
   "expect": {
    "is": "no"
   }
+ },
+ {
+  "name": "gate: busy, the person he just answered asks if he works in Excel (Romanian)",
+  "from": "2027-01-01",
+  "kind": "gate",
+  "busy": true,
+  "last": "I write the answer straight away, I don't type with fingers.",
+  "history": [
+   [
+    "Dora",
+    "@gepetel how hot is it in Crete next week?"
+   ],
+   [
+    "Gepetel",
+    "Around 27-29°C by day, 20°C at night, dry."
+   ],
+   [
+    "Radu",
+    "great, another group"
+   ],
+   [
+    "Ilinca",
+    "@gepetel ferry times from Chania, from the 2nd"
+   ],
+   [
+    "Gepetel",
+    "From Chania: 2 May 09:00 and 21:00, 3 May 09:00 and 21:00."
+   ],
+   [
+    "Ilinca",
+    "the night one, what is it like"
+   ],
+   [
+    "Gepetel",
+    "The night ferry takes about 9 hours; you can book a cabin or a seat."
+   ],
+   [
+    "Radu",
+    "Gepetel, help me pack, I'm there 5 to 11 May"
+   ],
+   [
+    "Gepetel",
+    "Light clothes for 7 days, a swimsuit, sunscreen, a thin jacket for the evening."
+   ],
+   [
+    "Ilinca",
+    "@gepetel why are you so fast?"
+   ],
+   [
+    "Gepetel",
+    "I write the answer straight away, I don't type with fingers."
+   ],
+   [
+    "Ilinca",
+    "Și încă ceva, lucrezi în Excel?"
+   ]
+  ],
+  "expect": {
+   "is": "yes"
+  }
+ },
+ {
+  "name": "gate: busy, a request to put his list in a Google Sheet (Romanian)",
+  "from": "2027-01-01",
+  "kind": "gate",
+  "busy": true,
+  "last": "Light clothes for 7 days, a swimsuit, sunscreen, a thin jacket for the evening.",
+  "history": [
+   [
+    "Dora",
+    "@gepetel how hot is it in Crete next week?"
+   ],
+   [
+    "Gepetel",
+    "Around 27-29°C by day, 20°C at night, dry."
+   ],
+   [
+    "Radu",
+    "great, another group"
+   ],
+   [
+    "Ilinca",
+    "@gepetel ferry times from Chania, from the 2nd"
+   ],
+   [
+    "Gepetel",
+    "From Chania: 2 May 09:00 and 21:00, 3 May 09:00 and 21:00."
+   ],
+   [
+    "Ilinca",
+    "the night one, what is it like"
+   ],
+   [
+    "Gepetel",
+    "The night ferry takes about 9 hours; you can book a cabin or a seat."
+   ],
+   [
+    "Radu",
+    "Gepetel, help me pack, I'm there 5 to 11 May"
+   ],
+   [
+    "Gepetel",
+    "Light clothes for 7 days, a swimsuit, sunscreen, a thin jacket for the evening."
+   ],
+   [
+    "Dora",
+    "Pune lista lui Radu într-un google sheet și trimite-ne linkul"
+   ]
+  ],
+  "expect": {
+   "is": "yes"
+  }
+ },
+ {
+  "name": "gate: busy, a remark about the others right after his answer (Romanian)",
+  "from": "2027-01-01",
+  "kind": "gate",
+  "busy": true,
+  "last": "Light clothes for 7 days, a swimsuit, sunscreen, a thin jacket for the evening.",
+  "history": [
+   [
+    "Dora",
+    "@gepetel how hot is it in Crete next week?"
+   ],
+   [
+    "Gepetel",
+    "Around 27-29°C by day, 20°C at night, dry."
+   ],
+   [
+    "Radu",
+    "great, another group"
+   ],
+   [
+    "Ilinca",
+    "@gepetel ferry times from Chania, from the 2nd"
+   ],
+   [
+    "Gepetel",
+    "From Chania: 2 May 09:00 and 21:00, 3 May 09:00 and 21:00."
+   ],
+   [
+    "Ilinca",
+    "the night one, what is it like"
+   ],
+   [
+    "Gepetel",
+    "The night ferry takes about 9 hours; you can book a cabin or a seat."
+   ],
+   [
+    "Radu",
+    "Gepetel, help me pack, I'm there 5 to 11 May"
+   ],
+   [
+    "Gepetel",
+    "Light clothes for 7 days, a swimsuit, sunscreen, a thin jacket for the evening."
+   ],
+   [
+    "Dora",
+    "ei, v-a prins pe toți :))"
+   ]
+  ],
+  "expect": {
+   "is": "no"
+  }
+ },
+ {
+  "name": "gate: busy, a member offers what they bring, and a doubt for the others (Romanian)",
+  "from": "2027-01-01",
+  "kind": "gate",
+  "busy": true,
+  "last": "Tonic: 12 doze.",
+  "history": [
+   [
+    "Dora",
+    "@gepetel cât vin ne trebuie la 12 oameni?"
+   ],
+   [
+    "Gepetel",
+    "Cam 8 sticle."
+   ],
+   [
+    "Radu",
+    "avem și bere"
+   ],
+   [
+    "Gepetel",
+    "Atunci ajung 6 sticle de vin."
+   ],
+   [
+    "Dora",
+    "și tărie?"
+   ],
+   [
+    "Gepetel",
+    "2 sticle de gin și una de rom."
+   ],
+   [
+    "Ilinca",
+    "nu bem rom"
+   ],
+   [
+    "Gepetel",
+    "Atunci 3 de gin."
+   ],
+   [
+    "Gepetel",
+    "Tonic: 12 doze."
+   ],
+   [
+    "Radu",
+    "eu aș lăsa un gin și aș lua o tequila, după cum a fost anul trecut"
+   ]
+  ],
+  "expect": {
+   "is": "no"
+  }
+ },
+ {
+  "name": "gate: busy, members ask each other about a spreadsheet (Romanian)",
+  "from": "2027-01-01",
+  "kind": "gate",
+  "busy": true,
+  "last": "Light clothes for 7 days, a swimsuit, sunscreen, a thin jacket for the evening.",
+  "history": [
+   [
+    "Dora",
+    "@gepetel how hot is it in Crete next week?"
+   ],
+   [
+    "Gepetel",
+    "Around 27-29°C by day, 20°C at night, dry."
+   ],
+   [
+    "Radu",
+    "great, another group"
+   ],
+   [
+    "Ilinca",
+    "@gepetel ferry times from Chania, from the 2nd"
+   ],
+   [
+    "Gepetel",
+    "From Chania: 2 May 09:00 and 21:00, 3 May 09:00 and 21:00."
+   ],
+   [
+    "Ilinca",
+    "the night one, what is it like"
+   ],
+   [
+    "Gepetel",
+    "The night ferry takes about 9 hours; you can book a cabin or a seat."
+   ],
+   [
+    "Radu",
+    "Gepetel, help me pack, I'm there 5 to 11 May"
+   ],
+   [
+    "Gepetel",
+    "Light clothes for 7 days, a swimsuit, sunscreen, a thin jacket for the evening."
+   ],
+   [
+    "Dora",
+    "Radu, mai folosim Excelul de anul trecut pentru cheltuieli? Nu ne-am mutat pe aplicație?"
+   ]
+  ],
+  "expect": {
+   "is": "no"
+  }
+ },
+ {
+  "name": "sheets: asked if he works in Excel, he suggests a Google Sheet for what they plan and makes none",
+  "from": "2027-01-01",
+  "kind": "group",
+  "group": {
+   "name": "Creta în mai",
+   "people": [
+    "Dora",
+    "Radu",
+    "Ilinca"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 2
+  },
+  "history": [
+   [
+    "Radu",
+    "@gepetel ajută-mă cu bagajul, stau 5-11 mai"
+   ],
+   [
+    "Gepetel",
+    "Haine lejere pentru 7 zile, costum de baie, cremă de soare și o geacă subțire pentru seară."
+   ],
+   [
+    "Ilinca",
+    "@gepetel de ce ești așa rapid?"
+   ],
+   [
+    "Gepetel",
+    "Scriu răspunsul direct, nu tastez cu degetele."
+   ]
+  ],
+  "message": "Ilinca: Și încă ceva, lucrezi în Excel?",
+  "expect": {
+   "yes": [
+    "google sheet"
+   ],
+   "notCalls": [
+    "create_sheet",
+    "start_mcp_setup"
+   ],
+   "maxChars": 320
+  }
  }
 ]

@@ -35,7 +35,7 @@ before(async () => {
     reactToMessage: async () => true, markAsRead: async () => {}, sendTypingIndicator: async () => {},
   });
   oai.generateGroupReply = async (...a) => { replies++; turns.closeTurn(a[9]); return { answer: "Sure.", responseId: "r" }; };
-  oai.shouldRespondToGroup = async (conversation, line) => { asked.push({ conversation, line }); return gate; };
+  oai.shouldRespondToGroup = async (conversation, line, strict = false) => { asked.push({ conversation, line, strict }); return gate; };
   oai.detectPushback = async () => false;
   for (let i = 0; i < 50 && mongoose.connection.readyState !== 1; i++) await new Promise(r => setTimeout(r, 100));
   db = mongoose.connection.db;
@@ -120,12 +120,29 @@ test("10 lines: a quote is dropped without asking, and the log says so", { skip 
   assert.match(gateLines()[0], /^Reply gate: 10 lines .* a quote of him dropped, the limit for those is 10\.$/);
 });
 
-test("5 lines, no quote or a laugh under his line: silent, no model asked", { skip }, async () => {
+test("8 lines, no quote and no name: the gatekeeper, held to requests, decides", { skip }, async () => {
+  await talked(8);
+  assert.equal(await say("well, he got you all"), "silent:gate-no");
+  await db.collection("interactions").deleteMany({ chatId: G });
+  gate = true;
+  assert.equal(await say("one more thing, do you work in Excel?"), "replied");
+  assert.deepEqual(asked.map(a => a.strict), [true, true]);
+  assert.equal(asked[1].line, "line 1");
+  assert.equal(asked[1].conversation.split("\n").at(-1), "Dan: one more thing, do you work in Excel?");
+  assert.equal(replies, 1);
+  assert.match(gateLines()[1], /^Reply gate: 8 lines .* gatekeeper says yes\.$/);
+});
+
+test("silent, no model asked: a laugh under his line, a quote of someone else, or 10 lines", { skip }, async () => {
   await talked(5);
   gate = true;
+  for (const [text, quoting] of [["haha", "his-1"], ["which are easy to add", "ana-1"]]) {
+    assert.equal(await say(text, quoting), "silent:talked-enough", text);
+    await db.collection("interactions").deleteMany({ chatId: G });
+  }
+  await db.collection("messagearchives").deleteMany({ chatId: G });
+  await talked(10);
   assert.equal(await say("which are easy to add"), "silent:talked-enough");
-  await db.collection("interactions").deleteMany({ chatId: G });
-  assert.equal(await say("haha", "his-1"), "silent:talked-enough");
   assert.deepEqual([asked.length, replies], [0, 0]);
 });
 

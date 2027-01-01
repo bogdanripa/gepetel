@@ -399,8 +399,9 @@ async function processIncoming(chatId: string, text: string, author: string, gro
 
         // He has been doing a lot of the talking. Past that point only his
         // name wakes him, or the answer to something he asked — not the next
-        // message in the window. A quote of his line goes to the gatekeeper,
-        // up to a second limit (GEP-411). Decided here, by count, because
+        // message in the window. Up to a second limit the gatekeeper decides on
+        // a quote of his line (GEP-411), and, held to requests, on a message
+        // that could be asking him something. Decided here, by count, because
         // "don't overdo it" in a prompt is what produced nine replies in four
         // minutes in a family group that then asked him to stop.
         let brake: ReturnType<typeof u.brakeDecision> = "off", lines = 0;
@@ -423,8 +424,8 @@ async function processIncoming(chatId: string, text: string, author: string, gro
                         console.log(`Reply gate: ${lines} lines of his, all to ${author} one-on-one — not braking.`);
                     }
                 }
-                brake = u.brakeDecision({ lines, byName, quotesHim: repliedToBot, spared });
-                if (brake === "silent") console.log(`Reply gate: ${lines} lines of his in the last ${u.BURST_WINDOW_MS / 60000} min — ${repliedToBot ? `a quote of him dropped, the limit for those is ${u.BURST_QUOTE_LIMIT}` : "only his name wakes him now"}.`);
+                brake = u.brakeDecision({ lines, byName, quotesHim: repliedToBot, spared, open: u.openToHim(ownText ?? text, !!quotedId) });
+                if (brake === "silent") console.log(`Reply gate: ${lines} lines of his in the last ${u.BURST_WINDOW_MS / 60000} min — ${repliedToBot ? `a quote of him dropped, the limit for those is ${u.BURST_HARD_LIMIT}` : "only his name wakes him now"}.`);
             }
         }
 
@@ -436,6 +437,12 @@ async function processIncoming(chatId: string, text: string, author: string, gro
             const recent = await m.getRecentMessages(chatId, 10, { answering: [author], currentId: messageId }).catch(() => []);
             shouldReply = await oai.shouldRespondToGroup(u.gateConversationQuoting(recent, author, ownText ?? text, quotedText), quotedText);
             console.log(`Reply gate: ${lines} lines of his in the last ${u.BURST_WINDOW_MS / 60000} min, and a quote of him — gatekeeper says ${shouldReply ? "yes" : "no"}.`);
+            silentReason = "gate-no";
+        } else if (brake === "strict") {
+            const recent = await m.getRecentMessages(chatId, 10).catch(() => [] as { from: string; text: string }[]);
+            if (!recent.length || recent[recent.length - 1].text !== text) recent.push({ from: author, text });
+            shouldReply = await oai.shouldRespondToGroup(u.gateConversation(recent), meta.lastReplyText || "", true);
+            console.log(`Reply gate: ${lines} lines of his in the last ${u.BURST_WINDOW_MS / 60000} min, no name or quote — asked something? gatekeeper says ${shouldReply ? "yes" : "no"}.`);
             silentReason = "gate-no";
         } else if (gate.consultGatekeeper) {
             // Only when Gepetel spoke recently: is this new message a genuine

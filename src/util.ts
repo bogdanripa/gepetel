@@ -1227,10 +1227,16 @@ export function addressing(o: { isGroup: boolean; ownText: string; repliedToBot:
 // A message that quotes him is the exception with a limit of its own (GEP-411):
 // that is how people ask him for more or correct him, and three such messages
 // in five days got silence. From BURST_REPLIES the gatekeeper decides on it;
-// from BURST_QUOTE_LIMIT it is dropped like the rest.
+// from BURST_HARD_LIMIT it is dropped like the rest.
+//
+// So is a message with neither, up to the same limit, but the gatekeeper then
+// holds it to more (should-reply-busy.txt): only something asked of him passes,
+// not a comment on what he said. "One more thing, do you work in Excel?" three
+// seconds after his answer got silence, because others had written too
+// (2027-01-01). What can be told from the message alone is never sent to it.
 export const BURST_WINDOW_MS = 10 * 60 * 1000;
 export const BURST_REPLIES = 5;
-export const BURST_QUOTE_LIMIT = 10;
+export const BURST_HARD_LIMIT = 10;
 export function overTalking(hisRecentReplies: number): boolean {
     return hisRecentReplies >= BURST_REPLIES;
 }
@@ -1239,10 +1245,18 @@ export function overTalking(hisRecentReplies: number): boolean {
  * replyGateDecision stands. `lines` is his count in the window, `quotesHim` is
  * quotesHim() above, and `spared` is an answer to a question he asked or the
  * one-on-one exception below: like his name, those hold at any count.
+ * `open` is openToHim() below. "strict" is the gatekeeper held to requests.
  */
-export function brakeDecision(o: { lines: number; byName: boolean; quotesHim: boolean; spared: boolean }): "off" | "gatekeeper" | "silent" {
+export function brakeDecision(o: { lines: number; byName: boolean; quotesHim: boolean; spared: boolean; open?: boolean }): "off" | "gatekeeper" | "strict" | "silent" {
     if (o.byName || o.spared || !overTalking(o.lines)) return "off";
-    return o.quotesHim && o.lines < BURST_QUOTE_LIMIT ? "gatekeeper" : "silent";
+    if (o.lines >= BURST_HARD_LIMIT) return "silent";
+    return o.quotesHim ? "gatekeeper" : o.open ? "strict" : "silent";
+}
+/** Could this nameless message be asking him something? Not one that quotes
+ *  any message (a quote of his own line is quotesHim's business), tags somebody
+ *  else, or only laughs. */
+export function openToHim(ownText: string, quotesAny: boolean): boolean {
+    return !quotesAny && !addressedToSomeoneElse(ownText) && !onlyALaugh(ownText);
 }
 
 // The recent conversation as the gatekeeper reads it, oldest first.
@@ -3140,7 +3154,7 @@ export default { extractLinks, conversationLanguage, callNote, wantsVoiceNote, m
     publicBaseUrl, localTimeToDate, looksLikeExtractionAttempt,
     documentMark, unreadMark, readFromLine, lineOnceRead, gapMarker, humanGap, CONVERSATION_GAP_MS, gossipConversation,
     isGroupChatId, isPrivateChatId, normalizeMentions, isMentioned, anonymousHandle, isAnonymousHandle, isPlaceholderName,
-    cleanWhatsAppText, productLink, urlsIn, toolUrlsOf, productKeys, guardProductLinks, logLinkFix, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, sameReminderSubject, refinesReminder, refinedTitle, REFINE_WINDOW_MS, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, quotesHim, addressing, overTalking, brakeDecision, gateConversation, gateConversationQuoting, oneOnOne, BURST_WINDOW_MS, BURST_REPLIES, BURST_QUOTE_LIMIT, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
+    cleanWhatsAppText, productLink, urlsIn, toolUrlsOf, productKeys, guardProductLinks, logLinkFix, reminderReceipt, roCount, planReminders, foldReminderText, MAX_REMINDERS_PER_CALL, chattyEnough, CHATTY_WINDOW_MS, CALL_OFFER_EVERY_MS, IMAGE_MARK, ownWords, accountIn, someoneElsesLogin, ownAddressesFrom, sameSubject, sameReminderSubject, refinesReminder, refinedTitle, REFINE_WINDOW_MS, followUpHoldMs, FOLLOW_UP_GAP_MS, plainDashes, dropRepeatedEmoji, addressedToSomeoneElse, onlyALaugh, quotesHim, addressing, overTalking, brakeDecision, openToHim, gateConversation, gateConversationQuoting, oneOnOne, BURST_WINDOW_MS, BURST_REPLIES, BURST_HARD_LIMIT, groupStanding, noFilterBlock, isNewcomer, NEWCOMER_MS, cleanUpAnswer, stripInternalIds, parseToolArgs,
     CALLING_CODES, dominantBy, countryOf, inferRegion, inferLanguage, replyLanguage, secretEquals, basicAuthPassword, inferTimezone, currentTimeString,
     GROUP_LOCATION_DAYS, isTimeZone, canonicalZone, groupZone, groupZoneLapses, groupNowLine, groupLocationInput,
     activeHoursFromHistogram, pickSendHourUTC, computeNextUnpromptedAt,

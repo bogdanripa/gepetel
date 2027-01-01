@@ -2550,7 +2550,8 @@ async function generateGroupGreeting(groupName: string, language: string, timezo
 // Gate: should Gepetel chime in on a non-mention group message? He should only
 // speak if the new message is a genuine follow-up to HIS OWN last line (or is
 // addressed to him). `lastReply` is Gepetel's previous message (may be empty).
-async function shouldRespondToGroup(conversation: string, lastReply: string = ""): Promise<boolean> {
+// `strict`: he has talked a lot lately, so only something asked of him passes.
+async function shouldRespondToGroup(conversation: string, lastReply: string = "", strict = false): Promise<boolean> {
   try {
     const context = (lastReply ? `Gepetel (me) just said: "${lastReply}"\n\n` : "")
       + `Latest group messages (last line is the new one):\n${conversation}`;
@@ -2560,7 +2561,7 @@ async function shouldRespondToGroup(conversation: string, lastReply: string = ""
       // luna: a newer generation than mini and cheaper per token (2026-11-08).
       model: MODELS.check(),
       reasoning: { effort: "low" },
-      instructions: p.loadPrompt("should-reply"),
+      instructions: p.gatekeeper(strict),
       input: [{ role: "user", content: context }],
     });
     const ans = (res.output_text || "").trim().toLowerCase();

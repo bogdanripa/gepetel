@@ -274,18 +274,19 @@ test("GEP-296: quoting a line of his own still wakes him", () => {
 // were dropped as talked-enough. The same steps app.ts takes, without a model.
 function braked({ lines, ownText = "and which ones are easy to add", quotedFrom = null, quotedText = "It can do A, B and C.", spared = false }) {
   const { byName, mentioned, repliedToBot } = decide({ ownText, quotedFrom, quotedText });
-  const brake = u.brakeDecision({ lines, byName, quotesHim: repliedToBot, spared });
+  const brake = u.brakeDecision({ lines, byName, quotesHim: repliedToBot, spared, open: u.openToHim(ownText, !!quotedFrom) });
   return brake === "off" ? u.replyGateDecision({ isGroupMessage: true, mentioned, gapMs: 60_000 }).decision : brake;
 }
 
 test("GEP-411: a quote of him: replied to under 5 lines, judged from 5 to 9, silent from 10", () => {
   const at = lines => braked({ lines, quotedFrom: "Gepetel" });
   assert.deepEqual([0, 4, 5, 9, 10, 25].map(at), ["reply", "reply", "gatekeeper", "gatekeeper", "silent", "silent"]);
-  assert.deepEqual([u.BURST_REPLIES, u.BURST_QUOTE_LIMIT], [5, 10]);
+  assert.deepEqual([u.BURST_REPLIES, u.BURST_HARD_LIMIT], [5, 10]);
 });
 
-test("GEP-411: no quote of him and no name: as before", () => {
-  assert.deepEqual([4, 5, 9, 10].map(lines => braked({ lines })), ["consult", "silent", "silent", "silent"]);
+test("no quote of him and no name: judged on whether it asks him something from 5 to 9, silent from 10", () => {
+  assert.deepEqual([4, 5, 9, 10].map(lines => braked({ lines })), ["consult", "strict", "strict", "silent"]);
+  for (const ownText of ["haha 😂", "@Dan look at this", "😂😂"]) assert.equal(braked({ lines: 5, ownText }), "silent", ownText);
   assert.equal(braked({ lines: 5, quotedFrom: "Ana" }), "silent", "a quote of somebody else is not a quote of him");
 });
 
