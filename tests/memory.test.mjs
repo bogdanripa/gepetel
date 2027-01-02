@@ -103,3 +103,29 @@ test("the group is told to look in its own messages before asking or searching t
   const tool = (await import("../dist/oai.js")).replayKit().group.find(x => x.name === "search_memory");
   assert.match(tool.description, /BEFORE you answer, recommend, ask or search the web/);
 });
+
+// GEP-434: which lines of the card go with a deleted note.
+test("a line goes when it says what the note says, in its own words; one that only shares a name stays", () => {
+  const goes = (note, line) => mem.saysTheNote(line, note);
+  for (const [note, line] of [
+    ["Ana is allergic to peanuts", "Ana (allergic to peanuts) picks the restaurants"],
+    ["Ana is allergic to peanuts", "No peanuts when Ana comes"],
+    ["Ana e alergică la arahide", "Fără arahide: alergica e Ana"],
+    ["Ana is vegan", "Menus are vegan on Fridays"],
+    ["Ana moves to Paris in May", "Ana: Paris, May"],
+    ["Ana Pop", "Treasurer: Ana Pop"],
+    ["At 5", "They meet at 5"],
+    ["Lives in Paris", "Based in Paris, two kids"],
+    ["Works at Google", "Google engineer, two kids"],
+    ["Allergic to Penicillin", "No Penicillin"],
+    ["Lucrează la Google", "Inginer la Google"],
+  ]) assert.equal(goes(note, line), true, `${note} | ${line}`);
+  for (const [note, line] of [
+    ["Ana is allergic to peanuts", "Ana does the bookings"],
+    ["Ana is vegan", "Ana does the bookings"],
+    ["Ana Pop is vegan", "Ana Pop does bookings"],
+    ["Ștefan vegan", "Ștefan drives"],
+    ["Ana is vegan", ""],
+    ["", "Ana does the bookings"],
+  ]) assert.equal(goes(note, line), false, `${note} | ${line}`);
+});

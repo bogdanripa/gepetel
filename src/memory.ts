@@ -38,6 +38,8 @@ const cardSchema = new mongoose.Schema({
     chat_id: { type: String, required: true, unique: true },
     card: { type: String, default: "" },
     tidied_at: { type: Date, default: null },
+    /** The last time something was forgotten here: the tidy reads no message from before it (GEP-434). */
+    forgot_at: { type: Date, default: null },
 }, { timestamps: true });
 export const MemoryCard = mongoose.models.MemoryCard || mongoose.model("MemoryCard", cardSchema);
 const Memory = () => mongoose.models.Memory;
@@ -142,17 +144,67 @@ export async function forget(chatId: string, text: string): Promise<number> {
     if (t.length < 2) return 0;
     const all: any[] = await m.listMemories(chatId, { limit: 500, all: true });
     const gone = all.filter(x => `${x.summary} ${x.details || ""}`.toLowerCase().includes(t));
+    const words = terms(t);
+    await cutCard(chatId, l => l.toLowerCase().includes(t) || (words.length > 0 && score(l, words) === words.length), gone.length > 0);
     for (const x of gone) await m.deleteMemory(chatId, String(x._id));
-    const card: any = await MemoryCard.findOne({ chat_id: chatId }).lean();
-    if (card?.card) {
-        const words = terms(t);
-        const kept = String(card.card).split("\n").filter(l => !l.toLowerCase().includes(t) && !(words.length && score(l, words) === words.length));
-        if (kept.join("\n") !== card.card) await MemoryCard.updateOne({ chat_id: chatId }, { $set: { card: kept.join("\n") } });
-    }
     return gone.length;
 }
 
+/** One note of this chat, gone for good by its id, with the card's lines that say the same (GEP-434). Throws "not found" when it isn't this chat's. */
+export async function forgetNote(chatId: string, id: string): Promise<string> {
+    const note: any = /^[a-f0-9]{24}$/i.test(String(id)) ? await Memory().findOne({ chatId, _id: id }).lean() : null;
+    if (!note) throw new Error(`Memory ${id} not found`);
+    await cutCard(chatId, l => saysTheNote(l, note.summary), true);
+    return await m.deleteMemory(chatId, String(note._id));
+}
+
+/**
+ * Cut lines from a chat's card and date the deletion, so the tidy won't learn
+ * it again from older messages. Always before the notes are deleted: if this
+ * fails, the note is still there and asking again works. `deleting`: notes go
+ * too, so it is dated even when no line goes.
+ */
+async function cutCard(chatId: string, goes: (line: string) => boolean, deleting: boolean): Promise<void> {
+    for (let i = 0; i < 10; i++) {
+        const text = String((await MemoryCard.findOne({ chat_id: chatId }).lean() as any)?.card || "");
+        const kept = text.split("\n").filter(l => !goes(l)).join("\n");
+        if (kept === text) {
+            if (deleting) await MemoryCard.updateOne({ chat_id: chatId }, { $set: { forgot_at: new Date() } }, { upsert: true });
+            return;
+        }
+        // Only over the text that was read: two deletions in one turn must not put back each other's lines.
+        const r = await MemoryCard.updateOne({ chat_id: chatId, card: text }, { $set: { card: kept, forgot_at: new Date() } });
+        if (r.matchedCount) return;
+    }
+    throw new Error("the summary kept changing, nothing was deleted; try again");
+}
+
+/**
+ * Does this line of the card say what the note says, in whatever words? Yes
+ * with the note's text, or at least half of its words: a line too many is
+ * better than keeping what they asked to forget. Sharing only a name is not
+ * enough ("Ana is vegan" leaves "Ana does the bookings"). Pure.
+ */
+export function saysTheNote(line: string, note: string): boolean {
+    const text = plain(note).toLowerCase().trim();
+    if (text && plain(line).toLowerCase().includes(text)) return true;
+    const words = terms(note), hits = words.filter(w => score(line, [w]));
+    if (!hits.length || hits.length * 2 < words.length) return false;
+    return hits.length === words.length || !isOneName(hits, line, note);
+}
+/** The words are the name of whoever the note is about: they open the note, with a capital there and in the line.
+ *  Later in the note it's a place, a company or a medicine ("Lives in Paris"), and that is the fact itself. */
+function isOneName(words: string[], line: string, note: string): boolean {
+    const inNote = plain(note).split(/[^\p{L}\p{N}]+/u).filter(Boolean), inLine = plain(line);
+    const at = words.map(w => inNote.findIndex(x => x.toLowerCase() === w));
+    return Math.min(...at) === 0 && Math.max(...at) === words.length - 1
+        && at.every(i => /^\p{Lu}/u.test(inNote[i] || "") && inLine.includes(inNote[i]));
+}
+
 // ---------------------------------------------------------------- looking up
+
+/** Without accents. */
+const plain = (text: string) => String(text || "").normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 /** Words worth matching: no short ones, no repeats. Asked to choose, he searches for every option at once,
  *  and with 8 words the last name was dropped (seen in the GEP-413 replays). */
@@ -406,10 +458,12 @@ Rules:
 /** Tidy one chat's notes and rewrite its card. Returns what changed, for the log. */
 export async function tidy(chatId: string, opts: { dry?: boolean } = {}): Promise<string> {
     const kind: "person" | "group" = u.isGroupChatId(chatId) ? "group" : "person";
-    const facts: any[] = await m.listMemories(chatId, { limit: TIDY_FACTS });
+    // The card first: a note deleted after this read changes forgot_at, and the write below sees it.
     const card: any = await MemoryCard.findOne({ chat_id: chatId }).lean();
+    const facts: any[] = await m.listMemories(chatId, { limit: TIDY_FACTS });
+    const since = Math.max(...[card?.tidied_at, card?.forgot_at].map(d => d ? new Date(d).getTime() : 0));
     // Their own words only: never Gepetel's, never a relay note.
-    const msgs: any[] = await Archive().find({ chatId, from: { $nin: ["Gepetel", ""] }, ...(card?.tidied_at ? { createdAt: { $gt: card.tidied_at } } : {}) })
+    const msgs: any[] = await Archive().find({ chatId, from: { $nin: ["Gepetel", ""] }, ...(since ? { createdAt: { $gt: new Date(since) } } : {}) })
         // _id breaks a same-millisecond tie, as for every archive read in mongo.ts.
         .sort({ createdAt: -1, _id: -1 }).limit(TIDY_MESSAGES).lean();
     const theirs = msgs.reverse().filter(x => !/^\[/.test(String(x.text || "")) || /^\[(replying|Shared a contact)/.test(String(x.text)));
@@ -429,6 +483,12 @@ export async function tidy(chatId: string, opts: { dry?: boolean } = {}): Promis
     });
     const out = JSON.parse(res.output_text || "{}");
     if (opts.dry) return JSON.stringify({ facts: facts.length, messages: theirs.length, ...out });
+    let next = String(out.card || "").trim().slice(0, CARD_CHARS[kind] + 200);
+    if (unsafe(next)) next = card?.card || "";
+    // Something was forgotten while the model was writing: what it wrote may still say it, so none of it is kept.
+    const written = await MemoryCard.updateOne({ chat_id: chatId, forgot_at: card?.forgot_at ?? null }, { $set: { card: next, tidied_at: new Date() } }, { upsert: !card })
+        .catch((e: any) => { if (e?.code === 11000) return null; throw e; });
+    if (!written?.matchedCount && !written?.upsertedCount) return "skipped: something was forgotten meanwhile";
     const ids = new Set(facts.map(f => String(f._id)));
     let superseded = 0, expired = 0, merged = 0;
     for (const id of (out.supersede || []).filter((i: string) => ids.has(i))) { await m.supersedeMemory(chatId, id); superseded++; }
@@ -440,9 +500,6 @@ export async function tidy(chatId: string, opts: { dry?: boolean } = {}): Promis
         for (const id of group) await m.supersedeMemory(chatId, id);
         merged++;
     }
-    let next = String(out.card || "").trim().slice(0, CARD_CHARS[kind] + 200);
-    if (unsafe(next)) next = card?.card || "";
-    await MemoryCard.updateOne({ chat_id: chatId }, { $set: { card: next, tidied_at: new Date() } }, { upsert: true });
     return `card ${next.length}c, superseded ${superseded}, expired ${expired}, merged ${merged}`;
 }
 
@@ -465,4 +522,4 @@ export async function runTidy(): Promise<Record<string, string>> {
     return out;
 }
 
-export default { forPerson, forGroup, remember, forget, search, read, NOT_FOUND, pick, SEARCH, searchGroupFor, readGroupFor, revealsPrivate, tidy, runTidy, learnFromHistory, historyInstructions, unsafe, terms, score, tidyInstructions, MemoryCard, CARD_CHARS, FACTS_SHOWN };
+export default { forPerson, forGroup, remember, forget, forgetNote, saysTheNote, search, read, NOT_FOUND, pick, SEARCH, searchGroupFor, readGroupFor, revealsPrivate, tidy, runTidy, learnFromHistory, historyInstructions, unsafe, terms, score, tidyInstructions, MemoryCard, CARD_CHARS, FACTS_SHOWN };
