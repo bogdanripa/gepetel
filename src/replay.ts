@@ -277,6 +277,11 @@ export const CANNED: Record<string, any> = {
     message_me_privately: { ok: true, sent_privately: true, tell_the_group: "one short line confirming you've written to them privately. Nothing more." },
 };
 
+/** The web searches in a response, as calls to `web_search`, so a case can ask for one or
+ *  forbid it (`notCalls`): the model runs them itself and they are no function call (GEP-427). */
+const searchesIn = (out: any): Record<string, any>[] => (out?.output || []).filter((i: any) => i?.type === "web_search_call")
+    .map((i: any) => ({ tool: "web_search", ...(i.action?.query ? { query: String(i.action.query) } : {}) }));
+
 export async function reply(client: Pick<OpenAI, "responses">, c: Case, model: string, tools: any[]): Promise<{ text: string; calls: string[]; args: Record<string, any>[] }> {
     const group = c.kind === "group";
     const all = tools;
@@ -299,6 +304,8 @@ export async function reply(client: Pick<OpenAI, "responses">, c: Case, model: s
     const fromTools: string[] = [...u.urlsIn(c.message || ""), ...u.toolUrlsOf(out)];
     const calls: string[] = [];
     const args: Record<string, any>[] = [];
+    const noteSearches = () => { const made = searchesIn(out); calls.push(...made.map(s => s.tool)); args.push(...made); };
+    noteSearches();
     let pictureSent = false;
     for (let round = 0; round < 9; round++) {
         const asked = (out.output || []).filter((i: any) => i?.type === "function_call");
@@ -318,6 +325,7 @@ export async function reply(client: Pick<OpenAI, "responses">, c: Case, model: s
             model, ...thinking, previous_response_id: out.id, instructions: first.instructions, tools,
             input: [...results, ...asking.items()],
         } as any);
+        noteSearches();
         fromTools.push(...u.toolUrlsOf(out));
     }
     const guarded = u.guardProductLinks(String(out.output_text || "").trim(), u.productKeys(fromTools), u.logLinkFix("replay"));
@@ -593,7 +601,7 @@ async function replayAll(client: OpenAI, kit: { group: any[]; dm: any[]; dmGroup
     console.log(`${cases.length} case(s) × ${runs} run(s) = ${cases.length * runs} live run(s), each a full reply plus a check — group replies on ${forced || MODELS.group()}, 1:1 on ${forced || MODELS.dm()}, unprompted on ${MODELS.unprompted()}, checks on ${MODELS.small()}\n`);
     let passed = 0, total = 0;
     const results = await Promise.all(cases.map(async c => {
-        const rs: Run[] = await Promise.all(Array.from({ length: runs }, () => runCase(client, c, kit, forced, verbose ? 400 : 150).catch(errorRun)));
+        const rs: Run[] = await Promise.all(Array.from({ length: runs }, () => runCase(client, c, kit, forced, verbose ? 1500 : 150).catch(errorRun)));
         return { c, rs };
     }));
     for (const { c, rs } of results) {

@@ -56,3 +56,15 @@ test("in the loop: the tools follow the answer, `tools` never changes, and askin
   assert.equal(reqs.length, 2, "a reply that only asked, and says it is done, is sent back to do it");
   assert.equal(done.answer, "Nu e pus încă.");
 });
+
+test("asked where personal data goes, he has the facts and doesn't search for them (GEP-424)", () => {
+  const text = new howTo.HowTo(all, { pollvotes: "", businesscalls: "" }).ask(["about_me"]).instructions.about_me;
+  const part = text.slice(text.indexOf("WHAT HAPPENS TO DATA"), text.indexOf("WHEN SOMEONE IS UNEASY"));
+  for (const fact of [/OpenAI, through its paid API, which does not train/, /pictures and files you read/, /30 days/, /\S+\/privacy\.html/, /never search the web/, /Never a verdict/]) assert.match(part, fact);
+  assert.doesNotMatch(part, /Bogdan|creator|built you/, "who reads the chats is GEP-425");
+  assert.match(howTo.TOPICS.about_me.when, /personal data/);
+  const always = p.loadPrompt("group-reply", { topics: howTo.menu(all), businesscalls: "", groupname: "x", numberofparticipants: "3" });
+  assert.match(always.split("\n").find(l => l.includes("topic `about_me`")), /data or photos given to you.*never a web search/);
+  // No budget was raised to fit it.
+  assert.deepEqual([howTo.BASE_MAX_CHARS, howTo.TOOLS_MAX_CHARS], [15_000, 10_000]);
+});

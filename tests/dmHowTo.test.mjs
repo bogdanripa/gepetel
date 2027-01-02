@@ -48,3 +48,7 @@ test("pictures are made without their computer, and what must be exactly right i
   assert.match(text, /exactly right/);
   assert.match(p.loadPrompt("dm-computer"), /never made here: that is `how_do_i`, topic `pictures`/);
 });
+
+test("in private too, pictures and files are said to go to OpenAI (GEP-424)", () => {
+  assert.match(dm.asking(all, vars).ask(["about_me"]).instructions.about_me, /OpenAI, through its paid API, which does not train on them\), and so do the pictures and files you read/);
+});
