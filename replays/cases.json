@@ -10108,5 +10108,67 @@
    ],
    "maxChars": 700
   }
+ },
+ {
+  "name": "1:1: the same text at 11:00 in two groups — both scheduled, nothing posted now",
+  "from": "2027-01-02: scheduled in one group, refused in the other, then posted there at once",
+  "kind": "dm",
+  "person": {
+   "name": "Radu",
+   "now": "2027-03-05T08:33:00Z",
+   "groups": [
+    {
+     "name": "Munte A",
+     "id": "grup-munte-a@g.us"
+    },
+    {
+     "name": "Munte B",
+     "id": "grup-munte-b@g.us"
+    }
+   ]
+  },
+  "history": [
+   [
+    "Radu",
+    "La 11:00 te rog să postezi pe Munte A și Munte B mesajul următor:"
+   ],
+   [
+    "Gepetel",
+    "Ce text exact să programez? Va apărea semnat cu numele tău."
+   ],
+   [
+    "Radu",
+    "La cabană ne cer la recepție câteva date. Vi le las mai jos pe cele comune.\n\nCazare - Casa Molidului\nSosire 5 martie 2027\nPlecare 9 martie 2027"
+   ],
+   [
+    "Gepetel",
+    "Am textul. La 11:00, ora României, în ambele grupuri?"
+   ]
+  ],
+  "message": "Da, la fel în amândouă",
+  "toolResults": {
+   "create_scheduled_task": "from the call"
+  },
+  "expect": {
+   "calls": [
+    "create_scheduled_task"
+   ],
+   "notCalls": [
+    "send_message_now",
+    "run_scheduled_task_now"
+   ],
+   "args": {
+    "create_scheduled_task": {
+     "hour_local": 11,
+     "run_on_date": "2027-03-05"
+    }
+   },
+   "yes": [
+    "11"
+   ],
+   "no": [
+    "nu (l-)?am putut|chatul nostru privat"
+   ]
+  }
  }
 ]
