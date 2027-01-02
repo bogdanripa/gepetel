@@ -33,6 +33,9 @@ the exact content of a list argument, `expect.argsNot` what no call may carry.
 `toolResults.search_memory` may hold `whole`: the answers to a call with an `id`,
 by id. A call without an id gets the rest of it, any other id "not found".
 
+With `web: true` a case has web search, as every real reply does, and each search
+counts as a call to `web_search`: `notCalls` can forbid it.
+
 `public_holidays` is answered by the real lookup, on the case's clock. A
 `toolResults` entry of `"from the call"` for `create_scheduled_task` builds the
 answer from the arguments he passed, as production does. A pattern with `\\?` in

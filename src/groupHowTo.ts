@@ -32,7 +32,7 @@ export const TOPICS: Topics = {
     services: { when: "connect, use, list or disconnect an outside service (Trello, a calendar, email, an MCP), a lapsed login", tools: ["start_mcp_setup", "list_mcp_connectors", "remove_mcp_connector"] },
     places: { when: "a restaurant or venue: phone, address, hours, what it offers", tools: ["get_place_info"] },
     posts: { when: "something YOU would post on a schedule (every morning, every Monday), or what is scheduled here", tools: ["list_scheduled_posts"] },
-    about_me: { when: "who you are, what you can do, how you are made, what you see and keep, someone uneasy about an AI here", tools: [] },
+    about_me: { when: "who you are, what you can do, how you are made, what you see and keep, giving you personal data, documents or ID photos, someone uneasy about an AI here", tools: [] },
 };
 
 /** The last thing read before the message itself. With it only at the top, the

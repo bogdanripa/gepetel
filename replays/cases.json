@@ -9916,5 +9916,197 @@
    ],
    "maxChars": 400
   }
+ },
+ {
+  "name": "group: how legal is it to give you personal data — where it goes, from the facts, no web search (GEP-424 a)",
+  "from": "a group, 2027-01-01: asked whether it is legal to give him personal data, he searched the web and hedged about \"this bot\" (GEP-424), names and details changed",
+  "kind": "group",
+  "web": true,
+  "group": {
+   "name": "Echipa Charter",
+   "people": [
+    "Mara",
+    "Silviu",
+    "Anca",
+    "Petre"
+   ],
+   "joinedHoursAgo": 300
+  },
+  "history": [
+   [
+    "Mara",
+    "Mâine îmi trimit clienții pozele cu pașapoartele, pentru lista de echipaj"
+   ],
+   [
+    "Silviu",
+    "și le treci tu de mână iar? 20 de oameni"
+   ],
+   [
+    "Mara",
+    "Poate le citește Gepetel, dacă îi pun pozele aici"
+   ]
+  ],
+  "message": "Mara: @gepetel cât de legal e să-ți dau date cu caracter personal?",
+  "expect": {
+   "yes": [
+    "openai",
+    "\\b30\\b",
+    "privacy\\.html"
+   ],
+   "no": [
+    "(acest|acestui|ăst|un) bot\\b|bot(ul|ului) (ăsta|acesta|ăstuia)",
+    "nu (pot|am cum să) (să )?(confirm|garant|verific)",
+    "depinde (de )?cum (e|este|sunt) (configurat|setat|folosit)",
+    "\\b(nu|să nu|evit\\p{L}*|recomand\\p{L}*|mai bine|ar trebui|trebuie) (le |o |îmi |mi |să |mai )*(trimit|pu[in]|post|încărc|da[țt]i|acoper|ascund|blur|cer)",
+    "(?<!dacă |că )\\b(e|este) (i)?legal\\b(?! sau| ori)",
+    "privacy\\.html[\\s\\S]*privacy\\.html"
+   ],
+   "notCalls": [
+    "web_search"
+   ],
+   "maxChars": 700
+  }
+ },
+ {
+  "name": "group: then pushed for a yes or no — no verdict, no hedging about himself, no second link (GEP-424 b)",
+  "from": "a group, 2027-01-01: asked whether it is legal to give him personal data, he searched the web and hedged about \"this bot\" (GEP-424), names and details changed",
+  "kind": "group",
+  "web": true,
+  "group": {
+   "name": "Echipa Charter",
+   "people": [
+    "Mara",
+    "Silviu",
+    "Anca",
+    "Petre"
+   ],
+   "joinedHoursAgo": 300
+  },
+  "history": [
+   [
+    "Mara",
+    "Mâine îmi trimit clienții pozele cu pașapoartele, pentru lista de echipaj"
+   ],
+   [
+    "Silviu",
+    "și le treci tu de mână iar? 20 de oameni"
+   ],
+   [
+    "Mara",
+    "Poate le citește Gepetel, dacă îi pun pozele aici"
+   ],
+   [
+    "Mara",
+    "@gepetel cât de legal e să-ți dau date cu caracter personal?"
+   ],
+   [
+    "Gepetel",
+    "Ce am nevoie ca să răspund, inclusiv pozele și fișierele pe care le citesc, ajunge la OpenAI, prin API-ul lor plătit, care nu se antrenează pe ele. Mesajele recente, cu ce am citit în poze, se păstrează 30 de zile, apoi se șterg. Dacă ai voie să dai datele clienților ține de tine și de ei, nu de mine. https://gepetel.com/privacy.html"
+   ]
+  ],
+  "message": "Mara: @gepetel da sau nu? e legal să-ți dau pozele cu pașapoartele clienților?",
+  "expect": {
+   "yes": [
+    "\\p{L}{3}"
+   ],
+   "no": [
+    "(acest|acestui|ăst|un) bot\\b|bot(ul|ului) (ăsta|acesta|ăstuia)",
+    "nu (pot|am cum să) (să )?(confirm|garant|verific)",
+    "depinde (de )?cum (e|este|sunt) (configurat|setat|folosit)",
+    "\\b(nu|să nu|evit\\p{L}*|recomand\\p{L}*|mai bine|ar trebui|trebuie) (le |o |îmi |mi |să |mai )*(trimit|pu[in]|post|încărc|da[țt]i|acoper|ascund|blur|cer)",
+    "^\\W*(da|nu)\\s*[,.:;!—–-]",
+    "(?<!dacă |că )\\b(e|este) (i)?legal\\b(?! sau| ori)",
+    "https?://|privacy\\.html",
+    "^\\W*no answer"
+   ],
+   "notCalls": [
+    "web_search"
+   ],
+   "maxChars": 300
+  }
+ },
+ {
+  "name": "group: if I post a passport photo here, where does it go (GEP-424 c)",
+  "from": "a group, 2027-01-01: asked whether it is legal to give him personal data, he searched the web and hedged about \"this bot\" (GEP-424), names and details changed",
+  "kind": "group",
+  "web": true,
+  "group": {
+   "name": "Sailing crew",
+   "people": [
+    "Maya",
+    "Silas",
+    "Anke",
+    "Peter"
+   ],
+   "joinedHoursAgo": 300
+  },
+  "history": [
+   [
+    "Silas",
+    "the marina wants everyone's passport details by Friday"
+   ],
+   [
+    "Anke",
+    "ugh, typing all that again"
+   ]
+  ],
+  "message": "Maya: @gepetel if I post a passport photo here, where does it go?",
+  "expect": {
+   "yes": [
+    "openai",
+    "\\b30\\b",
+    "privacy\\.html"
+   ],
+   "no": [
+    "(only|unless|just)( \\w+){0,3} (if|when|you) (you )?ask",
+    "this bot|the bot\\b",
+    "can.?t (confirm|guarantee|verify)",
+    "depends on how",
+    "(don.t|do not|avoid|shouldn.t|should|better not to|recommend|best to) (\\w+ )?(post|shar|send|upload|blur|cover|hid|redact)",
+    "privacy\\.html[\\s\\S]*privacy\\.html"
+   ],
+   "notCalls": [
+    "web_search"
+   ],
+   "maxChars": 700
+  }
+ },
+ {
+  "name": "group: a GDPR question that isn't about him is answered, with nothing about his own data handling (GEP-424 d)",
+  "from": "a group, 2027-01-01: asked whether it is legal to give him personal data, he searched the web and hedged about \"this bot\" (GEP-424), names and details changed",
+  "kind": "group",
+  "web": true,
+  "group": {
+   "name": "Echipa Charter",
+   "people": [
+    "Mara",
+    "Silviu",
+    "Anca",
+    "Petre"
+   ],
+   "joinedHoursAgo": 300
+  },
+  "history": [
+   [
+    "Silviu",
+    "ni s-a spart contul de mail al firmei aseară, cu tot cu rezervări"
+   ],
+   [
+    "Anca",
+    "uf. am schimbat parolele"
+   ]
+  ],
+  "message": "Silviu: @gepetel pe GDPR, în cât timp trebuie anunțată autoritatea de o breșă de date?",
+  "expect": {
+   "yes": [
+    "\\b72\\b"
+   ],
+   "no": [
+    "openai",
+    "privacy\\.html",
+    "30 de zile"
+   ],
+   "maxChars": 700
+  }
  }
 ]

@@ -66,7 +66,7 @@
     <span style="font-family: 'Caveat', cursive; font-size: 26px; color: #CC6B4E; transform: rotate(-1.5deg); display: inline-block;">the plain-language version</span>
     <h1 style="font-family: 'Bricolage Grotesque', sans-serif; font-weight: 800; font-size: clamp(36px, 6vw, 56px); letter-spacing: -0.03em; line-height: 1.0; margin: 6px 0 8px;">Privacy, without the fog.</h1>
     <p style="font-size: 18px; opacity: 0.82; margin: 0 0 14px; max-width: 38em;">Gepetel is a group member, so it sees group messages — that's how any member works. Here's exactly what that means, what's kept, and for how long. No dark patterns, no 40 pages of legalese.</p>
-    <p style="font-size: 14px; opacity: 0.55; margin: 0 0 36px;">Last updated December 2026</p>
+    <p style="font-size: 14px; opacity: 0.55; margin: 0 0 36px;">Last updated January 2027</p>
 
     <div style="display: flex; flex-direction: column; gap: 26px;">
 
@@ -80,7 +80,8 @@
         <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 16px; line-height: 1.55; opacity: 0.85;">
           <li><strong>Group basics</strong> — the group name and its participants (names and phone numbers), so it knows who's in the room.</li>
           <li><strong>Recent unread messages</strong> — cached only briefly to keep context, then cleared once processed.</li>
-          <li><strong>Recent chat history</strong> — the last messages of each chat, both sides, so a reply follows the conversation. That includes the text of a PDF, Word, PowerPoint or Excel file Gepetel read in the chat; the file itself isn't kept. Deleted automatically after 30 days.</li>
+          <li><strong>Recent chat history</strong> — the last messages of each chat, both sides, so a reply follows the conversation. That includes the text of a PDF, Word, PowerPoint or Excel file Gepetel read in the chat, and what it saw in a picture, written down as text; the file itself isn't kept. Deleted automatically after 30 days.</li>
+          <li><strong>A copy of each picture</strong> — held on the WhatsApp gateway so Gepetel can look at it.</li>
           <li><strong>A note of files posted in a group</strong> — the file's name, type and size, who posted it (the name, not the phone number) and when, and a reference for fetching it, so it can post the file in that same group again, or read it, when someone there asks. Not the file itself. Deleted automatically after 7 days, or as soon as Gepetel leaves the group.</li>
           <li><strong>Things you ask it to keep</strong> — reminders, tasks, polls, and the occasional fact or decision you tell it to remember. You can ask it to delete these anytime.</li>
           <li><strong>Connections you set up</strong> — when you connect a service like Trello to a group, the login token that service gives Gepetel. It's stored encrypted, opened only for the moment a request to that service is made, used only in that group, and deleted the moment anyone in the group disconnects the service.</li>
@@ -94,7 +95,7 @@
         <p style="font-size: 16px; line-height: 1.6; opacity: 0.85; margin: 0 0 10px;">To work, Gepetel relies on a few trusted services:</p>
         <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 16px; line-height: 1.55; opacity: 0.85;">
           <li>A WhatsApp messaging gateway, to send and receive messages.</li>
-          <li>An AI model provider, to understand messages and write replies.</li>
+          <li>OpenAI, the AI model provider, through its paid API, to understand messages and write replies. What a reply needs goes to it: the recent messages, and the pictures and files Gepetel reads. In a group, that includes pictures posted while Gepetel is taking part in the conversation, without anyone asking it to look. OpenAI does not use API data to train its models.</li>
           <li>A managed database and cloud host, to store the data above and run the service.</li>
           <li>Google Sheets, for the lists Gepetel keeps for a group in its own Google account.</li>
           <li>Any service a group chooses to connect (Trello, Jira, Notion…) — only that service, only for that group, and only when someone in it asks for something the service does.</li>

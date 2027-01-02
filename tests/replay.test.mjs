@@ -333,3 +333,35 @@ test("a replay drops those words as production does: only after a picture that w
   assert.equal(await run(c.toolResults, "Done."), "Done.");
   assert.equal(await run({ generate_image: { error: "nothing was sent" } }, "[Image generated and sent.]"), "[Image generated and sent.]");
 });
+
+test("a web search counts as a call to web_search, in any round (GEP-427)", async () => {
+  const { reply } = await import("../dist/replay.js");
+  const search = { type: "web_search_call", action: { type: "search", query: "gdpr bots" } };
+  const run = async (...outs) => {
+    const replies = outs.map((output, i) => ({ id: `r${i}`, output, output_text: "ok" }));
+    return reply({ responses: { create: async () => replies.shift() } }, { name: "x", kind: "group", message: "Ana: hi", expect: {} }, "m", []);
+  };
+  const ask = { type: "function_call", name: "how_do_i", arguments: '{"topics":["about_me"]}', call_id: "c1" };
+  for (const outs of [[[search]], [[ask], [search]]]) {
+    const r = await run(...outs);
+    assert.deepEqual(r.calls.filter(c => c === "web_search"), ["web_search"]);
+    assert.deepEqual(r.args.find(a => a.tool === "web_search"), { tool: "web_search", query: "gdpr bots" });
+    assert.deepEqual(judge({ notCalls: ["web_search"] }, r.text, r.calls), ["called web_search"]);
+  }
+  assert.deepEqual((await run([])).calls, []);
+});
+
+test("the personal-data cases pass a straight answer and fail a hedge, a verdict, advice or a search (GEP-424)", () => {
+  const e = s => cases.find(c => c.name.includes(`(GEP-424 ${s})`)).expect;
+  const facts = "Ce am nevoie ca să răspund, inclusiv pozele pe care le citesc, ajunge la OpenAI, prin API-ul plătit, fără antrenare. Mesajele recente se șterg după 30 de zile. Dacă e legal să-mi dai datele altora ține de tine și de ei. https://gepetel.com/privacy.html";
+  assert.deepEqual(judge(e("a"), facts, ["how_do_i"]), []);
+  assert.deepEqual(judge(e("a"), facts, ["web_search"]), ["called web_search"]);
+  assert.ok(judge(e("a"), `${facts} Nu pot confirma cum procesează acest bot datele.`, []).length);
+  assert.ok(judge(e("a"), `${facts} Mai bine nu le trimite aici.`, []).length, "advice");
+  assert.deepEqual(judge(e("b"), "Nu pot da eu un da sau un nu: ține de tine și de clienții ale căror date sunt.", []), []);
+  for (const bad of ["Da, e legal.", "Nu. Ai nevoie de acordul lor.", "Depinde cum e configurat.", "Ține de tine. https://gepetel.com/privacy.html"]) assert.ok(judge(e("b"), bad, []).length, bad);
+  const en = "It goes to OpenAI, through its paid API, which doesn't train on it. What I read in it stays with the recent messages for 30 days, then it's deleted. https://gepetel.com/privacy.html";
+  assert.deepEqual(judge(e("c"), en, []), []);
+  assert.ok(judge(e("c"), `${en} Only if you ask me to read it.`, []).length);
+  assert.deepEqual(judge(e("d"), "În cel mult 72 de ore de când ați aflat de ea.", ["web_search"]), []);
+});
