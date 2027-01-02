@@ -188,7 +188,9 @@ async function cutCard(chatId: string, goes: (line: string) => boolean, deleting
 export function saysTheNote(line: string, note: string): boolean {
     const text = plain(note).toLowerCase().trim();
     if (text && plain(line).toLowerCase().includes(text)) return true;
-    const words = terms(note), hits = words.filter(w => score(line, [w]));
+    // Only from the start of a word: "ana" is inside "Ioana" and "Diana", who are other people (GEP-435).
+    const inLine = plain(line).toLowerCase().split(/[^\p{L}\p{N}]+/u);
+    const words = terms(note), hits = words.filter(w => inLine.some(x => x.startsWith(stem(w))));
     if (!hits.length || hits.length * 2 < words.length) return false;
     return hits.length === words.length || !isOneName(hits, line, note);
 }
@@ -211,10 +213,12 @@ const plain = (text: string) => String(text || "").normalize("NFD").replace(/[̀
 export function terms(query: string): string[] {
     return [...new Set(String(query || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3))].slice(0, 20);
 }
+/** What must be found of a word: a long one may end differently ("vegan", "vegană"). */
+const stem = (w: string) => w.length >= 5 ? w.slice(0, -1) : w;
 /** How many of the words a text has (accents ignored, prefixes count: "pasta" finds "pastas"). */
 export function score(text: string, words: string[]): number {
     const t = String(text || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-    return words.filter(w => t.includes(w.length >= 5 ? w.slice(0, -1) : w)).length;
+    return words.filter(w => t.includes(stem(w))).length;
 }
 
 /** What one search may bring back: results, characters in all, and for how many of them (and how much) the text is
