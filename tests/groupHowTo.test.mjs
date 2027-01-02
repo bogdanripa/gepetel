@@ -61,6 +61,8 @@ test("asked where personal data goes, he has the facts and doesn't search for th
   const text = new howTo.HowTo(all, { pollvotes: "", businesscalls: "" }).ask(["about_me"]).instructions.about_me;
   const part = text.slice(text.indexOf("WHAT HAPPENS TO DATA"), text.indexOf("WHEN SOMEONE IS UNEASY"));
   for (const fact of [/OpenAI, through its paid API, which does not train/, /pictures and files you read/, /30 days/, /\S+\/privacy\.html/, /never search the web/, /Never a verdict/]) assert.match(part, fact);
+  assert.match(part, /no exact time for the copy of the picture/);
+  assert.doesNotMatch(part, /two days/, "not true until GEP-429");
   assert.doesNotMatch(part, /Bogdan|creator|built you/, "who reads the chats is GEP-425");
   assert.match(howTo.TOPICS.about_me.when, /personal data/);
   const always = p.loadPrompt("group-reply", { topics: howTo.menu(all), businesscalls: "", groupname: "x", numberofparticipants: "3" });
