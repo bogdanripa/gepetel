@@ -51,6 +51,7 @@ import groupSheets from "./groupSheets.js";
 import dmHowTo from "./dmHowTo.js";
 import { Services } from "./openServices.js";
 import { shaped } from "./promptShape.js";
+import { callsHim, isNoAnswer, SILENT_NOTE } from "./toolLoop.js";
 import voiceAsk from "./voiceAsk.js";
 import { askNote } from "./voice.js";
 const voiceNote = { askNote };
@@ -306,10 +307,19 @@ export async function reply(client: Pick<OpenAI, "responses">, c: Case, model: s
     const args: Record<string, any>[] = [];
     const noteSearches = () => { const made = searchesIn(out); calls.push(...made.map(s => s.tool)); args.push(...made); };
     noteSearches();
-    let pictureSent = false;
+    let pictureSent = false, lookedAgain = false;
     for (let round = 0; round < 9; round++) {
         const asked = (out.output || []).filter((i: any) => i?.type === "function_call");
-        if (!asked.length) break;
+        if (!asked.length) {
+            // Called by name and silent, with nothing done: the live loop's second look (toolLoop.ts).
+            const silent = !String(out.output_text || "").trim() || isNoAnswer(String(out.output_text));
+            if (!group || lookedAgain || !silent || calls.some(n => n !== "how_do_i") || !callsHim(String(c.message || ""))) break;
+            lookedAgain = true;
+            out = await client.responses.create({ model, ...thinking, previous_response_id: out.id, instructions: first.instructions, tools, input: [{ role: "developer", content: SILENT_NOTE }] } as any);
+            noteSearches();
+            fromTools.push(...u.toolUrlsOf(out));
+            continue;
+        }
         const results = await Promise.all(asked.map(async (i: any) => {
             const a = u.parseToolArgs(i.arguments);
             const opening = i.name === "open_service" ? services.open(a.names) : null;

@@ -6,6 +6,7 @@
 // never saw; one closed its turn only on success). One loop now; what differs
 // between them — which tools exist, what a call does, how the cap is worded —
 // is passed in (2026-10-15).
+import { withoutQuote } from "./groupPost.js";
 import turns, { type Turn } from "./turn.js";
 import u from "./util.js";
 import { countResults, type Step } from "./steps.js";
@@ -111,6 +112,8 @@ export type ToolLoopOpts = {
     waitForTyping?: boolean;
     /** What an empty answer becomes ("no answer" lets a group stay quiet). */
     emptyAnswer?: string;
+    /** Called by name: an answer of "no answer", with nothing done, is looked at once more (SILENT_NOTE). */
+    lookAgainWhenSilent?: boolean;
     /** Does this answer say it is doing something right now ("checking your
      *  order now") — true — or that it HAS done something ("I've corrected the
      *  reminder") — "claims"? Asked only of a turn that did nothing. */
@@ -140,6 +143,20 @@ export const STALL_NOTE = "[note from the system — the person did not write th
 // happened, and the person will find out at the worst moment.
 export const CLAIM_NOTE = "[note from the system — the person did not write this and cannot see it] Your draft has NOT been sent; they never saw it. It says you have done something — set, changed, corrected, cancelled, added, sent or saved it — but you called no tool in this turn, so nothing of the kind has happened. Do it now with your tools, then say what the tool actually returned. If you cannot, say plainly that it is not done yet and why. The one exception: if those words are inside a text you wrote FOR them to send to someone else, it is their sentence, not your claim — send your draft again exactly as it was. Write the message for THEM, in their language. Do not reply to this note, do not apologise for it, and do not mention a draft or a note.";
 
+// Called by name and about to say nothing. Mostly that is right (a complaint, a
+// laugh), but "@gepetel can you set a reminder for boarding?" got silence too
+// (2027-01-02), and to the person that is a bot that doesn't work. So the same
+// model looks once more at what it is about to ignore; it may still stay quiet.
+export const SILENT_NOTE = "[note from the system — the group did not write this and cannot see it] You are about to send nothing, but the last message calls you by name. Read it again. If it asks you a question or asks you to do something (also as \"can you…?\"), it needs you: do it now, calling `how_do_i` for its topic first if it has one, or ask in one short line for the one thing that is missing. If it asks nothing of you (an objection to your speaking, a laugh, talk about you, a test to see if you bite) or you have already answered it, your whole answer is again exactly: no answer. Write only the message for the group, in the language of that message. Do not reply to this note or mention it.";
+
+/** Is this group message ("Name: text") one that calls him by name, in its own
+ *  words, not in the line it quotes? A catch-up note is not one. */
+export function callsHim(message: string): boolean {
+    const said = /^[^\n\[]{1,80}?: ([\s\S]+)$/.exec(String(message || ""))?.[1];
+    return !!said && u.isMentioned(u.ownWords(withoutQuote(said)));
+}
+export const isNoAnswer = (text: string) => /^\W*no answer\W*$/i.test(text || "");
+
 // Did this response do anything — a function, a hosted connector, a search?
 // Asking how a thing is done (groupHowTo.ts), or opening a service (openServices.ts), is not doing it.
 function didWork(out: any): boolean {
@@ -156,6 +173,7 @@ export async function runToolLoop(o: ToolLoopOpts): Promise<{ answer: string; re
     let lateRounds = 0;
     let acted = false;
     let stallChecked = false;
+    let silenceChecked = false;
     const again = () => {
         const text = o.instructions?.();
         return { ...(text ? { instructions: text } : {}), ...(o.cacheKey ? { prompt_cache_key: o.cacheKey } : {}) };
@@ -277,6 +295,19 @@ export async function runToolLoop(o: ToolLoopOpts): Promise<{ answer: string; re
                     continue;
                 }
             }
+            if (o.lookAgainWhenSilent && !acted && !silenceChecked && isNoAnswer(answerOf(out))) {
+                silenceChecked = true;
+                console.log(`[silent] ${o.label}: called by name and about to say nothing — one more look.`);
+                out = await o.create({
+                    model: o.model,
+                    previous_response_id: out.id,
+                    ...again(),
+                    tools: o.tools(),
+                    tool_choice: "auto",
+                    input: [{ role: "developer" as const, content: SILENT_NOTE }],
+                });
+                continue;
+            }
             // Nothing left to fold in: this answer is final, so stop accepting.
             // Closing here rather than at the call site leaves no gap in which a
             // message could be taken by a turn that can no longer use it — there
@@ -291,4 +322,4 @@ export async function runToolLoop(o: ToolLoopOpts): Promise<{ answer: string; re
     }
 }
 
-export default { runToolLoop, lateInput, threadIdFor, STALL_NOTE, CLAIM_NOTE, MAX_TOOL_ROUNDS, MAX_LATE_ROUNDS, MAX_THREAD_INPUT_TOKENS };
+export default { runToolLoop, lateInput, threadIdFor, callsHim, isNoAnswer, STALL_NOTE, CLAIM_NOTE, SILENT_NOTE, MAX_TOOL_ROUNDS, MAX_LATE_ROUNDS, MAX_THREAD_INPUT_TOKENS };

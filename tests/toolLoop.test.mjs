@@ -204,3 +204,33 @@ test("a product link the person sent may be echoed back", quiet(async () => {
   }));
   assert.equal(r.answer, "That one: https://www.amazon.de/dp/B0PASTED12");
 }));
+
+test("called by name and about to say nothing: one more look, and silence still stands if it stays", quiet(async () => {
+  const silent = { id: "r1", output: [], output_text: "no answer" };
+  const opts = { emptyAnswer: "no answer", lookAgainWhenSilent: true, dispatch: async () => ({ ok: true }) };
+  const s = stub([{ id: "r2", output: [call("create_reminder", {}, "c1")] }, { id: "r3", output: [], output_text: "set" }]);
+  assert.equal((await runToolLoop(base(s, { ...opts, first: silent }))).answer, "set");
+  assert.equal(s.reqs[0].input[0].role, "developer");
+  assert.match(s.reqs[0].input[0].content, /calls you by name/);
+
+  const still = stub([{ id: "r2", output: [], output_text: "no answer" }]);
+  assert.equal((await runToolLoop(base(still, { ...opts, first: silent }))).answer, "no answer");
+  assert.equal(still.reqs.length, 1, "only once");
+
+  const not = stub([]);
+  assert.equal((await runToolLoop(base(not, { ...opts, lookAgainWhenSilent: false, first: silent }))).answer, "no answer");
+
+  // After a tool ran (he left, he wrote to them privately), silence is the answer.
+  const acted = stub([silent]);
+  await runToolLoop(base(acted, { ...opts, first: { id: "r0", output: [call("leave_group", {}, "c1")] } }));
+  assert.equal(acted.reqs.length, 1);
+}));
+
+test("callsHim: his name in their own words, not in a quote, a picture or a catch-up note", async () => {
+  const { callsHim } = (await import("../dist/toolLoop.js")).default;
+  assert.ok(callsHim("Vlad: @gepetel poti seta un reminder pt boarding?"));
+  assert.ok(callsHim('Vlad: [replying to Mara: "la 18:15"] gepetel, ne amintești?'));
+  assert.ok(!callsHim('Vlad: [replying to Gepetel: "Sunt Gepetel, un asistent AI."] haha'));
+  assert.ok(!callsHim("Vlad: la 18:15"));
+  assert.ok(!callsHim("[catch-up] Vlad: @gepetel?"));
+});

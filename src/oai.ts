@@ -20,7 +20,7 @@ import type { GroupZone } from "./util.js";
 import mcp from "./mcp.js";
 import say from "./say.js";
 import turns from "./turn.js";
-import { runToolLoop, lateInput, MAX_TOOL_ROUNDS } from "./toolLoop.js";
+import { runToolLoop, lateInput, callsHim, MAX_TOOL_ROUNDS } from "./toolLoop.js";
 import { countResults, type Step } from "./steps.js";
 import registry from "./mcpRegistry.js";
 import goals from "./goals.js";
@@ -3461,6 +3461,7 @@ async function groupReplyBehindWall(
     maxRounds: MAX_TOOL_ROUNDS + 2,
     onResponse: o => { logMcpItems(o.output || [], chatId); groupTracer.onResponse(o); },
     emptyAnswer: "no answer",
+    lookAgainWhenSilent: callsHim(message),
     dispatch: async ({ name, args }) => {
       args.chat_id = chatId;
       console.log(`Tool call: ${name} with args: ${JSON.stringify(args)}`);
