@@ -44,6 +44,7 @@ import vm from "./voiceMinutes.js";
 import { PLACE_ANSWER_RULE, cleanQuestion, withAnswerLine } from "./placeAnswer.js";
 import { leaveOnRequest } from "./leaveGroup.js";
 import groupFiles from "./groupFiles.js";
+import groupPost from "./groupPost.js";
 import groupSheets from "./groupSheets.js";
 import howTo from "./groupHowTo.js";
 import dmHowTo from "./dmHowTo.js";
@@ -413,11 +414,11 @@ const READ_GROUP_TOOL: any = {
 };
 
 /** One chunk of a group's messages, summarised for this person and request. */
-async function digestChunk(groupName: string, transcript: string, who: string, request: string, part: string): Promise<string> {
+async function digestChunk(groupName: string, transcript: string, who: string, request: string, part: string, timezone: string): Promise<string> {
   const r = await client.responses.create({
     model: "gpt-5.6-luna",
     instructions: [
-      `You catch up ${who || "a member"} on the WhatsApp group "${groupName}". Below is ${part} of what was said there (oldest first; each line: [day time] name: message).`,
+      `You catch up ${who || "a member"} on the WhatsApp group "${groupName}". Below is ${part} of what was said there (oldest first; each line: [day time] name: message; times are ${timezone}).`,
       `Their request: "${request || "what was discussed, and anything I should know"}". Write in the language of that request.`,
       "Give: the main topics and what was decided or planned (with dates and times), anything they should know or act on, and open questions. Group by topic, not message by message; skip small talk, greetings and noise.",
       `Then, separately, everything that concerns ${who || "them"} directly: messages naming or @-mentioning them, questions put to them, and anything that asks or expects them to do something — each with who said it and when, quoted briefly. If there is none, say so in one line.`,
@@ -429,7 +430,7 @@ async function digestChunk(groupName: string, transcript: string, who: string, r
   return (r.output_text || "").trim();
 }
 
-async function catchUpOnGroup(userId: string, author: string, args: any): Promise<any> {
+async function catchUpOnGroup(userId: string, author: string, args: any, timezone: string): Promise<any> {
   const hours = Math.min(720, Math.max(1, Number(args.hours) || 48));
   const since = new Date(Date.now() - hours * 3600_000);
   const { group_name, messages } = await m.groupMessagesSince(String(args.group_chat_id || ""), since, userId);
@@ -441,10 +442,11 @@ async function catchUpOnGroup(userId: string, author: string, args: any): Promis
   const g: any = await m.getGroupByChatId(String(args.group_chat_id || "")).catch(() => null);
   const joined = g?.addedAt ? new Date(g.addedAt) : null;
   const sees = joined && joined > since
-    ? { you_joined: joined.toISOString().slice(0, 16).replace("T", " "), note: "You joined this group inside the period asked about, and you see nothing from before you joined — history a member shares when adding you does not reach you. Say since when your answer runs. If they say they shared history, tell them plainly it never reaches you; your summary is still right for what you saw, so don't take it back." }
+    ? { you_joined: groupPost.localMinute(joined, timezone), note: "You joined this group inside the period asked about, and you see nothing from before you joined — history a member shares when adding you does not reach you. Say since when your answer runs. If they say they shared history, tell them plainly it never reaches you; your summary is still right for what you saw, so don't take it back." }
     : {};
   if (!said.length) return { group: group_name, hours, messages: 0, digest: "Nothing was said there in that time.", ...sees };
-  const fmt = (d: Date) => d.toISOString().slice(5, 16).replace("T", " ");
+  // On their clock: read in UTC, "posted at 08:36" was told to someone for whom it was 10:36.
+  const fmt = (d: Date) => groupPost.localMinute(d, timezone).slice(5);
   const lines = said.map(x => `[${fmt(x.at)}] ${x.from || "someone"}: ${x.text.replace(/\s+/g, " ")}`);
   // Chunks the model reads whole; a busy group's days are summarised part by
   // part, then the parts merged.
@@ -454,10 +456,10 @@ async function catchUpOnGroup(userId: string, author: string, args: any): Promis
   if (cur) chunks.push(cur);
   const request = String(args.request || "");
   const parts: string[] = [];
-  for (let i = 0; i < chunks.length; i++) parts.push(await digestChunk(group_name, chunks[i], author, request, chunks.length > 1 ? `part ${i + 1} of ${chunks.length}` : "all"));
+  for (let i = 0; i < chunks.length; i++) parts.push(await digestChunk(group_name, chunks[i], author, request, chunks.length > 1 ? `part ${i + 1} of ${chunks.length}` : "all", timezone));
   const digest = parts.length === 1 ? parts[0]
-    : await digestChunk(group_name, parts.map((p, i) => `--- part ${i + 1} ---\n${p}`).join("\n\n"), author, request, "summaries of consecutive parts (merge them into one, keeping every item that concerns them)");
-  return { group: group_name, hours, messages: said.length, from: fmt(said[0].at), to: fmt(said[said.length - 1].at), digest, ...sees };
+    : await digestChunk(group_name, parts.map((p, i) => `--- part ${i + 1} ---\n${p}`).join("\n\n"), author, request, "summaries of consecutive parts (merge them into one, keeping every item that concerns them)", timezone);
+  return { group: group_name, hours, messages: said.length, from: fmt(said[0].at), to: fmt(said[said.length - 1].at), times_in: timezone, digest, ...sees };
 }
 
 export function dmHelperTools(computerCanFetch: boolean): any[] {
@@ -2086,8 +2088,12 @@ async function generateReply(
       return result;
     },
   });
+  /** Texts already held once in this reply for a time still ahead (groupPost.wantedLater). */
+  const heldForLater = new Set<string>();
   async function dmDispatch(name: string, args: any): Promise<any> {
       let result: any;
+      if (name === "create_scheduled_task") groupPost.noteWantedAt(userId, args, args.timezone || groups.find(g => g.chatId === args.group_chat_id)?.timezone || timezone);
+      const later = name === "send_message_now" && !heldForLater.has(String(args.text)) ? groupPost.wantedLater(userId, String(args.text || "")) : "";
       if (name === "check_back_later") {
               // Their local wall clock, not the server's: "tomorrow at noon"
               // means noon where they are.
@@ -2300,7 +2306,7 @@ async function generateReply(
         // `groups` is who they are with in the database: no argument reaches another group's sheet.
         result = await groupSheets.runPrivately(groups, name, args, sheetState);
       } else if (name === "catch_up_on_group") {
-        try { result = await catchUpOnGroup(userId, author, args); }
+        try { result = await catchUpOnGroup(userId, author, args, timezone); }
         catch (e: any) { result = { error: String(e?.message || e) }; }
       } else if (name === "set_group_rule") {
         // Scanned like a note: a rule is read by every later reply in that
@@ -2354,6 +2360,13 @@ async function generateReply(
         // The membership check lives in mongo, against the database — the
         // model cannot reach a group this person isn't in, whatever it passes.
         result = await m.listGroupMembers(args.group_chat_id, { requesterChatId: userId });
+      } else if (later) {
+        // Asked for 11:00 and held by the check below, a text went out at 10:36
+        // through this tool instead (2027-01-02). Once per reply: they may have
+        // changed their mind, and only the model can read that.
+        heldForLater.add(String(args.text));
+        console.log(`[post] …${u.phoneDigits(userId).slice(-4)} ${name} held: wanted later`);
+        result = { sent: false, reason: `Nothing was posted: in this chat they asked for exactly this message to go out on ${later}, not now. Unless their latest message clearly asks for it right away, set it up for that time with create_scheduled_task in the group that still needs it. Only if they do want it now, call send_message_now again, and if the same message is also scheduled in that same group, delete that one so it isn't posted twice.` };
       } else if ((name === "send_poll_now" || name === "send_message_now") && !(await askedToPost(message, withoutCurrent(history, message), args, name))) {
         // A post in a group is in front of everyone there: only when they
         // asked for it (2026-11-09, asked about their mail, it posted "Ignore
@@ -2362,13 +2375,20 @@ async function generateReply(
         result = { sent: false, reason: "Nothing was posted: they didn't ask for anything to go into a group. Never post in a group unless they ask for it. If what they wanted was a message to themselves, your reply here is that message. Never say something was sent to a group when it wasn't; otherwise don't mention this, just answer what they asked." };
       } else if ((name === "send_poll_now" || name === "send_message_now" || ((name === "create_scheduled_task" || name === "update_scheduled_task") && (args.text || args.instruction || args.question)))
           && await (async () => {
-            const going = [args.text, args.instruction, args.question, ...(Array.isArray(args.options) ? args.options : [])].filter(Boolean).join("\n");
+            const parts: string[] = [args.text, args.instruction, args.question, ...(Array.isArray(args.options) ? args.options : [])].filter(Boolean).map(String);
+            const going = parts.join("\n");
+            // A text they wrote themselves for the group is theirs to post, whatever
+            // the notes hold; and what passed for one group passes for the next.
+            const theirs = [...withoutCurrent(history, message).filter(h => h.from !== "Gepetel").map(h => h.text), message, ...(turn?.merged || [])];
+            if (groupPost.theirOwnWords(parts, theirs) || groupPost.hasPassed(userId, going)) return false;
             const why = await memory.revealsPrivate(userId, going);
             if (why) console.log(`[post] …${u.phoneDigits(userId).slice(-4)} ${name} held: private`);
+            else groupPost.notePassed(userId, going);
             return !!why;
           })()) {
         // What Gepetel knows about them privately never goes into a group —
-        // not even when they ask (the owner, 2026-11-09).
+        // not even when they ask (the owner, 2026-11-09). Their own text for
+        // the group is not that (groupPost.ts).
         result = { sent: false, reason: "Not posted: it carries things you know about them from this private chat, and those never go into a group, even when they ask. Tell them in one line that you keep what they tell you privately out of groups, and that they can post it themselves if they want it there." };
       } else if (name === "send_poll_now") {
         const r = await m.sendPollNow(
