@@ -119,12 +119,23 @@ test("a line goes when it says what the note says, in its own words; one that on
     ["Works at Google", "Google engineer, two kids"],
     ["Allergic to Penicillin", "No Penicillin"],
     ["Lucrează la Google", "Inginer la Google"],
+    ["Ana e vegană", "Ana, vegana, alege locul"],
+    ["Ana is vegan", "Ioana and Ana: vegană"],
   ]) assert.equal(goes(note, line), true, `${note} | ${line}`);
   for (const [note, line] of [
     ["Ana is allergic to peanuts", "Ana does the bookings"],
     ["Ana is vegan", "Ana does the bookings"],
     ["Ana Pop is vegan", "Ana Pop does bookings"],
     ["Ștefan vegan", "Ștefan drives"],
+    // GEP-435: a short name inside another word.
+    ["Ana e vegană", "Ana face rezervările"],
+    ["Ana e vegană", "Ioana face rezervările"],
+    ["Ana e vegană", "Diana aduce vinul"],
+    ["Ana e vegană", "Mariana conduce"],
+    ["Ana e vegană", "Oana are cheile"],
+    ["Ana is vegan", "Ioana does the bookings"],
+    ["Ion is vegan", "Simion drives"],
+    ["Ion is vegan", "Family reunion in June"],
     ["Ana is vegan", ""],
     ["", "Ana does the bookings"],
   ]) assert.equal(goes(note, line), false, `${note} | ${line}`);
