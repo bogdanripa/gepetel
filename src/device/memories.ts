@@ -12,6 +12,7 @@ import type { Express, Request, Response } from "express";
 import mongoose from "mongoose";
 import store from "./store.js";
 import m from "../mongo.js";
+import memory from "../memory.js";
 
 /** Enough for anyone's list; the window shows them all, newest first. */
 export const MAX_LISTED = 500;
@@ -22,9 +23,9 @@ export const db = {
     list: (chatId: string): Promise<any[]> => m.listMemories(chatId, { limit: MAX_LISTED }) as Promise<any[]>,
     add: (chatId: string, summary: string, details?: string, tags?: string[]): Promise<any> => m.addMemory(chatId, summary, details, tags),
     update: (chatId: string, id: string, patch: any): Promise<any | null> => m.updateMemory(chatId, id, patch),
-    /** True when this chat had it. */
+    /** True when this chat had it. Its lines in the chat's summary go too. */
     remove: async (chatId: string, id: string): Promise<boolean> => {
-        try { await m.deleteMemory(chatId, id); return true; }
+        try { await memory.forgetNote(chatId, id); return true; }
         catch (e: any) { if (/not found/i.test(String(e?.message))) return false; throw e; }
     },
 };

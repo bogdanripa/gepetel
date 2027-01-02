@@ -626,10 +626,6 @@ toolFunctions.list_memories = async ({chat_id, tag}: {chat_id: string, tag?: str
     return await listMemories(chat_id, { tag, limit: 20 });
 }
 
-toolFunctions.delete_memory = async ({chat_id, memory_id}: {chat_id: string, memory_id: string}) => {
-    return await deleteMemory(chat_id, memory_id);
-}
-
 toolFunctions.create_action_item = async ({chat_id, title, assignee, status, due_date}: {chat_id: string; title: string; assignee?: string; status?: string; due_date?: Date}) => {
     const item = new ActionItem({
         chat_id,
@@ -1847,6 +1843,7 @@ async function listMemories(chatId: string, { tag, limit = 10, sinceMs, all = fa
     return await Memory.find(query).sort({ createdAt: -1 }).limit(limit).lean();
 }
 
+/** The note only. Forgetting one goes through memory.ts (forgetNote, forget), which also cuts it from the chat's card. */
 async function deleteMemory(chatId: string, memoryId: string) {
     const memory = await Memory.findOne({ chatId, _id: memoryId });
     if (!memory) throw new Error(`Memory ${memoryId} not found`);

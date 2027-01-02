@@ -3500,8 +3500,10 @@ async function groupReplyBehindWall(
         result = await memory.remember(chatId, args);
       } else if (name === "search_memory") {
         result = args.id ? await memory.read(chatId, String(args.id)) : await memory.search(chatId, String(args.words || ""));
-      } else if (name === "delete_memory" && args.memory_id && !/^[a-f0-9]{24}$/i.test(String(args.memory_id))) {
-        result = { forgotten: await memory.forget(chatId, String(args.memory_id)) };
+      } else if (name === "delete_memory") {
+        // By its id, or by words when that's what the model gave.
+        const which = String(args.memory_id || "");
+        result = which && !/^[a-f0-9]{24}$/i.test(which) ? { forgotten: await memory.forget(chatId, which) } : await memory.forgetNote(chatId, which);
       } else if (name === "start_mcp_setup") {
         // Take it private: the key must never be typed in the group. The
         // DM goes to the verified sender, whoever the model thinks asked.

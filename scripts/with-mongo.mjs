@@ -41,6 +41,7 @@ export const DB_SUITES = [
     "tests/leftGroupDb.test.mjs",
     "tests/llmUsageDb.test.mjs",
     "tests/longMessagesDb.test.mjs",
+    "tests/memoryForgetDb.test.mjs",
     "tests/memorySearchDb.test.mjs",
     "tests/noFilterDb.test.mjs",
     "tests/oauthLinkDb.test.mjs",

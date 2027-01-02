@@ -464,7 +464,7 @@ describe("memory tool", { skip }, () => {
     const list = await m.toolFunctions.list_memories({ chat_id: GID });
     assert.equal(list.length, 1);
     const id = mem._id?.toString?.() || mem.id || list[0]._id?.toString?.();
-    await m.toolFunctions.delete_memory({ chat_id: GID, memory_id: id });
+    await m.deleteMemory(GID, id);
     assert.equal((await m.toolFunctions.list_memories({ chat_id: GID })).length, 0);
   });
   // The Mac app's "Manage Memories…" edits by id; the chat is what scopes it.
