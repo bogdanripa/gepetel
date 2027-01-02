@@ -115,6 +115,10 @@ test("a line goes when it says what the note says, in its own words; one that on
     ["Ana moves to Paris in May", "Ana: Paris, May"],
     ["Ana Pop", "Treasurer: Ana Pop"],
     ["At 5", "They meet at 5"],
+    ["Lives in Paris", "Based in Paris, two kids"],
+    ["Works at Google", "Google engineer, two kids"],
+    ["Allergic to Penicillin", "No Penicillin"],
+    ["Lucrează la Google", "Inginer la Google"],
   ]) assert.equal(goes(note, line), true, `${note} | ${line}`);
   for (const [note, line] of [
     ["Ana is allergic to peanuts", "Ana does the bookings"],

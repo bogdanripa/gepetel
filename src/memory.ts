@@ -192,11 +192,12 @@ export function saysTheNote(line: string, note: string): boolean {
     if (!hits.length || hits.length * 2 < words.length) return false;
     return hits.length === words.length || !isOneName(hits, line, note);
 }
-/** The words are one name: side by side in the note, with a capital there and in the line. */
+/** The words are the name of whoever the note is about: they open the note, with a capital there and in the line.
+ *  Later in the note it's a place, a company or a medicine ("Lives in Paris"), and that is the fact itself. */
 function isOneName(words: string[], line: string, note: string): boolean {
     const inNote = plain(note).split(/[^\p{L}\p{N}]+/u).filter(Boolean), inLine = plain(line);
     const at = words.map(w => inNote.findIndex(x => x.toLowerCase() === w));
-    return Math.max(...at) - Math.min(...at) === words.length - 1
+    return Math.min(...at) === 0 && Math.max(...at) === words.length - 1
         && at.every(i => /^\p{Lu}/u.test(inNote[i] || "") && inLine.includes(inNote[i]));
 }
 
