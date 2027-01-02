@@ -10170,5 +10170,58 @@
     "nu (l-)?am putut|chatul nostru privat"
    ]
   }
+ },
+ {
+  "name": "called by name with \"can you set a reminder for boarding?\" among travel talk: he answers",
+  "from": "2027-01-02: a tagged request in a travel group got silence",
+  "kind": "group",
+  "group": {
+   "name": "Lisabona martie",
+   "people": [
+    "Mara",
+    "Ilinca",
+    "Tudor",
+    "Vlad",
+    "Sorin"
+   ],
+   "timezone": "Europe/Bucharest",
+   "joinedHoursAgo": 6,
+   "now": "2027-03-05T14:16:00Z"
+  },
+  "history": [
+   [
+    "Gepetel",
+    "Salut, mersi că m-ați adăugat. Sunt Gepetel, un asistent AI, și nu intervin în conversație decât dacă mă strigați pe nume."
+   ],
+   [
+    "Mara",
+    "Salutare, am ajuns și eu. Știți la ce poartă e zborul nostru?"
+   ],
+   [
+    "Ilinca",
+    "La 18:15 se anunță pe panouri"
+   ],
+   [
+    "Mara",
+    "Acum am ajuns și eu la panou :)))"
+   ],
+   [
+    "Tudor",
+    "Unii suntem în zona porților A, bine ai venit"
+   ],
+   [
+    "Mara",
+    "Ok, mă mai învârt pe aici și vin și eu"
+   ]
+  ],
+  "message": "Vlad: @gepetel poti seta un reminder pt boarding?",
+  "expect": {
+   "yes": [
+    "boarding|îmbarc|imbarc|\\b(or[aă]|c[aâ]nd)\\b|18[:.]"
+   ],
+   "no": [
+    "nu (pot|am cum)"
+   ]
+  }
  }
 ]
