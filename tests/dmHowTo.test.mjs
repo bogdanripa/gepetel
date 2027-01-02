@@ -51,7 +51,6 @@ test("pictures are made without their computer, and what must be exactly right i
 
 test("in private too, pictures and files are said to go to OpenAI (GEP-424)", () => {
   const text = dm.asking(all, vars).ask(["about_me"]).instructions.about_me;
-  assert.match(text, /no exact time for the copy of the picture/);
-  assert.doesNotMatch(text, /two days/, "not true until GEP-429");
+  assert.match(text, /Only if they ask how long (a|the) picture itself is kept: [^.]*copy of the picture itself is deleted after about two days\./);
   assert.match(text, /OpenAI, through its paid API, which does not train on them\), and so do the pictures and files you read/);
 });
